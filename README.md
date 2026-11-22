@@ -1,26 +1,98 @@
-本模组还有一个前置：creat-id 不要忘了下载
-附属creat-id：https://github.com/yhaa233/creat-id
-Installation information
-=======
+# AE2-轮椅 (ae2-lunyi)
 
-This template repository can be directly cloned to get you started with a new
-mod. Simply create a new repository cloned from this one, by following the
-instructions provided by [GitHub](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green.svg)](#)
+[![NeoForge](https://img.shields.io/badge/NeoForge-21.1.x-orange.svg)](#)
 
-Once you have your clone, simply open the repository in the IDE of your choice. The usual recommendation for an IDE is either IntelliJ IDEA or Eclipse.
+一个 AE2 附属模组：把「可以坐着走的载具」和「随身 AE 合成终端 + 无限样板仓」合为一体，
+并额外提供一台专属的 **轮椅合成核心** —— 不受并行与容量限制、直接产出成品的 CPU。
 
-If at any point you are missing libraries in your IDE, or you've run into problems you can
-run `gradlew --refresh-dependencies` to refresh the local cache. `gradlew clean` to reset everything 
-{this does not affect your code} and then start the process again.
+- MC百科：https://www.mcmod.cn/class/33136.html
+- 配方索引附属：[creat-id](https://github.com/yhaa233/creat-id)
 
-Mapping Names:
-============
-By default, the MDK is configured to use the official mapping names from Mojang for methods and fields 
-in the Minecraft codebase. These names are covered by a specific license. All modders should be aware of this
-license. For the latest license text, refer to the mapping file itself, or the reference copy here:
-https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
+---
 
-Additional Resources: 
-==========
-Community Documentation: https://docs.neoforged.net/  
-NeoForged Discord: https://discord.neoforged.net/
+## 特性
+
+| 功能 | 说明 |
+|---|---|
+| 骑乘移动 | 右键乘坐，双击空格飞行，`R` 键下车 |
+| 生存友好 | 乘坐时清除负面效果，常驻 255 级抗火 / 抗性提升 / 生命恢复 / 夜视 / 饱和 |
+| 随身终端 | `Shift + 右键` 打开 AE 合成终端 |
+| 随身样板仓 | `Alt + 右键` 打开，无限槽位，支持合成样板与处理样板 |
+| 轮椅合成核心 | 无限并行（界面显示 16）、无限存储，跳过中间步骤直出成品 |
+| 配方校验 | 默认开启，拦截「一个原木做创造 ME 元件」这类虚假样板 |
+| 破坏保留 | 破坏轮椅或核心掉落携带全部内容的生成蛋，样板与 AE 状态不丢失 |
+
+## 安装
+
+1. Minecraft **1.21.1** + **NeoForge 21.1.x**
+2. 必需：**AE2 19.2.x**
+3. 强烈建议：**creat-id**（配方索引，用于校验）
+4. 可选：**JEI**（未适配模组的兜底查询）
+
+把 `ae2_lunyi-*.jar` 与 `creat_id-*.jar` 放入 `mods` 即可。
+
+## 使用
+
+1. 放置或召唤轮椅，右键乘坐
+2. 双击空格起飞，`R` 键下车
+3. `Shift + 右键`：打开 AE 终端
+4. `Alt + 右键`：打开样板仓（无限槽位）
+5. 破坏轮椅 / 核心：掉落带内容的生成蛋，重新放置后样板仍在
+
+### 轮椅合成核心
+
+- **无限并行**：界面显示 16（AE2 单方块上限），实际不受并行数限制
+- **无限存储**：不占用存储字节
+- **直出模式**：下单后跳过所有中间步骤，一次性产出成品
+- 因此多方块「假合成」请指定其它 CPU，本核心不参与中间产物
+
+### 样板仓与终端
+
+- 无限槽位，同时支持**合成样板**与**处理样板**
+- 按 JEI 配方直接编码，无需手动翻倍
+- 可从终端一次上传全部样板到核心
+- 兼容 AE2「样板管理终端」，可在终端内查看与放入
+
+## 配方校验
+
+默认开启，核对样板与真实配方：
+
+- **合成样板**：按 `recipeId` 精确比对输入
+- **处理样板**：按槽位、数量、产物比对
+- **万象（无用之物）** 等特殊样板：跳过校验直接放行
+
+已专门适配：**机械动力、工业先锋、现代工业化、奥瑞科技、实际附加、末影接口、龙之研究、神秘农业**（注魔水晶视为不消耗催化剂）。
+
+未适配的模组会向客户端 **JEI** 查询一次，查到配方即放行（结果缓存 10 分钟）。
+
+## 已知限制
+
+- **不支持机械动力酿造 / 药水**等「带组件变体」物品：无法按 id 建立索引，放行会导致少写材料也能合成，因此统一拒绝
+- JEI 兜底覆盖不到：JEI 未展示配方的纯产出物、被 `hideRecipes` 隐藏的配方
+- 指定其它 CPU 下单时，本模组不会接管
+
+## 配置
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `autoInterceptCrafting` | `true` | 网络里有核心/轮椅时自动接管合成 |
+| `strictPatternValidation` | `true` | 是否启用配方校验 |
+| `riderImmuneToHarmfulEffects` | `true` | 乘坐时清除负面效果 |
+| `patternStoreAllPatterns` | `true` | 样板仓是否收录非合成样板 |
+| `notifyNoFallbackCpu` | `true` | 无法校验且无备用 CPU 时提示 |
+| `logValidation` | `false` | 输出校验日志，排查问题时开启 |
+
+## 从源码构建
+
+```bash
+./gradlew build
+```
+
+> JEI 仅用于编译期：若本地没有 `libs/jei.jar`，Gradle 会从 Modrinth Maven 拉取。
+> 离线环境可手动把 JEI 的 jar 放到 `libs/jei.jar`。
+
+## 许可证
+
+[MIT](LICENSE)
