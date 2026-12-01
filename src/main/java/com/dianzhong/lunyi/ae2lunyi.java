@@ -130,6 +130,13 @@ public class ae2lunyi {
                 });
         modEventBus.addListener(this::commonSetup);
 
+        // 模组列表里的“配置”按钮 → 打开轮椅自己的设置界面
+        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+            modContainer.registerExtensionPoint(
+                    net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
+                    (minecraft, parent) -> new com.dianzhong.lunyi.client.WheelchairConfigScreen(parent));
+        }
+
         // Register the Deferred Register to the mod event bus so blocks get registered
         BLOCKS.register(modEventBus);
         // Register the Deferred Register to the mod event bus so items get registered

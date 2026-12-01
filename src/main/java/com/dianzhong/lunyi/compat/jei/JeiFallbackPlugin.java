@@ -22,6 +22,19 @@ public final class JeiFallbackPlugin implements IModPlugin {
     }
 
     @Override
+    public void registerRecipeTransferHandlers(
+            mezz.jei.api.registration.IRecipeTransferRegistration registration) {
+        try {
+            registration.addRecipeTransferHandler(
+                    new WheelchairTermTransferHandler(registration.getTransferHelper()),
+                    mezz.jei.api.constants.RecipeTypes.CRAFTING);
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn(
+                    "JEI: failed to register the wheelchair terminal recipe transfer handler", t);
+        }
+    }
+
+    @Override
     public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
         JeiRuntimeHolder.set(jeiRuntime);
     }

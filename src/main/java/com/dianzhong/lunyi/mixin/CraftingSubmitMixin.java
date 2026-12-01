@@ -68,6 +68,19 @@ public class CraftingSubmitMixin {
                 return;
             }
 
+            // 材料不足：直接告诉玩家缺什么，并取消任务（不再转交 AE2 走原版流程）
+            String missingInfo = WheelchairCpu.MISSING_INFO.get();
+            if (missingInfo != null) {
+                var missingPlayer = src.player().orElse(null);
+                if (missingPlayer != null) {
+                    missingPlayer.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                            "轮椅合成核心：材料不足，缺少 " + missingInfo), false);
+                }
+                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: missing materials {}", missingInfo);
+                cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
+                return;
+            }
+
             // outdated pattern: the recipe changed, so ask the player to re-encode it
             if (Boolean.TRUE.equals(WheelchairCpu.STALE.get())) {
                 var stalePlayer = src.player().orElse(null);

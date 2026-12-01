@@ -96,6 +96,7 @@ public final class ClientSetup {
             if (minecraft.player == null || minecraft.screen != null) {
                 return;
             }
+
             long window = minecraft.getWindow().getWindow();
             boolean alt = net.minecraft.client.gui.screens.Screen.hasAltDown()
                     || org.lwjgl.glfw.GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS
@@ -110,6 +111,11 @@ public final class ClientSetup {
                 event.setCanceled(true);
             }
         }
+
+        /** 连按 F8 的时间戳（1 秒内三下打开设置，固定键，不可改）。 */
+        private static final long[] F8_TAPS = new long[3];
+        private static int f8Count = 0;
+        private static final long F8_WINDOW_MS = 1000L;
 
         /** 双击飞行键的时间窗（毫秒）。 */
         private static long lastFlightKeyTime = 0L;
@@ -129,6 +135,29 @@ public final class ClientSetup {
             if (minecraft.player == null || minecraft.screen != null) {
                 return;
             }
+
+            // 固定应急快捷键：1 秒内连按三下 F8 打开设置界面（不可更改）
+            if (event.getKey() == GLFW.GLFW_KEY_F8) {
+                long nowF8 = System.currentTimeMillis();
+                if (f8Count == 0 || nowF8 - F8_TAPS[0] > F8_WINDOW_MS) {
+                    f8Count = 0;
+                }
+                if (f8Count < F8_TAPS.length) {
+                    F8_TAPS[f8Count] = nowF8;
+                }
+                f8Count++;
+                if (f8Count >= F8_TAPS.length) {
+                    f8Count = 0;
+                    try {
+                        ae2lunyi.LOGGER.info("Opening wheelchair config screen (triple F8)");
+                        minecraft.setScreen(new WheelchairConfigScreen(minecraft.screen));
+                    } catch (Throwable t) {
+                        ae2lunyi.LOGGER.error("Failed to open wheelchair config screen via F8", t);
+                    }
+                }
+                return;
+            }
+
 
             long window = minecraft.getWindow().getWindow();
             if (GLFW.glfwGetKey(window, ClientSettings.menuKeyL) == GLFW.GLFW_PRESS
