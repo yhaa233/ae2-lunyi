@@ -37,6 +37,31 @@ public final class ClientSettings {
     private ClientSettings() {
     }
 
+    /** 空绑定/无效键回落到默认值，避免把自己锁在界面外面。 */
+    public static void sanitizeKeys() {
+        if (flightToggleKey <= 0) {
+            flightToggleKey = GLFW.GLFW_KEY_SPACE;
+        }
+        if (menuKeyL <= 0) {
+            menuKeyL = GLFW.GLFW_KEY_L;
+        }
+        if (menuKeyC <= 0) {
+            menuKeyC = GLFW.GLFW_KEY_C;
+        }
+    }
+
+    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2 菜单键1, 3 菜单键2。 */
+    public static void restoreDefault(int slot) {
+        switch (slot) {
+            case 1 -> flightToggleKey = GLFW.GLFW_KEY_SPACE;
+            case 2 -> menuKeyL = GLFW.GLFW_KEY_L;
+            case 3 -> menuKeyC = GLFW.GLFW_KEY_C;
+            default -> {
+            }
+        }
+        save();
+    }
+
     public static void load() {
         try {
             if (!Files.exists(PATH)) {
@@ -60,6 +85,7 @@ public final class ClientSettings {
             if (object.has("menuKeyC")) {
                 menuKeyC = object.get("menuKeyC").getAsInt();
             }
+            sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
             ae2lunyi.LOGGER.warn("Failed to load client settings", t);
@@ -68,6 +94,7 @@ public final class ClientSettings {
 
     public static void save() {
         try {
+            sanitizeKeys();
             JsonObject object = new JsonObject();
             object.addProperty("flightSpeed", flightSpeed);
             object.addProperty("flightToggleKey", flightToggleKey);

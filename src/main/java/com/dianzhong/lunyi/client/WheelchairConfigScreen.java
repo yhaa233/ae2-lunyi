@@ -33,11 +33,17 @@ public final class WheelchairConfigScreen extends Screen {
     private int hoveredRow = -1;
 
     private final List<Row> rows = new ArrayList<>();
+    private final Screen parent;
     private int panelLeft;
     private int panelTop;
 
     public WheelchairConfigScreen() {
+        this(null);
+    }
+
+    public WheelchairConfigScreen(Screen parent) {
         super(Component.literal("轮椅设置"));
+        this.parent = parent;
     }
 
     @Override
@@ -143,7 +149,7 @@ public final class WheelchairConfigScreen extends Screen {
             }
         }
 
-        String hint = capturing >= 0 ? "按 ESC 取消" : "点击行修改；ESC 关闭";
+        String hint = capturing >= 0 ? "按 ESC / Delete 清空并恢复默认" : "点击行修改；ESC 关闭";
         graphics.drawCenteredString(this.font, Component.literal(hint),
                 this.width / 2, panelTop + rows.size() * ROW_HEIGHT + 16, 0xFFAAAAAA);
     }
@@ -203,7 +209,11 @@ public final class WheelchairConfigScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (capturing >= 0) {
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            // ESC / Delete / Backspace：清空该绑定并恢复默认，避免把界面锁死
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE
+                    || keyCode == GLFW.GLFW_KEY_DELETE
+                    || keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                ClientSettings.restoreDefault(capturing);
                 capturing = -1;
                 return true;
             }
@@ -228,7 +238,11 @@ public final class WheelchairConfigScreen extends Screen {
     @Override
     public void onClose() {
         ClientSettings.save();
-        super.onClose();
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.setScreen(this.parent);
+        } else {
+            super.onClose();
+        }
     }
 
     @Override

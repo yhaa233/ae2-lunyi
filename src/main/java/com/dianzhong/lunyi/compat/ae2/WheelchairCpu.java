@@ -149,6 +149,9 @@ public final class WheelchairCpu implements ICraftingCPU {
     /** True when the current perform() could not verify a recipe and wants to hand over. */
     public static final ThreadLocal<Boolean> UNVERIFIED = ThreadLocal.withInitial(() -> false);
 
+    /** 材料不足时的提示文本（物品 + 需要 / 现有），供封包层转告玩家。 */
+    public static final ThreadLocal<String> MISSING_INFO = ThreadLocal.withInitial(() -> null);
+
     /** True when the current perform() refused a pattern because it is not a real recipe. */
     public static final ThreadLocal<Boolean> REJECTED = ThreadLocal.withInitial(() -> false);
 
@@ -319,6 +322,7 @@ public final class WheelchairCpu implements ICraftingCPU {
         REJECTED.set(false);
         UNVERIFIED.set(false);
         STALE.set(false);
+        MISSING_INFO.set(null);
 
         MEStorage storage = grid.getStorageService().getInventory();
         IActionSource source = IActionSource.empty();
@@ -391,11 +395,42 @@ public final class WheelchairCpu implements ICraftingCPU {
             return false;
         }
 
+        boolean allCraftable = true;
+        for (Map.Entry<AEKey, Long> need : baseNeeds.entrySet()) {
+            long have = storage.extract(need.getKey(), need.getValue(), Actionable.SIMULATE, source);
+            if (have >= need.getValue()) {
+                continue;
+            }
+            // 缺的这项如果在核心/网络里有样板，就交给 AE2 去补齐（不取消订单）
+            IPatternDetails missingPattern = byOutput.get(need.getKey());
+            if (missingPattern == null) {
+                try {
+                    var crafting = grid.getCraftingService();
+                    if (crafting != null) {
+                        var found = crafting.getCraftingFor(need.getKey());
+                        for (IPatternDetails candidate : found) { missingPattern = candidate; break; }
+                    }
+                } catch (Throwable ignored) {
+                    // 查询失败按“不可合成”处理
+                }
+            }
+            if (missingPattern == null) {
+                allCraftable = false;
+            }
+        }
+        if (allCraftable) {
+            // 缺的都能合成：交回 AE2，由它把中间产物补齐（多余的会留在网络里）
+            ae2lunyi.LOGGER.info("Wheelchair CPU: missing items are all craftable, letting AE2 finish the job");
+            return false;
+        }
+
         for (Map.Entry<AEKey, Long> need : baseNeeds.entrySet()) {
             long have = storage.extract(need.getKey(), need.getValue(), Actionable.SIMULATE, source);
             if (have < need.getValue()) {
+                String info = need.getKey() + "（需要 " + need.getValue() + "，现有 " + have + "）";
                 ae2lunyi.LOGGER.info("Wheelchair CPU: not enough {} (need {}, have {})",
                         need.getKey(), need.getValue(), have);
+                MISSING_INFO.set(info);
                 return false;
             }
         }
@@ -465,6 +500,9 @@ public final class WheelchairCpu implements ICraftingCPU {
             return true;
         }
 
+        if (com.dianzhong.lunyi.Config.LOG_VALIDATION.get()) {
+            ae2lunyi.LOGGER.info("expand depth={} {} amount={}", depth, what, amount);
+        }
         IPatternDetails pattern = byOutput.get(what);
         if (pattern == null) {
             pattern = resolvePattern(grid, craftingService, what);
@@ -473,6 +511,12 @@ public final class WheelchairCpu implements ICraftingCPU {
             }
         }
         if (pattern == null) {
+            // 诊断：如果索引里其实有配方，说明是“有样板却没被识别”，不是真的缺材料
+            if (com.dianzhong.lunyi.compat.CreatIdCompat.produces(String.valueOf(what.getId()))) {
+                ae2lunyi.LOGGER.warn(
+                        "expand: {} has a recipe but no usable pattern was found (treated as base material)",
+                        what);
+            }
             baseNeeds.merge(what, amount, Long::sum);
             return true;
         }
@@ -495,6 +539,28 @@ public final class WheelchairCpu implements ICraftingCPU {
             return false;
         }
         if (!path.add(what)) {
+            // 循环依赖：先找一条不绕回当前链路的替代配方（如 fluix 既可从粉尘也可从充能赛特斯做），
+            // 找到就继续展开，由轮椅自己把中间产物补齐，而不是把它当原料要库存。
+            IPatternDetails alternative = findNonCyclicAlternative(craftingService, what, path);
+            if (alternative != null) {
+                try {
+                    for (IPatternDetails.IInput input : alternative.getInputs()) {
+                        GenericStack[] possible = input.getPossibleInputs();
+                        if (possible.length == 0) {
+                            baseNeeds.merge(what, amount, Long::sum);
+                            return true;
+                        }
+                        long need = possible[0].amount() * input.getMultiplier() * amount;
+                        if (!expand(grid, level, possible[0].what(), need, byOutput, craftingService,
+                                storage, source, baseNeeds, path, depth + 1)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                } catch (Throwable ignored) {
+                    // 走不通就当原料处理
+                }
+            }
             baseNeeds.merge(what, amount, Long::sum);
             return true;
         }
@@ -520,6 +586,37 @@ public final class WheelchairCpu implements ICraftingCPU {
             path.remove(what);
         }
         return true;
+    }
+
+    /** 找一条输入不包含当前链路（避免再次成环）的替代样板。 */
+    @Nullable
+    private static IPatternDetails findNonCyclicAlternative(
+            appeng.api.networking.crafting.ICraftingService service, AEKey what, Set<AEKey> path) {
+        if (service == null) {
+            return null;
+        }
+        try {
+            var found = service.getCraftingFor(what);
+            if (found == null) {
+                return null;
+            }
+            for (IPatternDetails candidate : found) {
+                boolean cyclic = false;
+                for (IPatternDetails.IInput input : candidate.getInputs()) {
+                    GenericStack[] possible = input.getPossibleInputs();
+                    if (possible.length == 0 || path.contains(possible[0].what())) {
+                        cyclic = true;
+                        break;
+                    }
+                }
+                if (!cyclic) {
+                    return candidate;
+                }
+            }
+        } catch (Throwable ignored) {
+            // 查询失败按“没有替代”处理
+        }
+        return null;
     }
 
     @Nullable
