@@ -39,6 +39,11 @@ public final class ClientSetup {
         }
 
         @SubscribeEvent
+        static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+            ClientSettings.load();
+        }
+
+        @SubscribeEvent
         static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
             event.register(ModKeyMappings.DISMOUNT);
         }
@@ -103,6 +108,50 @@ public final class ClientSetup {
                 PacketDistributor.sendToServer(
                         new com.dianzhong.lunyi.network.OpenPatternStorePayload(wheelchair.getId()));
                 event.setCanceled(true);
+            }
+        }
+
+        /** 双击飞行键的时间窗（毫秒）。 */
+        private static long lastFlightKeyTime = 0L;
+        private static final long DOUBLE_TAP_MS = 350L;
+
+        /**
+         * 全局按键：
+         * 1. 两个菜单键**同时按住**（不分先后）打开设置界面；
+         * 2. 双击飞行键切换飞行。
+         */
+        @SubscribeEvent
+        static void onGlobalKeyInput(InputEvent.Key event) {
+            if (event.getAction() != GLFW.GLFW_PRESS) {
+                return;
+            }
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player == null || minecraft.screen != null) {
+                return;
+            }
+
+            long window = minecraft.getWindow().getWindow();
+            if (GLFW.glfwGetKey(window, ClientSettings.menuKeyL) == GLFW.GLFW_PRESS
+                    && GLFW.glfwGetKey(window, ClientSettings.menuKeyC) == GLFW.GLFW_PRESS) {
+                try {
+                    ae2lunyi.LOGGER.info("Opening wheelchair config screen");
+                    minecraft.setScreen(new WheelchairConfigScreen());
+                } catch (Throwable t) {
+                    ae2lunyi.LOGGER.error("Failed to open wheelchair config screen", t);
+                }
+                return;
+            }
+
+            if (event.getKey() == ClientSettings.flightToggleKey
+                    && minecraft.player.getVehicle() instanceof WheelchairEntity) {
+                long now = System.currentTimeMillis();
+                if (now - lastFlightKeyTime <= DOUBLE_TAP_MS) {
+                    PacketDistributor.sendToServer(
+                            com.dianzhong.lunyi.network.ToggleFlightPayload.INSTANCE);
+                    lastFlightKeyTime = 0L;
+                } else {
+                    lastFlightKeyTime = now;
+                }
             }
         }
 

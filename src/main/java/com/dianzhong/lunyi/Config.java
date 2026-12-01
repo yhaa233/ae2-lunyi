@@ -115,6 +115,11 @@ public class Config {
 
     static final ModConfigSpec SPEC = BUILDER.build();
 
+    /** 供客户端界面在单人游戏里改完配置后落盘。 */
+    public static void save() {
+        SPEC.save();
+    }
+
     /** 配方材料校验：允许物品 id、#标签、以及 air。 */
     private static boolean validateIngredient(final Object obj) {
         if (!(obj instanceof String name)) {

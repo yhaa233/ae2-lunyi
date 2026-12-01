@@ -51,6 +51,9 @@ public class WheelchairEntity extends Mob {
     public static final int EFFECT_AMPLIFIER = 254;
     /** 骑着时的移动速度（每 tick 的基准速度）。 */
     private static final float RIDE_SPEED = 0.30F;
+
+    /** 客户端飞行速度（由客户端设置在本地写入；服务端不读取）。 */
+    public static float clientFlightSpeed = RIDE_SPEED;
     /** 起跳初速度。 */
     private static final double JUMP_POWER = 0.42D;
     /** 每多少 tick 刷新一次效果。 */
@@ -119,6 +122,11 @@ public class WheelchairEntity extends Mob {
 
     public boolean isFlying() {
         return this.entityData.get(DATA_FLYING);
+    }
+
+    /** 切换飞行状态（供客户端发包后由服务端调用）。 */
+    public void toggleFlying() {
+        this.setFlying(!this.isFlying());
     }
 
     public void setFlying(boolean flying) {
@@ -486,6 +494,10 @@ public class WheelchairEntity extends Mob {
 
     @Override
     protected float getRiddenSpeed(Player player) {
+        // 飞行时的速度由客户端设置决定（本机手感），地面速度保持原值
+        if (this.isFlying() && this.level().isClientSide()) {
+            return clientFlightSpeed;
+        }
         return RIDE_SPEED;
     }
 
@@ -538,7 +550,6 @@ public class WheelchairEntity extends Mob {
             if (com.dianzhong.lunyi.Config.RIDER_IMMUNE_HARMFUL.get()) {
                 this.clearHarmfulEffects(rider);
             }
-            this.handleFlightToggle(rider);
             if (this.tickCount % EFFECT_REFRESH_INTERVAL == 0) {
                 this.applyRiderBuffs(rider);
             }

@@ -1,0 +1,110 @@
+package com.dianzhong.lunyi.client;
+
+import com.dianzhong.lunyi.ae2lunyi;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+
+import net.minecraft.client.Minecraft;
+
+import org.lwjgl.glfw.GLFW;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * 客户端设置（只影响本机表现，不写入服务端配置）。
+ * <p>
+ * 存放在 {@code config/ae2_lunyi-client.json}，由 {@link WheelchairConfigScreen} 读写。
+ */
+public final class ClientSettings {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path PATH = Path.of("config", "ae2_lunyi-client.json");
+
+    /** 飞行速度（绝对值，0.05 ~ 1.50，默认 0.30）。 */
+    public static double flightSpeed = 0.30D;
+    /** 切换飞行的双击按键（GLFW 键码，默认空格）。 */
+    public static int flightToggleKey = GLFW.GLFW_KEY_SPACE;
+    /** 打开配置界面的组合键之一。 */
+    public static int menuKeyL = GLFW.GLFW_KEY_L;
+    /** 打开配置界面的组合键之二。 */
+    public static int menuKeyC = GLFW.GLFW_KEY_C;
+
+    public static final double MIN_SPEED = 0.05D;
+    public static final double MAX_SPEED = 1.50D;
+    public static final double SPEED_STEP = 0.05D;
+
+    private ClientSettings() {
+    }
+
+    public static void load() {
+        try {
+            if (!Files.exists(PATH)) {
+                save();
+                return;
+            }
+            String json = Files.readString(PATH);
+            JsonObject object = GSON.fromJson(json, JsonObject.class);
+            if (object == null) {
+                return;
+            }
+            if (object.has("flightSpeed")) {
+                flightSpeed = clamp(object.get("flightSpeed").getAsDouble());
+            }
+            if (object.has("flightToggleKey")) {
+                flightToggleKey = object.get("flightToggleKey").getAsInt();
+            }
+            if (object.has("menuKeyL")) {
+                menuKeyL = object.get("menuKeyL").getAsInt();
+            }
+            if (object.has("menuKeyC")) {
+                menuKeyC = object.get("menuKeyC").getAsInt();
+            }
+            applyToEntity();
+        } catch (Throwable t) {
+            ae2lunyi.LOGGER.warn("Failed to load client settings", t);
+        }
+    }
+
+    public static void save() {
+        try {
+            JsonObject object = new JsonObject();
+            object.addProperty("flightSpeed", flightSpeed);
+            object.addProperty("flightToggleKey", flightToggleKey);
+            object.addProperty("menuKeyL", menuKeyL);
+            object.addProperty("menuKeyC", menuKeyC);
+            Files.createDirectories(PATH.getParent());
+            Files.writeString(PATH, GSON.toJson(object));
+            applyToEntity();
+        } catch (Throwable t) {
+            ae2lunyi.LOGGER.warn("Failed to save client settings", t);
+        }
+    }
+
+    /** 把速度同步给实体（客户端侧只影响本机飞行手感）。 */
+    private static void applyToEntity() {
+        com.dianzhong.lunyi.entity.WheelchairEntity.clientFlightSpeed = (float) flightSpeed;
+    }
+
+    public static double clamp(double value) {
+        double clamped = Math.max(MIN_SPEED, Math.min(MAX_SPEED, value));
+        // 对齐到步进，避免出现 0.30000000000000004 这类数值
+        return Math.round(clamped / SPEED_STEP) * SPEED_STEP;
+    }
+
+    /** 按键显示名，例如 "Space" / "L"。 */
+    public static String keyName(int keyCode) {
+        try {
+            return com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM
+                    .getOrCreate(keyCode).getDisplayName().getString();
+        } catch (Throwable t) {
+            return "键 " + keyCode;
+        }
+    }
+
+    /** 是否处于“可以接收按键”的状态（没有开界面、没有聊天）。 */
+    public static boolean canHandleKeys() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.screen == null && minecraft.player != null;
+    }
+}

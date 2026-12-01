@@ -19,6 +19,14 @@ public final class ModNetwork {
     @SubscribeEvent
     static void register(RegisterPayloadHandlersEvent event) {
         event.registrar("1")
+                .playToServer(com.dianzhong.lunyi.network.ToggleFlightPayload.TYPE,
+                        com.dianzhong.lunyi.network.ToggleFlightPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player().getVehicle()
+                                    instanceof com.dianzhong.lunyi.entity.WheelchairEntity wheelchair) {
+                                wheelchair.toggleFlying();
+                            }
+                        })
                 .playToClient(com.dianzhong.lunyi.network.JeiQueryPayload.TYPE,
                         com.dianzhong.lunyi.network.JeiQueryPayload.STREAM_CODEC,
                         (payload, context) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
