@@ -23,6 +23,15 @@ import org.lwjgl.glfw.GLFW;
 public final class ClientSetup {
     private ClientSetup() {}
 
+    public static void registerConfigScreen(net.neoforged.fml.ModContainer container) {
+        container.registerExtensionPoint(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
+                (minecraft, parent) -> new WheelchairConfigScreen(parent));
+    }
+
+    public static void showCraftPlan(com.dianzhong.lunyi.network.CraftPlanPayload payload) {
+        Minecraft.getInstance().setScreen(new CraftPlanScreen(payload));
+    }
+
     /** 模型层、渲染器、按键，都是 mod 总线事件。 */
     @EventBusSubscriber(modid = ae2lunyi.MODID, value = Dist.CLIENT)
     public static final class ModBus {

@@ -83,9 +83,7 @@ final class WheelchairGridNode {
                 .setExposedOnSides(EnumSet.allOf(Direction.class))
                 .setIdlePowerUsage(0.0)
                 .setTagName("wheelchair");
-        // 注意：这里故意不再 addService(ICraftingProvider.class, ...)。
-        // AE2 的合成 CPU 派发后要靠 waitingFor 记账收尾，我们直接写存储的模型跟它对不上，
-        // 结果是任务永远卡在进行中。轮椅现在走自己的递归分配（WheelchairTermMenu#craftOne）。
+        node.addService(appeng.api.networking.crafting.ICraftingProvider.class, provider);
         node.create(level, pos);
 
         // 实体所在的位置是空气，线缆不会主动连过来，所以自己找邻居连
@@ -131,6 +129,13 @@ final class WheelchairGridNode {
             }
         }
         return null;
+    }
+
+    static void patternsChanged(WheelchairEntity wheelchair) {
+        State state = STATES.get(wheelchair);
+        if (state != null && state.node != null) {
+            appeng.api.networking.crafting.ICraftingProvider.requestUpdate(state.node);
+        }
     }
 
     private static Object gridOf(IManagedGridNode node) {

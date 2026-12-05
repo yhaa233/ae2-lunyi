@@ -23,9 +23,7 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
     public static final ICraftingUnitType WHEELCHAIR_TYPE = new ICraftingUnitType() {
         @Override
         public long getStorageBytes() {
-            // 合成容量拉到无限（取一半避免 AE2 内部相加溢出）。
-            // 产物不会因此被这个缓冲吞掉：写入时 insertIntoNetwork 会临时清空 CPU 集合，
-            // 让产物落进普通网络存储。
+            // WheelchairClusterMixin keeps the formed cluster at this limit as more blocks join.
             return Long.MAX_VALUE;
         }
 
@@ -135,8 +133,7 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
         if (level.getBlockEntity(pos) instanceof WheelchairCpuBlockEntity core) {
             core.refreshNode();
             core.ensureFormed();
-            // 每 2 秒重新注入一次：AE2 在 CPU 增删时会清空并重建列表，
-            // 我们靠反射加进去的条目会被丢掉。
+            // 网络或多方块发生变化时通知 AE2 刷新 CPU 列表。
             level.scheduleTick(pos, this, 20);
         }
     }

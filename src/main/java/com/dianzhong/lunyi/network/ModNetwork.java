@@ -19,6 +19,15 @@ public final class ModNetwork {
     @SubscribeEvent
     static void register(RegisterPayloadHandlersEvent event) {
         event.registrar("1")
+                .playToClient(com.dianzhong.lunyi.network.CraftPlanPayload.TYPE,
+                        com.dianzhong.lunyi.network.CraftPlanPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ClientSetup.showCraftPlan(payload);
+                            }
+                        }));
+        event.registrar("1")
                 .playToServer(com.dianzhong.lunyi.network.ToggleFlightPayload.TYPE,
                         com.dianzhong.lunyi.network.ToggleFlightPayload.STREAM_CODEC,
                         (payload, context) -> {

@@ -19,11 +19,12 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.WeakHashMap;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.events.GridCraftingCpuChange;
 
 /**
  * 轮椅合成核心的方块实体。
@@ -40,12 +41,20 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     private static final List<WheelchairCpuBlockEntity> ACTIVE =
             new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    /** 我们自己的 CPU 集群，供 CraftingSubmitMixin 判断"是否选中了轮椅核心"。 */
-    private static final Set<Object> OUR_CLUSTERS =
-            Collections.newSetFromMap(new WeakHashMap<>());
+    private CraftingCPUCluster registeredCluster;
+    private IGrid registeredGrid;
 
     private boolean reRegistered;
     private int patternVersion;
+    private final com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs splitJobs =
+            new com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs(this);
+
+    public com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs splitJobs() { return splitJobs; }
+
+    @Override public void breakCluster() {
+        splitJobs.breakJobs();
+        super.breakCluster();
+    }
 
     public WheelchairCpuBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -67,15 +76,12 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
         return ACTIVE;
     }
 
-    public static Set<Object> ourClusters() {
-        return OUR_CLUSTERS;
+    public static boolean isOurCluster(IGrid grid, Object cluster) {
+        if (!(cluster instanceof CraftingCPUCluster cpu) || cpu.isDestroyed()) return false;
+        return grid.getMachines(WheelchairCpuBlockEntity.class).stream().anyMatch(core -> core.getCluster() == cpu);
     }
 
-    public static boolean isOurCluster(Object cluster) {
-        return cluster != null && OUR_CLUSTERS.contains(cluster);
-    }
-
-    /** 样板被改动：存盘 + 让 AE2 重新扫描。 */
+    /** 样板被改动：存盘 + 让 AE2 重新扫描 + 失效规划器的样板索引。 */
     public void patternsChanged() {
         this.patternVersion++;
         this.setChanged();
@@ -84,6 +90,7 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
         } catch (Throwable t) {
             ae2lunyi.LOGGER.error("Wheelchair core: requestUpdate failed", t);
         }
+
     }
 
     /** 重新暴露所有面，并主动连一个邻居（方块实体不会像线缆那样被自动拉进网络）。 */
@@ -105,7 +112,7 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
             }
             for (Direction dir : Direction.values()) {
                 IGridNode other = host.getGridNode(dir);
-                if (other != null && other.getGrid() != null) {
+                if (other != null && other != raw && other.getGrid() != null) {
                     GridHelper.createConnection(raw, other);
                     return;
                 }
@@ -125,28 +132,12 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
             this.updateMultiBlock(this.getBlockPos());
         }
 
-        Object cluster = this.getCluster();
-        if (cluster == null) {
-            return;
-        }
-        OUR_CLUSTERS.add(cluster);
-
-        try {
-            var grid = node.getGrid();
-            if (grid == null) {
-                return;
-            }
-            var service = grid.getCraftingService();
-            var field = service.getClass().getDeclaredField("craftingCPUClusters");
-            field.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            var set = (Set<Object>) field.get(service);
-            if (set.add(cluster)) {
-                ae2lunyi.LOGGER.info("Wheelchair core: injected cluster into crafting service, clusters={}",
-                        set.size());
-            }
-        } catch (Throwable t) {
-            ae2lunyi.LOGGER.error("Wheelchair core: cluster injection failed", t);
+        var grid = node.getGrid();
+        var cluster = this.getCluster();
+        if (registeredGrid != grid || registeredCluster != cluster) {
+            registeredGrid = grid;
+            registeredCluster = cluster;
+            grid.postEvent(new GridCraftingCpuChange(node));
         }
     }
 
@@ -166,6 +157,7 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     @Override
     public void onReady() {
         super.onReady();
+        splitJobs.restore();
         if (!ACTIVE.contains(this)) {
             ACTIVE.add(this);
         }
@@ -179,7 +171,8 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     @Override
     public void setRemoved() {
         ACTIVE.remove(this);
-        OUR_CLUSTERS.remove(this.getCluster());
+        registeredCluster = null;
+        registeredGrid = null;
         super.setRemoved();
     }
 
@@ -203,6 +196,7 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     @Override
     public void loadTag(CompoundTag data, HolderLookup.Provider registries) {
         super.loadTag(data, registries);
+        splitJobs.load(data);
         this.patterns.clear();
         ListTag list = data.getList("patterns", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
@@ -216,6 +210,7 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     @Override
     public void saveAdditional(CompoundTag data, HolderLookup.Provider registries) {
         super.saveAdditional(data, registries);
+        splitJobs.save(data, registries);
         ListTag list = new ListTag();
         for (ItemStack stack : this.patterns) {
             if (stack.isEmpty()) {

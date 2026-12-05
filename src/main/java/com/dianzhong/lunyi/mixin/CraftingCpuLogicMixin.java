@@ -1,25 +1,33 @@
 package com.dianzhong.lunyi.mixin;
 
-import com.dianzhong.lunyi.ae2lunyi;
-
+import appeng.api.networking.energy.IEnergyService;
 import appeng.crafting.execution.CraftingCpuLogic;
+import appeng.crafting.execution.ExecutingCraftingJob;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
+import appeng.me.service.CraftingService;
+import com.dianzhong.lunyi.compat.ae2.SplitBatchCrafting;
+import com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs;
+import net.minecraft.world.level.Level;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * 探针：确认能 hook 到 AE2 合成 CPU 的执行入口。
- * <p>
- * 目标方法是
- * {@code appeng.crafting.execution.CraftingCpuLogic#executeCrafting(int, CraftingService, IEnergyService, Level)}。
- * 这里暂时只打日志、不改变行为（{@code require = 0}，签名对不上也不会崩，只是不生效）。
- * 确认日志能打出来之后，再把逻辑换成轮椅自己的递归分配。
- */
 @Mixin(CraftingCpuLogic.class)
 public class CraftingCpuLogicMixin {
-    @Inject(method = "executeCrafting", at = @At("HEAD"), require = 0, expect = 0)
-    private void ae2lunyi$onExecuteCrafting(CallbackInfoReturnable<Integer> cir) {
-        // 探针已关闭：之前每 tick 都打日志，反而把真正的信息淹没了
+    @Shadow @Final private CraftingCPUCluster cluster;
+    @Shadow private ExecutingCraftingJob job;
+
+    @Inject(method = "executeCrafting", at = @At("HEAD"), cancellable = true)
+    private void ae2lunyi$batchLocalStep(int budget, CraftingService service, IEnergyService energy, Level level,
+                                        CallbackInfoReturnable<Integer> result) {
+        if (budget > 0 && job != null && ((SplitCraftingJobs.Cluster) (Object) cluster).ae2lunyi$isJob()
+                && SplitBatchCrafting.run((CraftingCpuLogic) (Object) this, (SplitJobAccess) (Object) job,
+                        service, energy, level)) {
+            cluster.markDirty();
+            result.setReturnValue(1);
+        }
     }
 }

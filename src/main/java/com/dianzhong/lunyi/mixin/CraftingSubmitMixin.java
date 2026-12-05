@@ -10,144 +10,154 @@ import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.me.service.CraftingService;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.Config;
+import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
+import com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs;
+import com.dianzhong.lunyi.compat.ae2.CraftExecutor;
+import com.dianzhong.lunyi.compat.ae2.SubmitOutcome;
 import com.dianzhong.lunyi.compat.ae2.WheelchairCpu;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Unique;
 
 /**
- * 把提交给「轮椅合成核心」的合成任务截下来，走我们自己的递归分配。
- * <p>
- * AE2 在 {@code submitJob} 开头就把 target 强转成 {@code CraftingCPUCluster}，
- * 我们的 CPU 会被直接拒，所以必须在 HEAD 处接管。
- * <p>
- * 如果玩家选中了轮椅核心、但样板其实在普通样板供应器上（我们手里没有），
- * 就用 {@code target = null} 重新提交一次，交给 AE2 自己的 CPU 选择流程。
+ * Routes jobs targeting the wheelchair crafting core to CraftExecutor,
+ * which returns a SubmitOutcome this mixin switches on.
  */
-@Mixin(CraftingService.class)
+@Mixin(value = CraftingService.class, priority = 2100)
 public class CraftingSubmitMixin {
-    /** 防止"退回 AE2"时再次进入本注入造成无限递归。 */
-    private static final ThreadLocal<Boolean> DELEGATING = ThreadLocal.withInitial(() -> Boolean.FALSE);
-
     @Shadow
     @Final
     private IGrid grid;
 
-    @Inject(method = "submitJob", at = @At("HEAD"), cancellable = true, require = 0, expect = 0)
-    private void ae2lunyi$takeOver(ICraftingPlan plan, ICraftingRequester requester, ICraftingCPU target,
-                                   boolean prioritizePower, IActionSource src,
-                                   CallbackInfoReturnable<ICraftingSubmitResult> cir) {
-        boolean selectedUs = target instanceof WheelchairCpu
-                || com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.isOurCluster(target);
+    @WrapMethod(method = "submitJob")
+    private ICraftingSubmitResult ae2lunyi$routeJob(ICraftingPlan plan, ICraftingRequester requester, ICraftingCPU target,
+            boolean prioritizePower, IActionSource src, Operation<ICraftingSubmitResult> original) {
+        var result = ae2lunyi$takeOver(plan, requester, target, src);
+        return result != null ? result : original.call(plan, requester, target, prioritizePower, src);
+    }
 
-        // 其它 CPU 的请求交给 pushPattern 处理：校验通过才交付，不通过就什么都不给
-        if (target != null && !selectedUs) {
-            return;
+    @Unique
+    private @Nullable ICraftingSubmitResult ae2lunyi$takeOver(ICraftingPlan plan, ICraftingRequester requester,
+            ICraftingCPU target, IActionSource src) {
+        if (target instanceof SplitCraftingJobs.Cluster child && child.ae2lunyi$isJob()) {
+            return target.isBusy() ? CraftingSubmitResult.CPU_BUSY : CraftingSubmitResult.CPU_OFFLINE;
         }
-        // no CPU selected: we may still take over, but only when a wheelchair or core exists here
+        if (!Config.WHEELCHAIR_CPU_ENABLED.get()) return null;
+        if (target instanceof WheelchairCpu split) {
+            if (!grid.getCraftingService().getCpus().contains(split)) {
+                return CraftingSubmitResult.CPU_OFFLINE;
+            }
+            if (split.isBusy()) {
+                return CraftingSubmitResult.CPU_BUSY;
+            }
+        }
+        boolean selectedUs = target instanceof WheelchairCpu
+                || com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.isOurCluster(grid, target);
+
+        // Other CPUs' requests go through pushPattern validation
+        if (target != null && !selectedUs) {
+            return null;
+        }
+
+        ServerPlayer player = src.player().orElse(null) instanceof ServerPlayer sp ? sp : null;
+
         if (!selectedUs) {
             if (!com.dianzhong.lunyi.Config.AUTO_INTERCEPT_CRAFTING.get()) {
-                return;
+                return null;
             }
             boolean hasCore = !this.grid.getMachines(
                     com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.class).isEmpty();
             boolean hasWheelchair = !this.grid.getMachines(
                     com.dianzhong.lunyi.compat.ae2.WheelchairProvider.class).isEmpty();
             if (!hasCore && !hasWheelchair) {
-                return;
+                return null;
             }
         }
 
+        // Extended backends may represent amounts above Long.MAX_VALUE or a preview without executable steps.
+        if (plan.simulation()) {
+            return selectedUs ? CraftingSubmitResult.INCOMPLETE_PLAN : null;
+        }
+        var service = (CraftingService) (Object) this;
+        var corePatterns = com.dianzhong.lunyi.compat.ae2.planner.PatternIndex.forCorePlan(plan, service);
+        if (corePatterns == null) {
+            return ae2lunyi$submitNative(plan, requester, target, src);
+        }
+
+        SubmitOutcome outcome;
         try {
-            if (WheelchairCpu.perform(this.grid, plan.finalOutput())) {
-                cir.setReturnValue(CraftingSubmitResult.successful(null));
-                return;
-            }
+            outcome = CraftExecutor.execute(grid, plan.finalOutput(), player, plan.bytes(), corePatterns, requester);
+        } catch (RuntimeException e) {
+            ae2lunyi.LOGGER.error("Wheelchair CPU failed to submit a crafting job", e);
+            return CraftingSubmitResult.INCOMPLETE_PLAN;
+        }
 
-            // 材料不足：直接告诉玩家缺什么，并取消任务（不再转交 AE2 走原版流程）
-            String missingInfo = WheelchairCpu.MISSING_INFO.get();
-            if (missingInfo != null) {
-                var missingPlayer = src.player().orElse(null);
-                if (missingPlayer != null) {
-                    missingPlayer.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                            "轮椅合成核心：材料不足，缺少 " + missingInfo), false);
+        switch (outcome) {
+            case SubmitOutcome.InsufficientStorage insufficient -> {
+                return CraftingSubmitResult.CPU_TOO_SMALL;
+            }
+            case SubmitOutcome.Busy busy -> {
+                return CraftingSubmitResult.CPU_BUSY;
+            }
+            case SubmitOutcome.Success s -> {
+                ae2lunyi.LOGGER.info("Wheelchair CPU: fast plan for {}", plan.finalOutput());
+                return CraftingSubmitResult.successful(s.link());
+            }
+            case SubmitOutcome.MissingMaterials m -> {
+                if (player != null) {
+                    player.displayClientMessage(Component.literal(
+                            "轮椅合成核心：缺少 ").append(m.item().getDisplayName())
+                            .append(" × " + (m.need() - m.have())), false);
                 }
-                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: missing materials {}", missingInfo);
-                cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
-                return;
+                return CraftingSubmitResult.missingIngredient(
+                        new appeng.api.stacks.GenericStack(m.item(), m.need() - m.have()));
             }
-
-            // outdated pattern: the recipe changed, so ask the player to re-encode it
-            if (Boolean.TRUE.equals(WheelchairCpu.STALE.get())) {
-                var stalePlayer = src.player().orElse(null);
-                if (stalePlayer != null) {
-                    stalePlayer.displayClientMessage(net.minecraft.network.chat.Component.literal(
+            case SubmitOutcome.StalePattern st -> {
+                if (player != null) {
+                    player.displayClientMessage(Component.literal(
                             "该样板绑定的配方已变化，请重新编码这张样板后再下单"), false);
                 }
-                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: pattern is stale");
-                cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
-                return;
+                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: pattern is stale ({})", st.item());
+                return CraftingSubmitResult.INCOMPLETE_PLAN;
             }
-
-            // unverifiable recipe: hand over to another CPU, or tell the player when none exists
-            if (Boolean.TRUE.equals(WheelchairCpu.UNVERIFIED.get())) {
-                boolean hasOtherCpu = this.grid.getCraftingService().getCpus().stream()
-                        .anyMatch(cpu -> !(cpu instanceof WheelchairCpu)
-                                && !com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.isOurCluster(cpu));
-                if (!hasOtherCpu) {
-                    if (com.dianzhong.lunyi.Config.NOTIFY_NO_FALLBACK_CPU.get()) {
-                        var player = src.player().orElse(null);
-                        if (player != null) {
-                            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                                    "请尝试增加额外的非本模组的CPU"), false);
-                        }
-                    }
-                    ae2lunyi.LOGGER.info(
-                            "Wheelchair CPU: no fallback CPU available, telling the player");
-                    cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
-                    return;
-                }
+            case SubmitOutcome.Unverifiable u -> { /* AE2 may have another provider. */ }
+            case SubmitOutcome.Rejected r -> {
+                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: pattern is not a real recipe ({})",
+                        r.item());
+                return CraftingSubmitResult.INCOMPLETE_PLAN;
             }
-
-            // 样板不是真实配方：直接拒绝整单，不再交给 AE2（否则 AE2 会照样把伪造样板做出来）
-            if (Boolean.TRUE.equals(WheelchairCpu.REJECTED.get())) {
-                ae2lunyi.LOGGER.info("Wheelchair CPU blocked a job: pattern is not a real recipe");
-                cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
-                return;
+            case SubmitOutcome.PlanFailed pf -> {
+                // Details already sent to the client by CraftExecutor.publishPlan
+                return CraftingSubmitResult.INCOMPLETE_PLAN;
             }
-
-            if (selectedUs) {
-                if (DELEGATING.get()) {
-                    cir.setReturnValue(CraftingSubmitResult.CPU_TOO_SMALL);
-                    return;
-                }
-                DELEGATING.set(Boolean.TRUE);
-                try {
-                    cir.setReturnValue(this.grid.getCraftingService()
-                            .submitJob(plan, requester, null, prioritizePower, src));
-                } finally {
-                    DELEGATING.remove();
-                }
-                return;
-            }
-
-            // 没选 CPU、我们也做不出来 → 放行给 AE2 原本的逻辑
-            ae2lunyi.LOGGER.info("Wheelchair CPU can't craft this, falling back to AE2");
-        } catch (Throwable t) {
-            ae2lunyi.LOGGER.error("Wheelchair CPU failed to submit a crafting job", t);
-            if (selectedUs && !DELEGATING.get()) {
-                DELEGATING.set(Boolean.TRUE);
-                try {
-                    cir.setReturnValue(this.grid.getCraftingService()
-                            .submitJob(plan, requester, null, prioritizePower, src));
-                } finally {
-                    DELEGATING.remove();
-                }
-            }
+            default -> { /* NotOurs: fall through */ }
         }
+
+        return ae2lunyi$submitNative(plan, requester, target, src);
+    }
+
+    @Unique
+    private @Nullable ICraftingSubmitResult ae2lunyi$submitNative(ICraftingPlan plan, ICraftingRequester requester, ICraftingCPU target,
+                                       IActionSource src) {
+        if (!(plan instanceof appeng.crafting.CraftingPlan)) {
+            return target != null ? CraftingSubmitResult.INCOMPLETE_PLAN : null;
+        }
+        for (var core : grid.getActiveMachines(WheelchairCpuBlockEntity.class)) {
+            var parent = core.getCluster();
+            if (parent == null || parent.isDestroyed()) continue;
+            if (target != null && !(target instanceof WheelchairCpu) && target != parent) continue;
+            var result = core.splitJobs().submit(grid, plan, src, requester);
+            ae2lunyi.LOGGER.info("Wheelchair CPU: AE2 split on {} for {}: {}", core.getBlockPos(), plan.finalOutput(), result.errorCode());
+            return result;
+        }
+        return target != null ? CraftingSubmitResult.CPU_OFFLINE : null;
     }
 }

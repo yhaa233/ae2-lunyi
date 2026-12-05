@@ -90,11 +90,7 @@ final class Ae2Terminal {
     }
 
     static void refreshNearbyCores(net.minecraft.world.entity.Entity entity) {
-        for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
-            if (core.getLevel() != null) {
-                core.patternsChanged();
-            }
-        }
+        if (entity instanceof WheelchairEntity wheelchair) WheelchairGridNode.patternsChanged(wheelchair);
     }
     static void tickGridNode(WheelchairEntity wheelchair) {
         WheelchairGridNode.tick(wheelchair);

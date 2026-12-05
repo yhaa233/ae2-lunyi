@@ -13,6 +13,7 @@
   "message.ae2_lunyi.bridge_offline": "The bound quantum bridge is not connected (check that it is formed and that it holds the paired singularity)",
   "message.ae2_lunyi.pattern_added": "Pattern stored (%s in total)",
   "block.ae2_lunyi.wheelchair_cpu": "Wheelchair Crafting Core",
+  "gui.ae2_lunyi.split_job": "Wheelchair Crafting Core · Job %s",
   "block.ae2_lunyi.pattern_store": "Wheelchair Pattern Store",
   "message.ae2_lunyi.uploaded": "Uploaded %s patterns",
   "gui.ae2_lunyi.pattern_store": "Open Pattern Store",

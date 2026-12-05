@@ -11,6 +11,7 @@
   "message.ae2_lunyi.bridge_offline": "绑定的量子桥没连上（确认桥已成型，且轮椅里的奇点和桥里的是同一对）",
   "message.ae2_lunyi.pattern_added": "样板已放入样板仓（共 %s 个）",
   "block.ae2_lunyi.wheelchair_cpu": "轮椅合成核心",
+  "gui.ae2_lunyi.split_job": "轮椅合成核心 · 任务 %s",
   "block.ae2_lunyi.pattern_store": "轮椅样板仓",
   "message.ae2_lunyi.uploaded": "已上传 %s 个样板",
   "gui.ae2_lunyi.pattern_store": "打开样板仓"

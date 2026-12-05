@@ -307,7 +307,9 @@ public class PatternStoreMenu extends AbstractContainerMenu {
             if (slot < 0 || slot >= this.getContainerSize()) {
                 return ItemStack.EMPTY;
             }
-            return super.removeItem(slot, amount);
+            ItemStack removed = super.removeItem(slot, amount);
+            if (!removed.isEmpty() && onChanged != null) onChanged.run();
+            return removed;
         }
 
         @Override

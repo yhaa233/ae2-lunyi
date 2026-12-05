@@ -5,12 +5,18 @@
   "mixins": [
     "PlayerMixin",
     "CraftingCpuLogicMixin",
+    "SplitJobAccess",
+    "SplitTaskAccess",
+    "WheelchairClusterMixin",
+    "SplitCpuMenuMixin",
+    "PatternAccessMenuMixin",
     "CraftingServiceMixin",
     "CraftingSubmitMixin",
     "TooltipsMixin",
     "InventorySaveMixin",
     "FriendlyByteBufNbtMixin"
   ],
+  "client": ["PatternSearchMixin", "WcwtEntryAccess", "WcwtSearchMixin"],
   "injectors": {
     "defaultRequire": 1
   },

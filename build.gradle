@@ -27,7 +27,16 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    mavenCentral {
+        content {
+            includeGroupByRegex 'org\\.junit(\\..*)?'
+            includeGroup 'org.mockito'
+            includeGroup 'org.opentest4j'
+            includeGroup 'org.apiguardian'
+            includeGroup 'org.objenesis'
+            includeGroup 'net.bytebuddy'
+        }
+    }
 
     // 轮椅要调用 AE2 的合成终端界面，这里只拿编译期 API。
     // 运行期由玩家自己安装的 AE2 提供；没装时 Ae2Compat 会直接跳过，不会崩。
@@ -41,6 +50,7 @@ repositories {
 
     ivy {
         name = 'ModrinthAE2'
+        content { includeModule 'appeng', 'appliedenergistics2' }
         url = 'https://cdn.modrinth.com/data/XxWD5pD3/versions/KDnFUmMm'
         patternLayout { artifact '[artifact]-[revision].[ext]' }
         metadataSources { artifact() }
@@ -124,6 +134,14 @@ neoForge {
     }
 }
 
+// Unit tests run with Minecraft on the classpath (ModDevGradle).
+neoForge {
+    unitTest {
+        enable()
+        testedMod = mods.getByName(project.mod_id)
+    }
+}
+
 // Sets up a dependency configuration called 'localRuntime'.
 // This configuration should be used instead of 'runtimeOnly' to declare
 // a dependency that will be present for runtime testing but that is
@@ -138,6 +156,8 @@ def jeiJar = file("libs/jei.jar")
 if (jeiJar.exists()) {
     dependencies {
         compileOnly files(jeiJar)
+        testCompileOnly files(jeiJar)
+        testRuntimeOnly files(jeiJar)
     }
 } else {
     dependencies {
@@ -215,6 +235,38 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
+// 单元测试：只测规划器的纯算法部分，不启动游戏。
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    def packMods = providers.gradleProperty('packModsDir')
+    if (packMods.isPresent()) {
+        sourceSets.test.java.srcDir('src/packTest/java')
+        tasks.withType(Test).configureEach {
+            inputs.files(fileTree(packMods.get()) { include 'ae2lt-*.jar' })
+            systemProperty 'packModsDir', file(packMods.get()).absolutePath
+        }
+        configurations.matching { it.name.toLowerCase().contains('test') }.configureEach {
+            exclude group: 'appeng', module: 'appliedenergistics2'
+        }
+        testImplementation fileTree(packMods.get()) {
+            include 'appliedenergistics2-*.jar', 'mmcr-neoforge-*.jar', 'creat_id-*.jar',
+                    'Mekanism-1.*.jar', 'Applied-Mekanistics-*.jar', 'ae2omnicells-*.jar'
+        }
+        testImplementation fileTree(packMods.get()) { include 'thunderbolt-*.jar' }
+    } else {
+        testImplementation 'appeng:appliedenergistics2:19.2.18@jar'
+    }
+    // AE2 requires GuideME when the NeoForge test runtime loads the mod.
+    def guideMeJar = file('run/mods/guideme-21.1.22.jar')
+    testRuntimeOnly(guideMeJar.exists() ? files(guideMeJar) : 'maven.modrinth:guideme:21.1.22')
+    testImplementation 'org.mockito:mockito-core:5.11.0'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
 idea {
     module {

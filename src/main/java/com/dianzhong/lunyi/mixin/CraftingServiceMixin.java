@@ -3,10 +3,15 @@ package com.dianzhong.lunyi.mixin;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.me.service.CraftingService;
+import appeng.crafting.CraftingLink;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs;
 
 import com.dianzhong.lunyi.Config;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
 import com.dianzhong.lunyi.compat.ae2.WheelchairProvider;
+import com.dianzhong.lunyi.compat.ae2.WheelchairCpu;
 import com.google.common.collect.ImmutableSet;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,12 +25,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 让 AE2 的 CPU 列表里多出一条「轮椅合成核心」。
  * <p>
  * 只有在配置开启、且这张网络上真的有核心方块或停稳的轮椅时才会添加。
- * <p>
- * {@code priority} 设得很高：这个整合包里还有别的模组（data_energistics、ae2omnicells）
- * 也在同一个方法上注入，必须让我们的注入最后执行，否则结果会被它们覆盖。
  */
 @Mixin(value = CraftingService.class, priority = 2000)
-public class CraftingServiceMixin {
+public abstract class CraftingServiceMixin {
+    @Shadow public abstract void addLink(CraftingLink link);
     @Shadow
     @Final
     private IGrid grid;
@@ -38,44 +41,54 @@ public class CraftingServiceMixin {
      * AE2 每次 CPU 增删都会清空列表并从方块重建，我们的集成方块不在它的扫描结果里，
      * 于是会在合成卡 / ME 请求器触发变更时消失。这里在重建后立刻把它加回去。
      */
-    @Inject(method = "updateCPUClusters", at = @At("TAIL"), require = 0, expect = 0)
+    @Inject(method = "updateCPUClusters", at = @At("TAIL"))
     private void ae2lunyi(CallbackInfo ci) {
-        for (Object cluster : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.ourClusters()) {
-            if (cluster instanceof appeng.me.cluster.implementations.CraftingCPUCluster cpu) {
+        for (var core : grid.getMachines(WheelchairCpuBlockEntity.class)) {
+            var cpu = core.getCluster();
+            if (cpu != null && !cpu.isDestroyed()) {
                 this.craftingCPUClusters.add(cpu);
             }
+            core.splitJobs().forEach(child -> {
+                craftingCPUClusters.add(child);
+                if (child.craftingLogic.getLastLink() instanceof CraftingLink link) addLink(link);
+            });
         }
     }
 
-    @Inject(
-            method = "getCpus()Lcom/google/common/collect/ImmutableSet;",
-            at = @At("RETURN"),
-            cancellable = true,
-            require = 0,
-            expect = 0)
-    private void ae2lunyi$addWheelchairCpu(CallbackInfoReturnable<ImmutableSet<ICraftingCPU>> cir) {
-        ImmutableSet<ICraftingCPU> original = cir.getReturnValue();
-        if (original == null) {
-            return;
-        }
+    @Inject(method = "onServerEndTick", at = @At("TAIL"))
+    private void ae2lunyi$releaseFinishedJobs(CallbackInfo ci) {
+        for (var core : grid.getMachines(WheelchairCpuBlockEntity.class)) core.splitJobs().prune();
+    }
 
+    // Decorate the completed list, including early returns from other installed CPU extensions.
+    @WrapMethod(method = "getCpus()Lcom/google/common/collect/ImmutableSet;")
+    private ImmutableSet<ICraftingCPU> ae2lunyi$addWheelchairCpu(Operation<ImmutableSet<ICraftingCPU>> getCpus) {
+        var original = getCpus.call();
         boolean hasCore = !this.grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty();
         boolean hasWheelchair = !this.grid.getMachines(WheelchairProvider.class).isEmpty();
 
-        if (!com.dianzhong.lunyi.compat.ae2.WheelchairCpu.LIST_LOGGED) {
-            com.dianzhong.lunyi.compat.ae2.WheelchairCpu.LIST_LOGGED = true;
-            com.dianzhong.lunyi.ae2lunyi.LOGGER.info(
-                    "Wheelchair CPU list check: enabled={}, hasCore={}, hasWheelchair={}, existingCpus={}",
-                    Config.WHEELCHAIR_CPU_ENABLED.get(), hasCore, hasWheelchair, original.size());
-        }
-
         if (!Config.WHEELCHAIR_CPU_ENABLED.get() || (!hasCore && !hasWheelchair)) {
-            return;
+            return original;
         }
 
-        cir.setReturnValue(ImmutableSet.<ICraftingCPU>builder()
-                .addAll(original)
-                .add(com.dianzhong.lunyi.compat.ae2.WheelchairCpu.INSTANCE)
-                .build());
+        var pool = WheelchairCpu.pool(grid);
+        var result = ImmutableSet.<ICraftingCPU>builder();
+        for (ICraftingCPU cpu : original) {
+            if (cpu instanceof SplitCraftingJobs.Cluster child && child.ae2lunyi$isJob() && !cpu.isBusy()) continue;
+            if (cpu.isBusy() || !WheelchairCpuBlockEntity.isOurCluster(grid, cpu)) result.add(cpu);
+        }
+        result.addAll(pool.jobs());
+        result.add(pool.available());
+        return result.build();
+    }
+
+    @Inject(method = "hasCpu", at = @At("HEAD"), cancellable = true)
+    private void ae2lunyi$hasSplitCpu(ICraftingCPU cpu, CallbackInfoReturnable<Boolean> cir) {
+        if (cpu instanceof WheelchairCpu split) {
+            cir.setReturnValue(Config.WHEELCHAIR_CPU_ENABLED.get()
+                    && (!grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty()
+                        || !grid.getMachines(WheelchairProvider.class).isEmpty())
+                    && WheelchairCpu.pool(grid).contains(split));
+        }
     }
 }

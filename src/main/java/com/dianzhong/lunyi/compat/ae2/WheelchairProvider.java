@@ -1,26 +1,19 @@
 package com.dianzhong.lunyi.compat.ae2;
 
-import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.entity.WheelchairEntity;
 
-import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.security.IActionHost;
-import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.level.Level;
 
 /**
  * 轮椅被 AE2 当作"合成设备"的那一层。
@@ -31,43 +24,42 @@ import java.util.List;
  * <p>
  * 所以这里绝对不能再去扣输入（那是重复扣），只负责把产物塞进网络并返回 true。
  */
-public final class WheelchairProvider implements ICraftingProvider, IActionHost {
+public final class WheelchairProvider implements ICraftingProvider, IActionHost, appeng.helpers.patternprovider.PatternContainer {
     private final WheelchairEntity wheelchair;
+    private final PatternListInventory terminalInventory;
     private IManagedGridNode node;
-    private final IActionSource source = IActionSource.empty();
-
-    private List<IPatternDetails> cache = List.of();
-    private int cacheSignature = -1;
 
     public WheelchairProvider(WheelchairEntity wheelchair) {
         this.wheelchair = wheelchair;
+        terminalInventory = new PatternListInventory(wheelchair.getPatterns(), () -> {
+            if (node != null) ICraftingProvider.requestUpdate(node);
+        });
     }
+
+    @Override public IGrid getGrid() {
+        IGridNode raw = getActionableNode();
+        return raw == null ? null : raw.getGrid();
+    }
+
+    @Override public PatternListInventory getTerminalPatternInventory() { return terminalInventory; }
+
+    @Override public appeng.api.implementations.blockentities.PatternContainerGroup getTerminalGroup() {
+        return new appeng.api.implementations.blockentities.PatternContainerGroup(
+                AEItemKey.of(com.dianzhong.lunyi.registry.ModItems.WHEELCHAIR_SPAWN_EGG.get()),
+                wheelchair.getDisplayName(), List.of());
+    }
+
+    @Override public int getPatternPriority() { return Integer.MAX_VALUE; }
 
     void setNode(IManagedGridNode node) {
         this.node = node;
     }
 
-    /** 把样板仓里的样板解码成 AE2 能用的形式（按列表长度缓存，变了才重解码）。 */
+    Level level() { return wheelchair.level(); }
+
     @Override
     public List<IPatternDetails> getAvailablePatterns() {
-        List<ItemStack> patterns = this.wheelchair.getPatterns();
-        if (patterns.size() == this.cacheSignature) {
-            return this.cache;
-        }
-        List<IPatternDetails> decoded = new ArrayList<>();
-        for (ItemStack stack : patterns) {
-            if (stack.isEmpty()) {
-                continue;
-            }
-            IPatternDetails details = PatternDetailsHelper.decodePattern(stack, this.wheelchair.level());
-            if (details != null) {
-                decoded.add(details);
-            }
-        }
-        this.cache = List.copyOf(decoded);
-        this.cacheSignature = patterns.size();
-        ae2lunyi.LOGGER.info("Wheelchair provider: {} patterns decoded out of {}", this.cache.size(), patterns.size());
-        return this.cache;
+        return CoreCraftingProvider.decode(wheelchair.getPatterns(), wheelchair.level());
     }
 
     /**
@@ -77,29 +69,7 @@ public final class WheelchairProvider implements ICraftingProvider, IActionHost 
      */
     @Override
     public boolean pushPattern(IPatternDetails details, KeyCounter[] inputs) {
-        IGridNode raw = this.node == null ? null : this.node.getNode();
-        if (raw == null || raw.getGrid() == null) {
-            return false;
-        }
-        IGrid grid = raw.getGrid();
-        try {
-            var storage = grid.getStorageService().getInventory();
-            for (GenericStack out : details.getOutputs()) {
-                long inserted = storage.insert(out.what(), out.amount(), Actionable.MODULATE, this.source);
-                long leftover = out.amount() - inserted;
-                if (leftover > 0 && out.what() instanceof AEItemKey itemKey) {
-                    // 网络塞不下就丢在轮椅脚下，别凭空消失
-                    var drop = new ItemEntity(this.wheelchair.level(),
-                            this.wheelchair.getX(), this.wheelchair.getY() + 0.5, this.wheelchair.getZ(),
-                            itemKey.toStack((int) leftover));
-                    this.wheelchair.level().addFreshEntity(drop);
-                }
-            }
-            return true;
-        } catch (Throwable t) {
-            ae2lunyi.LOGGER.error("Wheelchair pushPattern failed", t);
-            return false;
-        }
+        return CoreCraftingProvider.push(getActionableNode(), wheelchair.level(), details, inputs);
     }
 
     @Override

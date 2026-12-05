@@ -48,7 +48,7 @@ public final class PatternListInventory implements InternalInventory {
 
     @Override
     public void setItemDirect(int slot, ItemStack stack) {
-        if (slot < 0) {
+        if (slot < 0 || slot > this.patterns.size() || (slot == this.patterns.size() && stack.isEmpty())) {
             return;
         }
         while (this.patterns.size() <= slot) {

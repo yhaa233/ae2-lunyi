@@ -116,8 +116,26 @@ public class ae2lunyi {
                 });
         // 服务器关闭时清空待交付队列
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
-                (net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
-                        com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear());
+                net.neoforged.bus.api.EventPriority.LOWEST,
+                (net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
+                    if (event.getPlayer() == null) {
+                        com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.recipesReloaded();
+                        for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
+                            appeng.api.networking.crafting.ICraftingProvider.requestUpdate(core.getMainNode());
+                        }
+                        for (var chair : com.dianzhong.lunyi.entity.WheelchairEntity.activeWheelchairs()) {
+                            com.dianzhong.lunyi.compat.ae2.Ae2Compat.refreshNearbyCores(chair);
+                        }
+                    }
+                });
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.server.ServerStoppingEvent event) ->
+                        com.dianzhong.lunyi.compat.ae2.PendingDeliveries.finishBeforeSave(message -> LOGGER.warn("Wheelchair core: {}", message)));
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
+                    com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear();
+                    com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
+                });
 
         // 玩家加入时修复历史上缺少 id 的生成蛋，避免一保存就崩
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
@@ -132,9 +150,7 @@ public class ae2lunyi {
 
         // 模组列表里的“配置”按钮 → 打开轮椅自己的设置界面
         if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
-            modContainer.registerExtensionPoint(
-                    net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
-                    (minecraft, parent) -> new com.dianzhong.lunyi.client.WheelchairConfigScreen(parent));
+            com.dianzhong.lunyi.client.ClientSetup.registerConfigScreen(modContainer);
         }
 
         // Register the Deferred Register to the mod event bus so blocks get registered
