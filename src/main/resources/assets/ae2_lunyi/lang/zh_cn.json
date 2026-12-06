@@ -1,4 +1,8 @@
 {
+  "item.ae2_lunyi.yaori": "曜日",
+  "item.ae2_lunyi.yaori.damage": "攻击伤害：∞",
+  "item.ae2_lunyi.yaori.use": "右键 · 日蚀斩：秒杀 %s 格内的生物，豁免玩家、玩家随从与轮椅。",
+  "item.ae2_lunyi.yaori.passive": "置于物品栏中时获得轮椅同款无敌、增益与负面免疫。",
   "itemGroup.ae2_lunyi": "轮椅模组",
 
   "entity.ae2_lunyi.wheelchair": "轮椅",

@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
@@ -109,6 +110,53 @@ public class ConfigurableShapedRecipe implements CraftingRecipe {
         return resultFor(this.key).copy();
     }
 
+    /**
+     * 真实材料列表（供 JEI 与配方书展示）。
+     * <p>
+     * 材料来自配置，因此这里必须在运行时解析成 {@link Ingredient}；
+     * 空位与解析失败的槽位保持 {@link Ingredient#EMPTY}。
+     */
+    @Override
+    public NonNullList<Ingredient> getIngredients() {
+        NonNullList<Ingredient> list = NonNullList.withSize(9, Ingredient.EMPTY);
+        List<? extends String> wanted = ingredientsFor(this.key);
+        if (wanted.size() < 9) {
+            return list;
+        }
+        for (int i = 0; i < 9; i++) {
+            String want = wanted.get(i);
+            if (want == null || want.isEmpty() || "air".equals(want) || "minecraft:air".equals(want)) {
+                continue;
+            }
+            try {
+                if (want.startsWith("#")) {
+                    var tag = net.minecraft.tags.TagKey.create(
+                            net.minecraft.core.registries.Registries.ITEM,
+                            ResourceLocation.parse(want.substring(1)));
+                    var holders = BuiltInRegistries.ITEM.getTag(tag);
+                    if (holders.isPresent()) {
+                        java.util.List<ItemStack> stacks = holders.get().stream()
+                                .map(h -> new ItemStack(h.value()))
+                                .filter(st -> !st.isEmpty())
+                                .toList();
+                        if (!stacks.isEmpty()) {
+                            list.set(i, Ingredient.of(stacks.toArray(ItemStack[]::new)));
+                        }
+                    }
+                } else {
+                    ResourceLocation id = ResourceLocation.tryParse(want);
+                    Item item = id == null ? null : BuiltInRegistries.ITEM.get(id);
+                    if (item != null && item != net.minecraft.world.item.Items.AIR) {
+                        list.set(i, Ingredient.of(item));
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 解析失败保持空位
+            }
+        }
+        return list;
+    }
+
     @Override
     public NonNullList<ItemStack> getRemainingItems(CraftingInput input) {
         return NonNullList.withSize(input.size(), ItemStack.EMPTY);
@@ -131,7 +179,6 @@ public class ConfigurableShapedRecipe implements CraftingRecipe {
 
     @Override
     public boolean isSpecial() {
-        // 让配方书不要尝试展示它（材料是运行时决定的）
-        return true;
+        return false;
     }
 }

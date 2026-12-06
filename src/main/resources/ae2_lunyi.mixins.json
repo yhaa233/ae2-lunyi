@@ -3,7 +3,10 @@
   "package": "com.dianzhong.lunyi.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "FoxTrustAccess",
     "PlayerMixin",
+    "GuardianLaserMixin",
+    "RailgunTargetRulesMixin",
     "CraftingCpuLogicMixin",
     "SplitJobAccess",
     "SplitTaskAccess",

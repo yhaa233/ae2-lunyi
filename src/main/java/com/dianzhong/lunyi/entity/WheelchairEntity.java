@@ -14,6 +14,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -57,7 +58,7 @@ public class WheelchairEntity extends Mob {
     /** 起跳初速度。 */
     private static final double JUMP_POWER = 0.42D;
     /** 每多少 tick 刷新一次效果。 */
-    private static final int EFFECT_REFRESH_INTERVAL = 10;
+    public static final int EFFECT_REFRESH_INTERVAL = 10;
     /** 双击空格判定窗口，和原版创造模式飞行一致。 */
     private static final int DOUBLE_TAP_WINDOW_TICKS = 7;
     /** 大轮半径（格），模型里是 7 像素。用来把行走距离换算成转角。 */
@@ -349,19 +350,26 @@ public class WheelchairEntity extends Mob {
      * 轮椅不吃任何伤害。唯一的"拆除"方式：玩家按住 Shift 左键打它，
      * 这时会先弹出骑手、掉一个刷怪蛋，然后把自己移除。
      * <p>
-     * 注意这里不用 {@code setInvulnerable(true)}：原版那个标记对创造模式玩家和
-     * {@code BYPASSES_INVULNERABILITY} 伤害是穿透的，会留后门。
+     * 同时向只检查无敌状态的机器（例如屠宰厂）报告无敌。
      */
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (this.level().isClientSide()) {
             return false;
         }
-        if (source.getDirectEntity() instanceof Player player && player.isShiftKeyDown() && !this.isRemoved()) {
+        if (source.is(DamageTypes.PLAYER_ATTACK)
+                && source.getDirectEntity() instanceof Player player
+                && player.isShiftKeyDown()
+                && !this.isRemoved()) {
             this.breakApart(player);
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean isInvulnerable() {
+        return true;
     }
 
     @Override
@@ -548,10 +556,10 @@ public class WheelchairEntity extends Mob {
 
         if (this.getFirstPassenger() instanceof Player rider) {
             if (com.dianzhong.lunyi.Config.RIDER_IMMUNE_HARMFUL.get()) {
-                this.clearHarmfulEffects(rider);
+                com.dianzhong.lunyi.PlayerProtection.clearHarmfulEffects(rider);
             }
             if (this.tickCount % EFFECT_REFRESH_INTERVAL == 0) {
-                this.applyRiderBuffs(rider);
+                com.dianzhong.lunyi.PlayerProtection.applyProtectionBuffs(rider);
             }
         } else {
             this.lastJumping = false;
@@ -597,37 +605,6 @@ public class WheelchairEntity extends Mob {
             }
         }
         this.lastJumping = jumping;
-    }
-
-    /** 骑乘时免疫所有负面效果：每 tick 把有害状态移除。 */
-    private void clearHarmfulEffects(Player rider) {
-        java.util.List<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>> harmful = null;
-        for (MobEffectInstance instance : rider.getActiveEffects()) {
-            if (instance.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL) {
-                if (harmful == null) {
-                    harmful = new java.util.ArrayList<>(2);
-                }
-                harmful.add(instance.getEffect());
-            }
-        }
-        if (harmful != null) {
-            for (var holder : harmful) {
-                rider.removeEffect(holder);
-            }
-        }
-    }
-    private void applyRiderBuffs(Player rider) {
-        rider.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, EFFECT_DURATION_TICKS, EFFECT_AMPLIFIER,
-                false, false, true));
-        rider.addEffect(new MobEffectInstance(MobEffects.REGENERATION, EFFECT_DURATION_TICKS, EFFECT_AMPLIFIER,
-                false, false, true));
-        rider.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, EFFECT_DURATION_TICKS, EFFECT_AMPLIFIER,
-                false, false, true));
-        rider.addEffect(new MobEffectInstance(MobEffects.SATURATION, EFFECT_DURATION_TICKS, EFFECT_AMPLIFIER,
-                false, false, true));
-        // 夜视单独给 1 分钟（其它效果还是 10 秒）
-        rider.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, NIGHT_VISION_DURATION_TICKS, 0,
-                false, false, true));
     }
 
 }

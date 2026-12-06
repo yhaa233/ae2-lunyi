@@ -255,6 +255,10 @@ dependencies {
                     'Mekanism-1.*.jar', 'Applied-Mekanistics-*.jar', 'ae2omnicells-*.jar'
         }
         testImplementation fileTree(packMods.get()) { include 'thunderbolt-*.jar' }
+        testImplementation fileTree(packMods.get()) {
+            include 'Draconic-Evolution-*.jar', 'BrandonsCore-*.jar', 'CodeChickenLib-*.jar',
+                    'industrialforegoing-1.*.jar', 'titanium-*.jar'
+        }
     } else {
         testImplementation 'appeng:appliedenergistics2:19.2.18@jar'
     }

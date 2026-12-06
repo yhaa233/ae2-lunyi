@@ -57,6 +57,33 @@ public final class ClientSetup {
             event.register(ModKeyMappings.DISMOUNT);
         }
 
+        @SubscribeEvent
+        static void onRegisterShaders(net.neoforged.neoforge.client.event.RegisterShadersEvent event) {
+            YaoriShaders.register(event);
+        }
+
+        @SubscribeEvent
+        static void onRegisterClientExtensions(
+                net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) {
+            event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
+                @Override
+                public net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                    return YaoriItemRenderer.get();
+                }
+            }, com.dianzhong.lunyi.registry.ModItems.YAORI.get());
+        }
+
+        @SubscribeEvent
+        static void onModifyBakingResult(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult event) {
+            var yaoriModelId = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "yaori"));
+            var original = event.getModels().get(yaoriModelId);
+            if (original != null) {
+                YaoriItemRenderer.setBaseModel(original);
+                event.getModels().put(yaoriModelId, new YaoriBakedModel(original));
+            }
+        }
+
         /** 注册轮椅自己的 AE2 终端界面（装了 AE2 才有意义）。 */
         @SubscribeEvent
         static void onRegisterMenuScreens(net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) {

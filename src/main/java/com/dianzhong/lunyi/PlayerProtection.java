@@ -1,23 +1,134 @@
 package com.dianzhong.lunyi;
 
 import com.dianzhong.lunyi.entity.WheelchairEntity;
+import com.dianzhong.lunyi.registry.ModItems;
 
+import net.minecraft.core.Holder;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * 坐在轮椅上的人同样无敌：进入伤害结算之前直接取消。
+ * 坐在轮椅上或物品栏内持有「曜日」的玩家同样无敌：
+ * <ul>
+ *   <li>进入伤害结算之前直接取消；</li>
+ *   <li>持续刷新轮椅同款增益，并免疫/清除所有负面药水效果；</li>
+ *   <li>同时豁免混沌守卫激光与电磁炮选靶。</li>
+ * </ul>
  */
 @EventBusSubscriber(modid = ae2lunyi.MODID)
 public final class PlayerProtection {
     private PlayerProtection() {}
 
+    public static boolean isRidingWheelchair(Player player) {
+        return player.getVehicle() instanceof WheelchairEntity;
+    }
+
+    public static boolean hasYaori(Player player) {
+        if (!ModItems.YAORI.isBound()) {
+            return false;
+        }
+        Item yaori = ModItems.YAORI.get();
+        Inventory inventory = player.getInventory();
+        if (inventory != null) {
+            for (int i = 0; i < inventory.getContainerSize(); i++) {
+                if (inventory.getItem(i).is(yaori)) {
+                    return true;
+                }
+            }
+        }
+        return player.containerMenu != null && player.containerMenu.getCarried().is(yaori);
+    }
+
+    public static boolean isProtected(Player player) {
+        return isRidingWheelchair(player) || hasYaori(player);
+    }
+
+    public static boolean isWheelchairOrRider(Entity entity) {
+        return entity instanceof WheelchairEntity
+                || (entity instanceof Player player && isProtected(player));
+    }
+
+    /** 清除玩家身上的所有负面效果。 */
+    public static void clearHarmfulEffects(Player player) {
+        List<Holder<MobEffect>> harmful = null;
+        for (MobEffectInstance instance : player.getActiveEffects()) {
+            if (instance.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                if (harmful == null) {
+                    harmful = new ArrayList<>(2);
+                }
+                harmful.add(instance.getEffect());
+            }
+        }
+        if (harmful != null) {
+            for (Holder<MobEffect> holder : harmful) {
+                player.removeEffect(holder);
+            }
+        }
+    }
+
+    /** 施加轮椅同款常驻增益：抗性提升/生命恢复/抗火/饱和（255 级）+ 夜视（1 分钟）。 */
+    public static void applyProtectionBuffs(Player player) {
+        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,
+                WheelchairEntity.EFFECT_DURATION_TICKS, WheelchairEntity.EFFECT_AMPLIFIER,
+                false, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.REGENERATION,
+                WheelchairEntity.EFFECT_DURATION_TICKS, WheelchairEntity.EFFECT_AMPLIFIER,
+                false, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE,
+                WheelchairEntity.EFFECT_DURATION_TICKS, WheelchairEntity.EFFECT_AMPLIFIER,
+                false, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.SATURATION,
+                WheelchairEntity.EFFECT_DURATION_TICKS, WheelchairEntity.EFFECT_AMPLIFIER,
+                false, false, true));
+        player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,
+                WheelchairEntity.NIGHT_VISION_DURATION_TICKS, 0,
+                false, false, true));
+    }
+
     @SubscribeEvent
     static void onIncomingDamage(LivingIncomingDamageEvent event) {
-        if (event.getEntity() instanceof Player player && player.getVehicle() instanceof WheelchairEntity) {
+        if (event.getEntity() instanceof Player player && isProtected(player)) {
             event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    static void onEffectApplicable(MobEffectEvent.Applicable event) {
+        if (event.getEntity() instanceof Player player
+                && Config.RIDER_IMMUNE_HARMFUL.get()
+                && isProtected(player)) {
+            MobEffectInstance effect = event.getEffectInstance();
+            if (effect != null && effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    static void onPlayerTick(PlayerTickEvent.Post event) {
+        Player player = event.getEntity();
+        if (player.level().isClientSide() || isRidingWheelchair(player) || !hasYaori(player)) {
+            return;
+        }
+        if (Config.RIDER_IMMUNE_HARMFUL.get()) {
+            clearHarmfulEffects(player);
+        }
+        if (player.tickCount % WheelchairEntity.EFFECT_REFRESH_INTERVAL == 0) {
+            applyProtectionBuffs(player);
         }
     }
 }

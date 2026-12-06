@@ -18,6 +18,8 @@ public final class ModNetwork {
 
     @SubscribeEvent
     static void register(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playToClient(YaoriSlashPayload.TYPE, YaoriSlashPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> com.dianzhong.lunyi.client.YaoriEffects.start(payload.casterId())));
         event.registrar("1")
                 .playToClient(com.dianzhong.lunyi.network.CraftPlanPayload.TYPE,
                         com.dianzhong.lunyi.network.CraftPlanPayload.STREAM_CODEC,

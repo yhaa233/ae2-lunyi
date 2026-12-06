@@ -1,4 +1,8 @@
 {
+  "item.ae2_lunyi.yaori": "Yaori",
+  "item.ae2_lunyi.yaori.damage": "Attack damage: ∞",
+  "item.ae2_lunyi.yaori.use": "Use · Eclipse Slash: slay creatures within %s blocks. Players, their companions and wheelchairs are spared.",
+  "item.ae2_lunyi.yaori.passive": "While in your inventory, grants wheelchair-grade invincibility, buffs, and immunity to harmful effects.",
   "itemGroup.ae2_lunyi": "Example Mod Tab",
   "block.ae2_lunyi.example_block": "Example Block",
   "item.ae2_lunyi.example_item": "Example Item",
