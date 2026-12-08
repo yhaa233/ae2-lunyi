@@ -29,6 +29,7 @@ public final class PatternIndex {
     public static @Nullable PatternIndex forCorePlan(ICraftingPlan plan, CraftingService service) {
         if (plan.simulation() || !plan.emittedItems().isEmpty() || plan.patternTimes().isEmpty()) return null;
         Map<AEKey, List<Candidate>> candidates = new LinkedHashMap<>();
+        List<IPatternDetails> patterns = new ArrayList<>();
         for (var pattern : plan.patternTimes().keySet()) {
             boolean local = false;
             for (var provider : service.getProviders(pattern)) {
@@ -42,12 +43,29 @@ public final class PatternIndex {
                 // AE2 knows which substitution it reserved. The fast planner uses a single concrete input.
                 if (input.getPossibleInputs().length != 1) return null;
             }
-            for (var output : pattern.getOutputs()) {
-                var list = candidates.computeIfAbsent(output.what(), ignored -> new ArrayList<>());
+            var outputs = pattern.getOutputs();
+            if (outputs.isEmpty()) continue;
+            patterns.add(pattern);
+            var primary = outputs.getFirst();
+            var list = candidates.computeIfAbsent(primary.what(), ignored -> new ArrayList<>());
+            if (!list.isEmpty()) return null;
+            list.add(new Candidate(pattern, primary.what(), primary.amount(), true));
+        }
+        // Index secondary outputs only when no primary pattern already produces that item,
+        // so byproduct-returning patterns do not conflict with dedicated seed recipes.
+        Map<AEKey, List<Candidate>> secondary = new LinkedHashMap<>();
+        for (var pattern : patterns) {
+            var outputs = pattern.getOutputs();
+            var primaryKey = outputs.getFirst().what();
+            for (int i = 1; i < outputs.size(); i++) {
+                var output = outputs.get(i);
+                if (output.what().equals(primaryKey) || candidates.containsKey(output.what())) continue;
+                var list = secondary.computeIfAbsent(output.what(), ignored -> new ArrayList<>());
                 if (!list.isEmpty()) return null;
                 list.add(new Candidate(pattern, output.what(), output.amount(), true));
             }
         }
+        candidates.putAll(secondary);
         return candidates.containsKey(plan.finalOutput().what()) ? new PatternIndex(candidates) : null;
     }
 

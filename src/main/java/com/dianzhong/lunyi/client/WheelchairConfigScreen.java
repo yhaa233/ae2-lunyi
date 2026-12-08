@@ -18,9 +18,10 @@ import java.util.function.Supplier;
  * 轮椅配置界面（Tweakeroo 风格的列表）。
  * <p>
  * 打开方式：同时按住 {@link ClientSettings#menuKeyL} 与 {@link ClientSettings#menuKeyC}。
- * 前四项是本机设置；后面六项对应服务端的公共配置，只在单人游戏里允许修改。
+ * 前五项是本机设置；后面六项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
+    private static final int CLIENT_ROW_COUNT = 5;
     private static final int ROW_HEIGHT = 22;
     private static final int PANEL_WIDTH = 360;
     private static final int LABEL_COLOR = 0xFFE8E8E8;
@@ -50,7 +51,6 @@ public final class WheelchairConfigScreen extends Screen {
     protected void init() {
         rows.clear();
         panelLeft = (this.width - PANEL_WIDTH) / 2;
-        panelTop = Math.max(30, (this.height - (rowsCount() * ROW_HEIGHT + 60)) / 2);
 
         rows.add(new Row(() -> Component.literal("飞行速度"), this::speedText, () -> { }, true));
         rows.add(new Row(() -> Component.literal("飞行开关按键（双击）"),
@@ -62,6 +62,9 @@ public final class WheelchairConfigScreen extends Screen {
         rows.add(new Row(() -> Component.literal("配置界面按键 2"),
                 () -> Component.literal(captureOrValue(3, ClientSettings.menuKeyC)),
                 () -> startCapture(3), true));
+        rows.add(new Row(() -> Component.literal("骑乘按 E 打开"),
+                () -> Component.literal(ClientSettings.inventoryKeyOpensTerminal ? "轮椅终端" : "原版物品栏"),
+                this::toggleInventoryKeyBehavior, true));
 
         addToggle("自动接管合成", Config.AUTO_INTERCEPT_CRAFTING);
         addToggle("启用样板校验", Config.STRICT_PATTERN_VALIDATION);
@@ -69,16 +72,19 @@ public final class WheelchairConfigScreen extends Screen {
         addToggle("样板仓收录全部样板", Config.PATTERN_STORE_ALL_PATTERNS);
         addToggle("无备用 CPU 时提示", Config.NOTIFY_NO_FALLBACK_CPU);
         addToggle("输出校验日志", Config.LOG_VALIDATION);
+        addToggle("曜日抢夺 255", Config.YAORI_LOOTING_ENABLED);
+        panelTop = Math.max(30, (this.height - (rows.size() * ROW_HEIGHT + 60)) / 2);
+    }
+
+    private void toggleInventoryKeyBehavior() {
+        ClientSettings.inventoryKeyOpensTerminal = !ClientSettings.inventoryKeyOpensTerminal;
+        ClientSettings.save();
     }
 
     private void addToggle(String label, ModConfigSpec.BooleanValue option) {
         rows.add(new Row(() -> Component.literal(label),
                 () -> Component.literal(option.get() ? "开" : "关"),
                 () -> toggle(option), true));
-    }
-
-    private int rowsCount() {
-        return 10;
     }
 
     private Component speedText() {
@@ -134,7 +140,7 @@ public final class WheelchairConfigScreen extends Screen {
                 hoveredRow = i;
                 graphics.fill(panelLeft, y, right, y + ROW_HEIGHT, HOVER_COLOR);
             }
-            boolean editable = row.editable().get() && (i < 4 || canEditServerConfig());
+            boolean editable = row.editable().get() && (i < CLIENT_ROW_COUNT || canEditServerConfig());
             graphics.drawString(this.font, row.label().get(), panelLeft + 6, y + 7,
                     editable ? LABEL_COLOR : DISABLED_COLOR, false);
 

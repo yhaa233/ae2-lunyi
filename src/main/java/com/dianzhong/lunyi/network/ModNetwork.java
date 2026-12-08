@@ -51,6 +51,36 @@ public final class ModNetwork {
                         com.dianzhong.lunyi.network.JeiReplyPayload.STREAM_CODEC,
                         (payload, context) -> com.dianzhong.lunyi.compat.jei.JeiFallback
                                 .accept(payload.key(), payload.found()))
+                .playToServer(YaoriConfigPayload.TYPE, YaoriConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            var hand = payload.offhand()
+                                    ? net.minecraft.world.InteractionHand.OFF_HAND
+                                    : net.minecraft.world.InteractionHand.MAIN_HAND;
+                            var held = player.getItemInHand(hand);
+                            if (held.is(com.dianzhong.lunyi.registry.ModItems.YAORI.get())) {
+                                com.dianzhong.lunyi.item.YaoriSword.writeSettings(held, payload.toSettings());
+                                player.inventoryMenu.broadcastChanges();
+                            }
+                        })
+                .playToServer(MuchuConfigPayload.TYPE, MuchuConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            var hand = payload.offhand()
+                                    ? net.minecraft.world.InteractionHand.OFF_HAND
+                                    : net.minecraft.world.InteractionHand.MAIN_HAND;
+                            var held = player.getItemInHand(hand);
+                            if (held.is(com.dianzhong.lunyi.registry.ModItems.MUCHU.get())) {
+                                com.dianzhong.lunyi.item.MuchuPickaxe.writeSettings(held, payload.toSettings());
+                                player.inventoryMenu.broadcastChanges();
+                            }
+                        })
+                .playToServer(MuchuForceMinePayload.TYPE, MuchuForceMinePayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                com.dianzhong.lunyi.item.MuchuPickaxe.forceMineWithNbt(sp, payload.pos());
+                            }
+                        })
                 .playToServer(DismountPayload.TYPE, DismountPayload.STREAM_CODEC,
                         (payload, context) -> {
                             Player player = context.player();

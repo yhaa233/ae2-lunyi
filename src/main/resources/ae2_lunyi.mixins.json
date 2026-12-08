@@ -5,6 +5,8 @@
   "mixins": [
     "FoxTrustAccess",
     "PlayerMixin",
+    "ServerPlayerMixin",
+    "ServerGamePacketListenerImplMixin",
     "GuardianLaserMixin",
     "RailgunTargetRulesMixin",
     "CraftingCpuLogicMixin",

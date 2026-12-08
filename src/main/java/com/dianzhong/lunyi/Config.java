@@ -113,7 +113,21 @@ public class Config {
             .comment("是否在日志中输出每次样板校验的详细内容（输入清单、匹配到的配方、拒绝原因），用于排查问题")
             .define("logValidation", false);
 
+    // ------------------------------------------------------------------
+    // 曜日相关
+    // ------------------------------------------------------------------
+
+    /** 是否为「曜日」附加抢夺 255 附魔。 */
+    public static final ModConfigSpec.BooleanValue YAORI_LOOTING_ENABLED = BUILDER
+            .comment("是否为「曜日」附加抢夺 255 附魔。默认：true")
+            .define("yaoriLootingEnabled", true);
+
     static final ModConfigSpec SPEC = BUILDER.build();
+
+    /** 当前是否启用曜日的抢夺 255 附魔（配置尚未加载时回退到默认值）。 */
+    public static boolean isYaoriLootingEnabled() {
+        return SPEC.isLoaded() ? YAORI_LOOTING_ENABLED.get() : YAORI_LOOTING_ENABLED.getDefault();
+    }
 
     /** 供客户端界面在单人游戏里改完配置后落盘。 */
     public static void save() {

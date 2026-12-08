@@ -29,6 +29,8 @@ public final class ClientSettings {
     public static int menuKeyL = GLFW.GLFW_KEY_L;
     /** 打开配置界面的组合键之二。 */
     public static int menuKeyC = GLFW.GLFW_KEY_C;
+    /** 骑在轮椅上按物品栏键（默认 E）时是否打开轮椅终端；false 时打开原版物品栏。 */
+    public static boolean inventoryKeyOpensTerminal = true;
 
     public static final double MIN_SPEED = 0.05D;
     public static final double MAX_SPEED = 1.50D;
@@ -85,6 +87,9 @@ public final class ClientSettings {
             if (object.has("menuKeyC")) {
                 menuKeyC = object.get("menuKeyC").getAsInt();
             }
+            if (object.has("inventoryKeyOpensTerminal")) {
+                inventoryKeyOpensTerminal = object.get("inventoryKeyOpensTerminal").getAsBoolean();
+            }
             sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
@@ -100,6 +105,7 @@ public final class ClientSettings {
             object.addProperty("flightToggleKey", flightToggleKey);
             object.addProperty("menuKeyL", menuKeyL);
             object.addProperty("menuKeyC", menuKeyC);
+            object.addProperty("inventoryKeyOpensTerminal", inventoryKeyOpensTerminal);
             Files.createDirectories(PATH.getParent());
             Files.writeString(PATH, GSON.toJson(object));
             applyToEntity();

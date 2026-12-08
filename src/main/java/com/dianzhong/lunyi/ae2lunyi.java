@@ -58,13 +58,15 @@ public class ae2lunyi {
     public static final DeferredItem<Item> EXAMPLE_ITEM = ITEMS.registerSimpleItem("example_item", new Item.Properties().food(new FoodProperties.Builder()
             .alwaysEdible().nutrition(1).saturationModifier(2f).build()));
 
-    // Creates a creative tab with the id "ae2_lunyi:example_tab" for the example item, that is placed after the combat tab
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> EXAMPLE_TAB = CREATIVE_MODE_TABS.register("example_tab", () -> CreativeModeTab.builder()
-            .title(Component.translatable("itemGroup.ae2_lunyi")) //The language key for the title of your CreativeModeTab
+            .title(Component.translatable("itemGroup.ae2_lunyi"))
             .withTabsBefore(CreativeModeTabs.COMBAT)
-            .icon(() -> EXAMPLE_ITEM.get().getDefaultInstance())
+            .icon(() -> ModItems.WHEELCHAIR_SPAWN_EGG.get().getDefaultInstance())
             .displayItems((parameters, output) -> {
-                output.accept(EXAMPLE_ITEM.get());// Add the example item to the tab. For your own tabs, this method is preferred over the event
+                output.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());
+                output.accept(com.dianzhong.lunyi.registry.ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+                output.accept(ModItems.YAORI.get());
+                output.accept(ModItems.MUCHU.get());
             }).build());
 
     // The constructor for the mod class is the first code that is run when your mod is loaded.
@@ -201,12 +203,9 @@ public class ae2lunyi {
         Config.ITEM_STRINGS.get().forEach((item) -> LOGGER.info("ITEM >> {}", item));
     }
 
-    // Add the example block item to the building blocks tab
     private void addCreative(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.COMBAT) event.accept(ModItems.YAORI);
-        if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
-            event.accept(EXAMPLE_BLOCK_ITEM);
-        }
+        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(ModItems.MUCHU);
         // 刷怪蛋放进"刷怪蛋"页签
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
             event.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());

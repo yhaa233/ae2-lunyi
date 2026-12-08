@@ -4,16 +4,20 @@ import com.dianzhong.lunyi.entity.WheelchairEntity;
 import com.dianzhong.lunyi.registry.ModItems;
 
 import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -31,6 +35,9 @@ import java.util.List;
  */
 @EventBusSubscriber(modid = ae2lunyi.MODID)
 public final class PlayerProtection {
+    public static final ResourceLocation RELIC_FLIGHT_MODIFIER_ID =
+            ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "relic_flight");
+
     private PlayerProtection() {}
 
     public static boolean isRidingWheelchair(Player player) {
@@ -38,23 +45,31 @@ public final class PlayerProtection {
     }
 
     public static boolean hasYaori(Player player) {
-        if (!ModItems.YAORI.isBound()) {
-            return false;
-        }
-        Item yaori = ModItems.YAORI.get();
+        return ModItems.YAORI.isBound() && carriesItem(player, ModItems.YAORI.get());
+    }
+
+    public static boolean hasMuchu(Player player) {
+        return ModItems.MUCHU.isBound() && carriesItem(player, ModItems.MUCHU.get());
+    }
+
+    public static boolean hasProtectiveRelic(Player player) {
+        return hasYaori(player) || hasMuchu(player);
+    }
+
+    private static boolean carriesItem(Player player, Item item) {
         Inventory inventory = player.getInventory();
         if (inventory != null) {
             for (int i = 0; i < inventory.getContainerSize(); i++) {
-                if (inventory.getItem(i).is(yaori)) {
+                if (inventory.getItem(i).is(item)) {
                     return true;
                 }
             }
         }
-        return player.containerMenu != null && player.containerMenu.getCarried().is(yaori);
+        return player.containerMenu != null && player.containerMenu.getCarried().is(item);
     }
 
     public static boolean isProtected(Player player) {
-        return isRidingWheelchair(player) || hasYaori(player);
+        return isRidingWheelchair(player) || hasProtectiveRelic(player);
     }
 
     public static boolean isWheelchairOrRider(Entity entity) {
@@ -118,10 +133,32 @@ public final class PlayerProtection {
         }
     }
 
+    /** 持有曜日或暮初时赋予创造飞行能力，离身时安全撤回且不影响创造模式或其它飞行模组。 */
+    public static void syncFlight(Player player) {
+        AttributeInstance flight = player.getAttribute(NeoForgeMod.CREATIVE_FLIGHT);
+        if (flight == null) return;
+        if (hasProtectiveRelic(player)) {
+            if (!flight.hasModifier(RELIC_FLIGHT_MODIFIER_ID)) {
+                flight.addTransientModifier(new AttributeModifier(
+                        RELIC_FLIGHT_MODIFIER_ID, 1.0D, AttributeModifier.Operation.ADD_VALUE));
+            }
+        } else if (flight.hasModifier(RELIC_FLIGHT_MODIFIER_ID)) {
+            flight.removeModifier(RELIC_FLIGHT_MODIFIER_ID);
+            if (!player.mayFly() && player.getAbilities().flying) {
+                player.getAbilities().flying = false;
+                player.onUpdateAbilities();
+            }
+        }
+    }
+
     @SubscribeEvent
     static void onPlayerTick(PlayerTickEvent.Post event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide() || isRidingWheelchair(player) || !hasYaori(player)) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        syncFlight(player);
+        if (isRidingWheelchair(player) || !hasProtectiveRelic(player)) {
             return;
         }
         if (Config.RIDER_IMMUNE_HARMFUL.get()) {

@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.registry;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.item.MuchuPickaxe;
 import com.dianzhong.lunyi.item.YaoriSword;
 
 import net.minecraft.world.item.Item;
@@ -16,6 +17,7 @@ public final class ModItems {
 
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ae2lunyi.MODID);
     public static final DeferredItem<YaoriSword> YAORI = ITEMS.register("yaori", YaoriSword::new);
+    public static final DeferredItem<MuchuPickaxe> MUCHU = ITEMS.register("muchu", MuchuPickaxe::new);
 
     /**
      * 轮椅刷怪蛋。主色取木头的棕色，斑点色取轮胎的深灰。

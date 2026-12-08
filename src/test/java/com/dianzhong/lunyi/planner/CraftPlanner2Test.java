@@ -50,7 +50,10 @@ import org.junit.jupiter.api.Test;
 
 /** Pure-algorithm tests: Level is null, so RecipeValidator accepts every pattern. */
 class CraftPlanner2Test {
-    private record In(AEKey key, long amount) {
+    private record In(AEKey key, long amount, AEKey remainder, long multiplier) {
+        In(AEKey key, long amount) {
+            this(key, amount, null, 1L);
+        }
     }
 
     private final Map<AEKey, List<PatternIndex.Candidate>> table = new LinkedHashMap<>();
@@ -64,6 +67,10 @@ class CraftPlanner2Test {
         return new In(k, n);
     }
 
+    private static In inWithRemainder(AEKey k, long multiplier, AEKey remainder) {
+        return new In(k, 1L, remainder, multiplier);
+    }
+
     private void recipe(AEKey out, long outAmount, In... ins) {
         recipeWithByproducts(out, outAmount, List.of(), ins);
     }
@@ -74,7 +81,10 @@ class CraftPlanner2Test {
         for (int i = 0; i < ins.length; i++) {
             IPatternDetails.IInput input = mock(IPatternDetails.IInput.class);
             when(input.getPossibleInputs()).thenReturn(new GenericStack[] {new GenericStack(ins[i].key(), ins[i].amount())});
-            when(input.getMultiplier()).thenReturn(1L);
+            when(input.getMultiplier()).thenReturn(ins[i].multiplier());
+            if (ins[i].remainder() != null) {
+                when(input.getRemainingKey(ins[i].key())).thenReturn(ins[i].remainder());
+            }
             inputs[i] = input;
         }
         List<GenericStack> outs = new ArrayList<>();
@@ -576,5 +586,239 @@ class CraftPlanner2Test {
 
         assertFalse(plan.success());
         assertFalse(plan.errors().isEmpty());
+    }
+
+    @Test
+    void honeyTreatRecyclesGlassBottlesWithMinimalSeed() {
+        AEKey honeyTreat = key("honey_treat");
+        AEKey honeyBottle = key("honey_bottle");
+        AEKey glassBottle = key("glass_bottle");
+        AEKey honeyBlock = key("honey_block");
+        AEKey honeycomb = key("honeycomb");
+        recipe(honeyTreat, 1, in(honeycomb, 4), inWithRemainder(honeyBottle, 1, glassBottle));
+        recipe(honeyBottle, 4, in(honeyBlock, 1), in(glassBottle, 4));
+        stock.put(honeycomb, 10_000_000L);
+        stock.put(honeyBlock, 10_000_000L);
+        stock.put(glassBottle, 79L);
+
+        // Exact scenario from latest(5).log: 100 honey treats with 79 glass bottles in stock
+        CraftPlan plan100 = plan(honeyTreat, 100);
+        assertTrue(plan100.success());
+        assertEquals(Map.of(honeycomb, 400L, honeyBlock, 25L, glassBottle, 4L), plan100.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 100L, glassBottle, 4L), plan100.deliveries());
+
+        // Single craft must return the 1 glass bottle remainder alongside the 3 leftover honey bottles
+        CraftPlan plan1 = plan(honeyTreat, 1);
+        assertTrue(plan1.success());
+        assertEquals(Map.of(honeycomb, 4L, honeyBlock, 1L, glassBottle, 4L), plan1.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 1L, honeyBottle, 3L, glassBottle, 1L), plan1.deliveries());
+
+        // Partial tail batch (5 treats = 2 batches of 4 honey bottles) still needs only 4 glass bottles
+        CraftPlan plan5 = plan(honeyTreat, 5);
+        assertTrue(plan5.success());
+        assertEquals(Map.of(honeycomb, 20L, honeyBlock, 2L, glassBottle, 4L), plan5.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 5L, honeyBottle, 3L, glassBottle, 1L), plan5.deliveries());
+
+        // Very large order with exact minimum seed (4 bottles) fast-forwards in O(1)
+        stock.put(glassBottle, 4L);
+        CraftPlan planMillion = plan(honeyTreat, 1_000_000L);
+        assertTrue(planMillion.success());
+        assertEquals(Map.of(honeycomb, 4_000_000L, honeyBlock, 250_000L, glassBottle, 4L), planMillion.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 1_000_000L, glassBottle, 4L), planMillion.deliveries());
+
+        // Fewer than 4 glass bottles cannot start the first honey_bottle craft
+        stock.put(glassBottle, 3L);
+        CraftPlan planShort = plan(honeyTreat, 100);
+        assertFalse(planShort.success());
+        assertEquals(List.of(new CraftPlan.Missing(glassBottle, 4L, 3L)), planShort.missing());
+    }
+
+    @Test
+    void honeyTreatUsesInitialHoneyBottleStockToReduceBottleSeed() {
+        AEKey honeyTreat = key("honey_treat");
+        AEKey honeyBottle = key("honey_bottle");
+        AEKey glassBottle = key("glass_bottle");
+        AEKey honeyBlock = key("honey_block");
+        AEKey honeycomb = key("honeycomb");
+        recipe(honeyTreat, 1, in(honeycomb, 4), inWithRemainder(honeyBottle, 1, glassBottle));
+        recipe(honeyBottle, 4, in(honeyBlock, 1), in(glassBottle, 4));
+        stock.put(honeycomb, 1000L);
+        stock.put(honeyBlock, 1000L);
+
+        // 1 honey bottle in stock + 3 glass bottles -> first treat yields 1 glass bottle -> 4 bottles to run cycle
+        stock.put(honeyBottle, 1L);
+        stock.put(glassBottle, 3L);
+        CraftPlan plan = plan(honeyTreat, 100);
+        assertTrue(plan.success());
+        assertEquals(Map.of(honeycomb, 400L, honeyBlock, 25L, honeyBottle, 1L, glassBottle, 3L), plan.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 100L, honeyBottle, 1L, glassBottle, 3L), plan.deliveries());
+
+        // 4 honey bottles in stock + 0 glass bottles -> 0 glass bottles needed from storage
+        stock.put(honeyBottle, 4L);
+        stock.put(glassBottle, 0L);
+        CraftPlan zeroBottlePlan = plan(honeyTreat, 100);
+        assertTrue(zeroBottlePlan.success());
+        assertEquals(Map.of(honeycomb, 400L, honeyBlock, 24L, honeyBottle, 4L), zeroBottlePlan.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 100L, glassBottle, 4L), zeroBottlePlan.deliveries());
+
+        // Enough honey bottles in stock for the whole order -> glass bottle remainders are still returned
+        stock.put(honeyBottle, 10L);
+        stock.put(glassBottle, 0L);
+        CraftPlan stockOnly = plan(honeyTreat, 10);
+        assertTrue(stockOnly.success());
+        assertEquals(Map.of(honeycomb, 40L, honeyBottle, 10L), stockOnly.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 10L, glassBottle, 10L), stockOnly.deliveries());
+    }
+
+    @Test
+    void honeyTreatCraftsMissingBottleSeedWhenBottleRecipeExists() {
+        AEKey honeyTreat = key("honey_treat");
+        AEKey honeyBottle = key("honey_bottle");
+        AEKey glassBottle = key("glass_bottle");
+        AEKey glass = key("glass");
+        AEKey honeyBlock = key("honey_block");
+        AEKey honeycomb = key("honeycomb");
+        recipe(honeyTreat, 1, in(honeycomb, 4), inWithRemainder(honeyBottle, 1, glassBottle));
+        recipe(honeyBottle, 4, in(honeyBlock, 1), in(glassBottle, 4));
+        recipe(glassBottle, 3, in(glass, 3));
+        stock.put(honeycomb, 1000L);
+        stock.put(honeyBlock, 1000L);
+        stock.put(glassBottle, 2L);
+        stock.put(glass, 100L);
+
+        CraftPlan plan = plan(honeyTreat, 100);
+
+        assertTrue(plan.success());
+        assertEquals(1L, n(plan.craftCounts(), glassBottle));
+        assertEquals(Map.of(honeycomb, 400L, honeyBlock, 25L, glassBottle, 2L, glass, 3L), plan.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 100L, glassBottle, 5L), plan.deliveries());
+    }
+
+    @Test
+    void partialRecyclingAndNonDivisibleRatioComputeExactPeakDemand() {
+        // Partial recycling: 1 treat consumes 2 honey_bottles but only returns 1 glass_bottle
+        AEKey treat = key("treat");
+        AEKey hb = key("hb");
+        AEKey gb = key("gb");
+        recipe(treat, 1, in(hb, 1), inWithRemainder(hb, 1, gb));
+        recipe(hb, 4, in(gb, 4));
+
+        stock.put(gb, 101L);
+        CraftPlan shortPartial = plan(treat, 100);
+        assertFalse(shortPartial.success());
+        assertEquals(List.of(new CraftPlan.Missing(gb, 102L, 101L)), shortPartial.missing());
+
+        stock.put(gb, 102L);
+        CraftPlan okPartial = plan(treat, 100);
+        assertTrue(okPartial.success());
+        assertEquals(Map.of(gb, 102L), okPartial.baseNeeds());
+        assertEquals(Map.of(treat, 100L, gb, 2L), okPartial.deliveries());
+
+        // Non-divisible ratio: hb takes 3 gb -> 3 hb; treat takes 2 hb -> returns 2 gb
+        table.clear();
+        stock.clear();
+        recipe(treat, 1, inWithRemainder(hb, 2, gb));
+        recipe(hb, 3, in(gb, 3));
+
+        stock.put(gb, 3L);
+        CraftPlan shortRatio = plan(treat, 100);
+        assertFalse(shortRatio.success());
+        assertEquals(List.of(new CraftPlan.Missing(gb, 4L, 3L)), shortRatio.missing());
+
+        stock.put(gb, 4L);
+        CraftPlan okRatio = plan(treat, 100);
+        assertTrue(okRatio.success());
+        assertEquals(Map.of(gb, 4L), okRatio.baseNeeds());
+        assertEquals(Map.of(treat, 100L, hb, 1L, gb, 3L), okRatio.deliveries());
+    }
+
+    @Test
+    void cyclicProcessingByproductCannotBootstrapFromZeroAndReusesSeed() {
+        AEKey honeyTreat = key("honey_treat");
+        AEKey honeyBottle = key("honey_bottle");
+        AEKey glassBottle = key("glass_bottle");
+        AEKey honeyBlock = key("honey_block");
+        AEKey honeycomb = key("honeycomb");
+        recipeWithByproducts(honeyTreat, 1, List.of(new GenericStack(glassBottle, 1)),
+                in(honeycomb, 4), in(honeyBottle, 1));
+        recipe(honeyBottle, 4, in(honeyBlock, 1), in(glassBottle, 4));
+        stock.put(honeycomb, 1000L);
+        stock.put(honeyBlock, 1000L);
+
+        // Cannot bootstrap from 0 glass bottles even though honey_treat outputs glass_bottle as a byproduct
+        CraftPlan zeroPlan = plan(honeyTreat, 100);
+        assertFalse(zeroPlan.success());
+        assertEquals(List.of(new CraftPlan.Missing(glassBottle, 4L, 0L)), zeroPlan.missing());
+
+        stock.put(glassBottle, 4L);
+        CraftPlan seedPlan = plan(honeyTreat, 100);
+        assertTrue(seedPlan.success());
+        assertEquals(Map.of(honeycomb, 400L, honeyBlock, 25L, glassBottle, 4L), seedPlan.baseNeeds());
+        assertEquals(Map.of(honeyTreat, 100L, glassBottle, 4L), seedPlan.deliveries());
+    }
+
+    @Test
+    void selfReturningContainerCatalystIsReusedAcrossMultiTierChain() {
+        AEKey inferium = key("inferium");
+        AEKey prudentium = key("prudentium");
+        AEKey tertium = key("tertium");
+        AEKey imperium = key("imperium");
+        AEKey crystal = key("master_infusion_crystal");
+        recipe(prudentium, 1, in(inferium, 4), inWithRemainder(crystal, 1, crystal));
+        recipe(tertium, 1, in(prudentium, 4), inWithRemainder(crystal, 1, crystal));
+        recipe(imperium, 1, in(tertium, 4), inWithRemainder(crystal, 1, crystal));
+        stock.put(inferium, 100_000L);
+
+        CraftPlan missingCrystal = plan(imperium, 100);
+        assertFalse(missingCrystal.success());
+        assertEquals(List.of(new CraftPlan.Missing(crystal, 1L, 0L)), missingCrystal.missing());
+
+        stock.put(crystal, 1L);
+        CraftPlan ok = plan(imperium, 100);
+        assertTrue(ok.success());
+        assertEquals(Map.of(inferium, 6400L, crystal, 1L), ok.baseNeeds());
+        assertEquals(Map.of(imperium, 100L, crystal, 1L), ok.deliveries());
+    }
+
+    @Test
+    void coreProviderPushDeliversContainerRemainders() {
+        AEKey honeyTreat = key("honey_treat");
+        AEKey honeyBottle = key("honey_bottle");
+        AEKey glassBottle = key("glass_bottle");
+        AEKey honeycomb = key("honeycomb");
+        recipe(honeyTreat, 1, in(honeycomb, 4), inWithRemainder(honeyBottle, 1, glassBottle));
+        var pattern = table.get(honeyTreat).getFirst().pattern();
+
+        Level level = mock(Level.class);
+        MEStorage storage = mock(MEStorage.class);
+        IGrid grid = mock(IGrid.class);
+        IStorageService storageService = mock(IStorageService.class);
+        WheelchairCpuBlockEntity core = mock(WheelchairCpuBlockEntity.class);
+        appeng.api.networking.IGridNode node = mock(appeng.api.networking.IGridNode.class);
+        appeng.api.networking.IManagedGridNode mainNode = mock(appeng.api.networking.IManagedGridNode.class);
+        when(core.getLevel()).thenReturn(level);
+        when(core.getMainNode()).thenReturn(mainNode);
+        when(mainNode.getNode()).thenReturn(node);
+        when(node.getGrid()).thenReturn(grid);
+        when(grid.getStorageService()).thenReturn(storageService);
+        when(storageService.getInventory()).thenReturn(storage);
+        when(storage.insert(any(), anyLong(), any(), any())).thenAnswer(c -> c.getArgument(1));
+
+        var supplied0 = new appeng.api.stacks.KeyCounter();
+        supplied0.add(honeycomb, 4);
+        var supplied1 = new appeng.api.stacks.KeyCounter();
+        supplied1.add(honeyBottle, 1);
+
+        var provider = new com.dianzhong.lunyi.compat.ae2.CoreCraftingProvider(core);
+        try (var validation = mockStatic(RecipeValidator.class)) {
+            validation.when(() -> RecipeValidator.check(eq(level), eq(pattern))).thenReturn(RecipeValidator.Check.OK);
+            assertTrue(provider.pushPattern(pattern, new appeng.api.stacks.KeyCounter[] {supplied0, supplied1}));
+            PendingDeliveries.flush(Long.MAX_VALUE, msg -> { throw new AssertionError(msg); });
+            verify(storage).insert(eq(honeyTreat), eq(1L), eq(Actionable.MODULATE), any());
+            verify(storage).insert(eq(glassBottle), eq(1L), eq(Actionable.MODULATE), any());
+            verifyNoMoreInteractions(storage);
+        } finally {
+            PendingDeliveries.clear();
+        }
     }
 }

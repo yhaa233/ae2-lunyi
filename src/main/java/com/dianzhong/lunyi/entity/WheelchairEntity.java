@@ -270,6 +270,20 @@ public class WheelchairEntity extends Mob {
     }
 
     @Override
+    protected void removeAfterChangingDimensions() {
+        ACTIVE.remove(this);
+        Ae2Compat.removeGridNode(this);
+        super.removeAfterChangingDimensions();
+    }
+
+    @Override
+    public void onRemovedFromLevel() {
+        ACTIVE.remove(this);
+        Ae2Compat.removeGridNode(this);
+        super.onRemovedFromLevel();
+    }
+
+    @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
 

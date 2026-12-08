@@ -75,6 +75,26 @@ public final class CoreCraftingProvider implements ICraftingProvider, IActionHos
                 }
                 retained.forEach((key, amount) -> PendingDeliveries.add(node.getGrid(), key, amount, tick));
             }
+            // Return container remainders (e.g., glass bottle from honey bottle, bucket, infusion crystal).
+            IPatternDetails.IInput[] patternInputs = details.getInputs();
+            if (inputs != null && patternInputs != null) {
+                int slots = Math.min(patternInputs.length, inputs.length);
+                for (int i = 0; i < slots; i++) {
+                    KeyCounter supplied = inputs[i];
+                    if (supplied == null) continue;
+                    IPatternDetails.IInput spec = patternInputs[i];
+                    for (var entry : supplied) {
+                        long qty = entry.getLongValue();
+                        if (qty <= 0) continue;
+                        var rem = spec.getRemainingKey(entry.getKey());
+                        if (rem == null) continue;
+                        long remCount = qty / unitAmount(spec, entry.getKey());
+                        if (remCount > 0) {
+                            PendingDeliveries.add(node.getGrid(), rem, remCount, tick);
+                        }
+                    }
+                }
+            }
             for (GenericStack out : details.getOutputs()) {
                 PendingDeliveries.add(node.getGrid(), out.what(), out.amount(), tick);
             }
@@ -83,6 +103,17 @@ public final class CoreCraftingProvider implements ICraftingProvider, IActionHos
             ae2lunyi.LOGGER.error("Wheelchair core: pushPattern failed", t);
             return false;
         }
+    }
+
+    private static long unitAmount(IPatternDetails.IInput spec, appeng.api.stacks.AEKey suppliedKey) {
+        GenericStack[] possible = spec.getPossibleInputs();
+        if (possible == null || possible.length == 0) return 1L;
+        for (GenericStack option : possible) {
+            if (option != null && suppliedKey.matches(option) && option.amount() > 0) {
+                return option.amount();
+            }
+        }
+        return Math.max(1L, possible[0].amount());
     }
 
     @Override

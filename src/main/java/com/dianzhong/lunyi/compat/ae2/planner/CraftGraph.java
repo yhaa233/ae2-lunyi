@@ -32,7 +32,7 @@ final class CraftGraph {
             AEKey item,
             IPatternDetails pattern,       // null = base material
             long perCraftYield,
-            List<GenericStack> allOutputs, // primary + byproducts from same pattern
+            Map<AEKey, Long> sideOutputs,  // byproducts + container remainders per craft
             List<InputEdge> inputs,
             Map<AEKey, Long> retained,
             String rejectReason            // non-null when all candidates were rejected
@@ -97,27 +97,49 @@ final class CraftGraph {
 
         for (PatternIndex.Candidate candidate : candidates) {
             IPatternDetails pattern = candidate.pattern();
-            var retained = MmcrPatterns.retained(pattern);
-            Map<AEKey, Long> unassigned = retained == null ? Map.of() : new HashMap<>(retained);
+            var mmcrRetained = MmcrPatterns.retained(pattern);
+            Map<AEKey, Long> retained = mmcrRetained == null ? new LinkedHashMap<>() : new LinkedHashMap<>(mmcrRetained);
+            Map<AEKey, Long> unassigned = mmcrRetained == null ? Map.of() : new HashMap<>(mmcrRetained);
+            Map<AEKey, Long> sideOutputs = new LinkedHashMap<>();
+            Map<AEKey, Long> edgeAmounts = new LinkedHashMap<>();
+            long perCraftYield = candidate.perCraftYield();
 
             boolean cycles = false;
-            List<InputEdge> edges = new ArrayList<>();
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 GenericStack[] possible = input.getPossibleInputs();
                 if (possible.length == 0) continue;
                 AEKey inputKey = possible[0].what();
-                long amt = Math.multiplyExact(possible[0].amount(), Math.max(1L, input.getMultiplier()));
+                long mult = Math.max(1L, input.getMultiplier());
+                long amt = Math.multiplyExact(possible[0].amount(), mult);
                 long borrowed = Math.min(amt, unassigned.getOrDefault(inputKey, 0L));
                 if (borrowed > 0) {
                     unassigned.merge(inputKey, -borrowed, Long::sum);
                     amt -= borrowed;
-                    if (amt == 0) continue;
                 }
+                AEKey remKey = input.getRemainingKey(inputKey);
+                if (remKey != null) {
+                    if (remKey.equals(inputKey) && inputKey.equals(item)) {
+                        long selfRetained = Math.min(amt, mult);
+                        if (selfRetained > 0) {
+                            retained.merge(inputKey, selfRetained, Math::addExact);
+                            amt -= selfRetained;
+                        }
+                        long extraRem = mult - selfRetained;
+                        if (extraRem > 0) {
+                            perCraftYield = Math.addExact(perCraftYield, extraRem);
+                        }
+                    } else if (remKey.equals(item)) {
+                        perCraftYield = Math.addExact(perCraftYield, mult);
+                    } else {
+                        sideOutputs.merge(remKey, mult, Math::addExact);
+                    }
+                }
+                if (amt == 0) continue;
                 if (reaches(inputKey, item, resolved)) {
                     cycles = true;
                     break;
                 }
-                edges.add(new InputEdge(inputKey, amt));
+                edgeAmounts.merge(inputKey, amt, Math::addExact);
             }
             if (cycles) {
                 lastReason = "cyclic dependency";
@@ -136,15 +158,23 @@ final class CraftGraph {
                 continue;
             }
 
-            // Collect all outputs (byproducts included)
-            List<GenericStack> allOutputs = List.copyOf(pattern.getOutputs());
+            // Collect byproducts alongside container remainders.
+            for (GenericStack out : pattern.getOutputs()) {
+                if (out.what().equals(item)) continue;
+                sideOutputs.merge(out.what(), out.amount(), Math::addExact);
+            }
 
-            return new Node(item, pattern, candidate.perCraftYield(),
-                    allOutputs, Collections.unmodifiableList(edges), retained == null ? Map.of() : retained, null);
+            List<InputEdge> edges = new ArrayList<>(edgeAmounts.size());
+            edgeAmounts.forEach((k, v) -> edges.add(new InputEdge(k, v)));
+
+            return new Node(item, pattern, perCraftYield,
+                    Collections.unmodifiableMap(sideOutputs),
+                    Collections.unmodifiableList(edges),
+                    Collections.unmodifiableMap(retained), null);
         }
 
         // No usable candidate → base material
-        return new Node(item, null, 1L, List.of(), List.of(), Map.of(), lastReason);
+        return new Node(item, null, 1L, Map.of(), List.of(), Map.of(), lastReason);
     }
 
     private static boolean reaches(AEKey input, AEKey item, Map<AEKey, Node> resolved) {

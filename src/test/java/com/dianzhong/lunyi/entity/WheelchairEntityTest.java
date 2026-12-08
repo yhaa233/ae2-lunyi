@@ -4,6 +4,9 @@ import com.dianzhong.lunyi.PlayerProtection;
 import com.dianzhong.lunyi.registry.ModEntities;
 import com.dianzhong.lunyi.registry.ModItems;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -15,10 +18,13 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -145,5 +151,71 @@ class WheelchairEntityTest {
 
         PlayerProtection.applyProtectionBuffs(carrier);
         verify(carrier, times(5)).addEffect(any(MobEffectInstance.class));
+    }
+
+    @Test
+    void wheelchairFollowsPlayerOnSameDimensionTeleport() {
+        ServerLevel level = mock(ServerLevel.class);
+        WheelchairEntity chair = mock(WheelchairEntity.class);
+        when(chair.level()).thenReturn(level);
+        when(chair.isRemoved()).thenReturn(false);
+
+        ServerPlayer player = mock(ServerPlayer.class);
+        ServerGamePacketListenerImpl connection = mock(ServerGamePacketListenerImpl.class);
+        player.connection = connection;
+        when(player.serverLevel()).thenReturn(level);
+        when(player.isRemoved()).thenReturn(false);
+        when(player.isAlive()).thenReturn(true);
+        when(player.getX()).thenReturn(500.0D);
+        when(player.getY()).thenReturn(100.72D);
+        when(player.getZ()).thenReturn(-250.0D);
+        when(player.getYRot()).thenReturn(90.0F);
+        when(player.startRiding(chair, true)).thenReturn(true);
+
+        // Relative Y preserves mount offset so wheelchair doesn't drift upward on /tp ~ ~ ~
+        WheelchairTeleportHelper.followPlayer(player, chair, 0.72D, true);
+
+        verify(chair).moveTo(500.0D, 100.0D, -250.0D, 90.0F, 0.0F);
+        verify(chair).setDeltaMovement(Vec3.ZERO);
+        verify(chair).resetFallDistance();
+        verify(player).startRiding(chair, true);
+        assertInstanceOf(WheelchairVehicleSync.class, connection);
+        verify((WheelchairVehicleSync) connection).ae2lunyi$syncVehiclePosition(chair);
+    }
+
+    @Test
+    void wheelchairFollowsPlayerAcrossDimensions() {
+        ServerLevel overworld = mock(ServerLevel.class);
+        ServerLevel nether = mock(ServerLevel.class);
+        WheelchairEntity oldChair = mock(WheelchairEntity.class);
+        WheelchairEntity newChair = mock(WheelchairEntity.class);
+        when(oldChair.level()).thenReturn(overworld);
+        when(oldChair.isRemoved()).thenReturn(false);
+        when(newChair.isRemoved()).thenReturn(false);
+        when(oldChair.changeDimension(any(DimensionTransition.class))).thenReturn(newChair);
+
+        ServerPlayer player = mock(ServerPlayer.class);
+        ServerGamePacketListenerImpl connection = mock(ServerGamePacketListenerImpl.class);
+        player.connection = connection;
+        when(player.serverLevel()).thenReturn(nether);
+        when(player.isRemoved()).thenReturn(false);
+        when(player.isAlive()).thenReturn(true);
+        when(player.getX()).thenReturn(10.0D);
+        when(player.getY()).thenReturn(80.0D);
+        when(player.getZ()).thenReturn(20.0D);
+        when(player.getYRot()).thenReturn(180.0F);
+        when(player.startRiding(newChair, true)).thenReturn(true);
+
+        // Absolute Y places wheelchair directly on destination floor
+        WheelchairTeleportHelper.followPlayer(player, oldChair, 0.72D, false);
+
+        ArgumentCaptor<DimensionTransition> captor = ArgumentCaptor.forClass(DimensionTransition.class);
+        verify(oldChair).changeDimension(captor.capture());
+        DimensionTransition transition = captor.getValue();
+        assertSame(nether, transition.newLevel());
+        assertEquals(new Vec3(10.0D, 80.0D, 20.0D), transition.pos());
+        assertEquals(180.0F, transition.yRot());
+        verify(player).startRiding(newChair, true);
+        verify((WheelchairVehicleSync) connection).ae2lunyi$syncVehiclePosition(newChair);
     }
 }

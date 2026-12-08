@@ -55,11 +55,13 @@ public final class ClientSetup {
         @SubscribeEvent
         static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
             event.register(ModKeyMappings.DISMOUNT);
+            event.register(ModKeyMappings.MUCHU_RADIAL);
         }
 
         @SubscribeEvent
         static void onRegisterShaders(net.neoforged.neoforge.client.event.RegisterShadersEvent event) {
             YaoriShaders.register(event);
+            MuchuShaders.register(event);
         }
 
         @SubscribeEvent
@@ -71,6 +73,12 @@ public final class ClientSetup {
                     return YaoriItemRenderer.get();
                 }
             }, com.dianzhong.lunyi.registry.ModItems.YAORI.get());
+            event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
+                @Override
+                public net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                    return MuchuItemRenderer.get();
+                }
+            }, com.dianzhong.lunyi.registry.ModItems.MUCHU.get());
         }
 
         @SubscribeEvent
@@ -81,6 +89,13 @@ public final class ClientSetup {
             if (original != null) {
                 YaoriItemRenderer.setBaseModel(original);
                 event.getModels().put(yaoriModelId, new YaoriBakedModel(original));
+            }
+            var muchuModelId = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "muchu"));
+            var muchuOriginal = event.getModels().get(muchuModelId);
+            if (muchuOriginal != null) {
+                MuchuItemRenderer.setBaseModel(muchuOriginal);
+                event.getModels().put(muchuModelId, new YaoriBakedModel(muchuOriginal));
             }
         }
 
@@ -118,16 +133,66 @@ public final class ClientSetup {
                     PacketDistributor.sendToServer(DismountPayload.INSTANCE);
                 }
             }
+            while (ModKeyMappings.MUCHU_RADIAL.consumeClick()) {
+                tryOpenMuchuRadial(minecraft);
+            }
+        }
+
+        @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
+        static void onMuchuRadialKey(InputEvent.Key event) {
+            if (event.getAction() != GLFW.GLFW_PRESS) {
+                return;
+            }
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player == null || minecraft.screen != null) {
+                return;
+            }
+            if (ModKeyMappings.MUCHU_RADIAL.matches(event.getKey(), event.getScanCode())) {
+                tryOpenMuchuRadial(minecraft);
+            }
+        }
+
+        private static boolean tryOpenMuchuRadial(Minecraft minecraft) {
+            if (minecraft.player == null || minecraft.screen != null) {
+                return false;
+            }
+            var main = minecraft.player.getMainHandItem();
+            var off = minecraft.player.getOffhandItem();
+            if (com.dianzhong.lunyi.registry.ModItems.MUCHU.isBound()) {
+                var muchu = com.dianzhong.lunyi.registry.ModItems.MUCHU.get();
+                if (main.is(muchu)) {
+                    while (ModKeyMappings.MUCHU_RADIAL.consumeClick()) {}
+                    minecraft.setScreen(new MuchuRadialScreen(net.minecraft.world.InteractionHand.MAIN_HAND, main));
+                    return true;
+                }
+                if (off.is(muchu)) {
+                    while (ModKeyMappings.MUCHU_RADIAL.consumeClick()) {}
+                    minecraft.setScreen(new MuchuRadialScreen(net.minecraft.world.InteractionHand.OFF_HAND, off));
+                    return true;
+                }
+            }
+            if (com.dianzhong.lunyi.registry.ModItems.YAORI.isBound()) {
+                var yaori = com.dianzhong.lunyi.registry.ModItems.YAORI.get();
+                if (main.is(yaori)) {
+                    while (ModKeyMappings.MUCHU_RADIAL.consumeClick()) {}
+                    minecraft.setScreen(new YaoriRadialScreen(net.minecraft.world.InteractionHand.MAIN_HAND, main));
+                    return true;
+                }
+                if (off.is(yaori)) {
+                    while (ModKeyMappings.MUCHU_RADIAL.consumeClick()) {}
+                    minecraft.setScreen(new YaoriRadialScreen(net.minecraft.world.InteractionHand.OFF_HAND, off));
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
-         * Alt + 右键轮椅：打开样板仓界面。
+         * 1. Alt + 左键方块（手持暮初且开启精准采集）：强制挖掘目标方块并保存其 NBT 掉落；
+         * 2. Alt + 右键轮椅：打开样板仓界面。
          */
         @SubscribeEvent
         static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
-            if (event.isAttack()) {
-                return;
-            }
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player == null || minecraft.screen != null) {
                 return;
@@ -140,6 +205,22 @@ public final class ClientSetup {
             if (!alt) {
                 return;
             }
+
+            if (event.isAttack()) {
+                var mainHand = minecraft.player.getMainHandItem();
+                if (mainHand.is(com.dianzhong.lunyi.registry.ModItems.MUCHU.get())
+                        && com.dianzhong.lunyi.item.MuchuPickaxe.readSettings(mainHand).silkTouch()
+                        && minecraft.hitResult instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                        && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                    PacketDistributor.sendToServer(
+                            new com.dianzhong.lunyi.network.MuchuForceMinePayload(blockHit.getBlockPos()));
+                    minecraft.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                    event.setSwingHand(false);
+                    event.setCanceled(true);
+                }
+                return;
+            }
+
             if (minecraft.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit
                     && hit.getEntity() instanceof WheelchairEntity wheelchair) {
                 PacketDistributor.sendToServer(
@@ -238,6 +319,9 @@ public final class ClientSetup {
                 return;
             }
             if (!(minecraft.player.getVehicle() instanceof WheelchairEntity)) {
+                return;
+            }
+            if (!ClientSettings.inventoryKeyOpensTerminal) {
                 return;
             }
             if (minecraft.options.keyInventory.matches(event.getKey(), event.getScanCode())) {
