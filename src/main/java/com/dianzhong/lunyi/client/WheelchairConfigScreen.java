@@ -18,10 +18,16 @@ import java.util.function.Supplier;
  * 轮椅配置界面（Tweakeroo 风格的列表）。
  * <p>
  * 打开方式：同时按住 {@link ClientSettings#menuKeyL} 与 {@link ClientSettings#menuKeyC}。
- * 前五项是本机设置；后面六项对应服务端的公共配置，只在单人游戏里允许修改。
+ * 前五项是本机设置；后面七项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
     private static final int CLIENT_ROW_COUNT = 5;
+    private static final int CPU_THREADS_ROW_INDEX = 5;
+    private static final long[] CPU_THREAD_PRESETS = {
+            16L, 64L, 256L, 1024L, 4096L, 65536L,
+            1_000_000L, 1_000_000_000L, 1_000_000_000_000L, 1_000_000_000_000_000L,
+            Long.MAX_VALUE
+    };
     private static final int ROW_HEIGHT = 22;
     private static final int PANEL_WIDTH = 360;
     private static final int LABEL_COLOR = 0xFFE8E8E8;
@@ -56,16 +62,18 @@ public final class WheelchairConfigScreen extends Screen {
         rows.add(new Row(() -> Component.literal("飞行开关按键（双击）"),
                 () -> Component.literal(captureOrValue(1, ClientSettings.flightToggleKey)),
                 () -> startCapture(1), true));
-        rows.add(new Row(() -> Component.literal("配置界面按键 1"),
-                () -> Component.literal(captureOrValue(2, ClientSettings.menuKeyL)),
+        rows.add(new Row(() -> Component.literal("配置界面快捷键"),
+                this::menuComboText,
                 () -> startCapture(2), true));
-        rows.add(new Row(() -> Component.literal("配置界面按键 2"),
-                () -> Component.literal(captureOrValue(3, ClientSettings.menuKeyC)),
-                () -> startCapture(3), true));
         rows.add(new Row(() -> Component.literal("骑乘按 E 打开"),
                 () -> Component.literal(ClientSettings.inventoryKeyOpensTerminal ? "轮椅终端" : "原版物品栏"),
                 this::toggleInventoryKeyBehavior, true));
+        rows.add(new Row(() -> Component.literal("执行功能"),
+                () -> Component.literal(captureOrValue(4, ClientSettings.scepterExecuteKey)),
+                () -> startCapture(4), true));
 
+        rows.add(new Row(() -> Component.literal("CPU 并发上限"),
+                this::cpuThreadsText, () -> { }, true));
         addToggle("自动接管合成", Config.AUTO_INTERCEPT_CRAFTING);
         addToggle("启用样板校验", Config.STRICT_PATTERN_VALIDATION);
         addToggle("乘坐清除负面效果", Config.RIDER_IMMUNE_HARMFUL);
@@ -89,6 +97,77 @@ public final class WheelchairConfigScreen extends Screen {
 
     private Component speedText() {
         return Component.literal(String.format("%.2f", ClientSettings.flightSpeed));
+    }
+
+    private Component cpuThreadsText() {
+        return Component.literal(formatCpuThreads(Config.getWheelchairCpuThreads()));
+    }
+
+    private static String formatCpuThreads(long value) {
+        if (value == Long.MAX_VALUE) {
+            return "9.22E";
+        }
+        if (value >= 1_000_000_000_000_000_000L) {
+            return String.format("%.2fE", value / 1e18D);
+        }
+        if (value >= 1_000_000_000_000_000L) {
+            return formatCompact(value, 1_000_000_000_000_000L, "P");
+        }
+        if (value >= 1_000_000_000_000L) {
+            return formatCompact(value, 1_000_000_000_000L, "T");
+        }
+        if (value >= 1_000_000_000L) {
+            return formatCompact(value, 1_000_000_000L, "G");
+        }
+        if (value >= 1_000_000L) {
+            return formatCompact(value, 1_000_000L, "M");
+        }
+        return String.valueOf(value);
+    }
+
+    private static String formatCompact(long value, long unit, String suffix) {
+        if (value % unit == 0L) {
+            return (value / unit) + suffix;
+        }
+        return String.format("%.2f%s", (double) value / unit, suffix);
+    }
+
+    private void clickCpuThreads(boolean leftHalf) {
+        if (!canEditServerConfig()) {
+            return;
+        }
+        long current = Config.getWheelchairCpuThreads();
+        long next = current;
+        if (leftHalf) {
+            for (int i = CPU_THREAD_PRESETS.length - 1; i >= 0; i--) {
+                if (CPU_THREAD_PRESETS[i] < current) {
+                    next = CPU_THREAD_PRESETS[i];
+                    break;
+                }
+            }
+        } else {
+            for (long preset : CPU_THREAD_PRESETS) {
+                if (preset > current) {
+                    next = preset;
+                    break;
+                }
+            }
+        }
+        if (next != current) {
+            Config.WHEELCHAIR_CPU_THREADS.set(next);
+            Config.save();
+        }
+    }
+
+    private Component menuComboText() {
+        if (capturing == 2) {
+            return Component.literal("[按下第 1 键…] + " + ClientSettings.keyName(ClientSettings.menuKeyC));
+        }
+        if (capturing == 3) {
+            return Component.literal(ClientSettings.keyName(ClientSettings.menuKeyL) + " + [按下第 2 键…]");
+        }
+        return Component.literal(ClientSettings.keyName(ClientSettings.menuKeyL)
+                + " + " + ClientSettings.keyName(ClientSettings.menuKeyC));
     }
 
     private String captureOrValue(int id, int keyCode) {
@@ -146,9 +225,9 @@ public final class WheelchairConfigScreen extends Screen {
 
             Component value = row.value().get();
             int color = editable ? VALUE_COLOR : DISABLED_COLOR;
-            if (i == 0) {
-                // 速度行：把 "<  数值  >" 作为一个整体居中放在右半区
-                drawSpeedGroup(graphics, y, value, color);
+            if (i == 0 || i == CPU_THREADS_ROW_INDEX) {
+                // 步进行：把 "<  数值  >" 作为一个整体居中放在右半区
+                drawSpeedGroup(graphics, y, value, color, editable ? LABEL_COLOR : DISABLED_COLOR);
             } else {
                 int valueWidth = this.font.width(value);
                 graphics.drawString(this.font, value, right - valueWidth - 8, y + 7, color, false);
@@ -173,6 +252,10 @@ public final class WheelchairConfigScreen extends Screen {
             clickSpeed(mouseX < speedGroupCenterX());
             return true;
         }
+        if (index == CPU_THREADS_ROW_INDEX) {
+            clickCpuThreads(mouseX < speedGroupCenterX());
+            return true;
+        }
         rows.get(index).action().run();
         return true;
     }
@@ -184,7 +267,7 @@ public final class WheelchairConfigScreen extends Screen {
     }
 
     /** 绘制 "< 数值 >"，整体居中于 speedGroupCenterX。 */
-    private void drawSpeedGroup(GuiGraphics graphics, int y, Component value, int color) {
+    private void drawSpeedGroup(GuiGraphics graphics, int y, Component value, int color, int arrowColor) {
         String leftArrow = "<";
         String rightArrow = ">";
         int spacing = 12;
@@ -193,10 +276,10 @@ public final class WheelchairConfigScreen extends Screen {
         int rightWidth = this.font.width(rightArrow);
         int total = leftWidth + spacing + valueWidth + spacing + rightWidth;
         int startX = speedGroupCenterX() - total / 2;
-        graphics.drawString(this.font, leftArrow, startX, y + 7, LABEL_COLOR, false);
+        graphics.drawString(this.font, leftArrow, startX, y + 7, arrowColor, false);
         graphics.drawString(this.font, value, startX + leftWidth + spacing, y + 7, color, false);
         graphics.drawString(this.font, rightArrow,
-                startX + leftWidth + spacing + valueWidth + spacing, y + 7, LABEL_COLOR, false);
+                startX + leftWidth + spacing + valueWidth + spacing, y + 7, arrowColor, false);
     }
 
     private int rowAt(double mouseX, double mouseY) {
@@ -224,14 +307,26 @@ public final class WheelchairConfigScreen extends Screen {
                 return true;
             }
             switch (capturing) {
-                case 1 -> ClientSettings.flightToggleKey = keyCode;
-                case 2 -> ClientSettings.menuKeyL = keyCode;
-                case 3 -> ClientSettings.menuKeyC = keyCode;
-                default -> {
+                case 1 -> {
+                    ClientSettings.flightToggleKey = keyCode;
+                    capturing = -1;
                 }
+                case 2 -> {
+                    ClientSettings.menuKeyL = keyCode;
+                    // 组合键连续录入第 2 键
+                    capturing = 3;
+                }
+                case 3 -> {
+                    ClientSettings.menuKeyC = keyCode;
+                    capturing = -1;
+                }
+                case 4 -> {
+                    ClientSettings.scepterExecuteKey = keyCode;
+                    capturing = -1;
+                }
+                default -> capturing = -1;
             }
             ClientSettings.save();
-            capturing = -1;
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {

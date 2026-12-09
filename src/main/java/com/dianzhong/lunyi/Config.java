@@ -51,6 +51,16 @@ public class Config {
             .comment("是否把「轮椅合成核心」作为 AE2 的合成 CPU 暴露出来（仅当网络里有核心或轮椅时生效）。默认：true")
             .define("wheelchairCpuEnabled", true);
 
+    /** 轮椅合成核心（含拆分 CPU）的并发协同线程上限。 */
+    public static final long DEFAULT_WHEELCHAIR_CPU_THREADS = Long.MAX_VALUE;
+    public static final long MIN_WHEELCHAIR_CPU_THREADS = 16L;
+    public static final long MAX_WHEELCHAIR_CPU_THREADS = Long.MAX_VALUE;
+
+    public static final ModConfigSpec.LongValue WHEELCHAIR_CPU_THREADS = BUILDER
+            .comment("轮椅合成核心（以及拆分 CPU 任务）的并发上限。本地批处理最高支持 Long.MAX_VALUE（9.22E），AE2 原生 int 接口自动饱和至 Integer.MAX_VALUE（2.14G）并在 tick 内防溢出。范围：16 ~ 9223372036854775807，默认：9223372036854775807（9.22E）")
+            .defineInRange("wheelchairCpuThreads", DEFAULT_WHEELCHAIR_CPU_THREADS,
+                    MIN_WHEELCHAIR_CPU_THREADS, MAX_WHEELCHAIR_CPU_THREADS);
+
     /** 轮椅（生成蛋）的 3x3 配方，按行排列，共 9 项；air 表示空。 */
     public static final ModConfigSpec.ConfigValue<List<? extends String>> WHEELCHAIR_RECIPE = BUILDER
             .comment("轮椅生成蛋的 3x3 配方，按从左到右、从上到下排列共 9 项；'air' 表示空位，'#标签' 表示物品标签")
@@ -127,6 +137,17 @@ public class Config {
     /** 当前是否启用曜日的抢夺 255 附魔（配置尚未加载时回退到默认值）。 */
     public static boolean isYaoriLootingEnabled() {
         return SPEC.isLoaded() ? YAORI_LOOTING_ENABLED.get() : YAORI_LOOTING_ENABLED.getDefault();
+    }
+
+    /** 轮椅合成核心与拆分 CPU 的并发上限（long，最高 Long.MAX_VALUE / 9.22E）。 */
+    public static long getWheelchairCpuThreads() {
+        long raw = SPEC.isLoaded() ? WHEELCHAIR_CPU_THREADS.get() : DEFAULT_WHEELCHAIR_CPU_THREADS;
+        return Math.max(MIN_WHEELCHAIR_CPU_THREADS, Math.min(MAX_WHEELCHAIR_CPU_THREADS, raw));
+    }
+
+    /** 供 AE2 {@code int ICraftingCPU#getCoProcessors()} 使用的饱和值（最高 Integer.MAX_VALUE / 2.14G）。 */
+    public static int getWheelchairCpuThreadsInt() {
+        return (int) Math.min(Integer.MAX_VALUE, getWheelchairCpuThreads());
     }
 
     /** 供客户端界面在单人游戏里改完配置后落盘。 */

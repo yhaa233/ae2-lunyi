@@ -67,6 +67,7 @@ public class ae2lunyi {
                 output.accept(com.dianzhong.lunyi.registry.ModBlocks.WHEELCHAIR_CPU_ITEM.get());
                 output.accept(ModItems.YAORI.get());
                 output.accept(ModItems.MUCHU.get());
+                output.accept(ModItems.GOLDEN_SCEPTER.get());
             }).build());
 
     // The constructor for the mod class is the first code that is run when your mod is loaded.
@@ -109,12 +110,14 @@ public class ae2lunyi {
                                                     return 0;
                                                 }))));
 
-        // 服务器每 tick 把"已结束的合成"产物写入网络（见 PendingDeliveries）
+        // 服务器每 tick 把"已结束的合成"产物写入网络（见 PendingDeliveries），并推进破坏权能选区挖掘
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) -> {
                     com.dianzhong.lunyi.compat.ae2.PendingDeliveries.flush(
                             event.getServer().getTickCount(),
                             message -> LOGGER.warn("Wheelchair core: {}", message));
+                    com.dianzhong.lunyi.item.DestructionExcavator.tick(event.getServer());
+                    com.dianzhong.lunyi.item.TimeAuthorityManager.tick(event.getServer());
                 });
         // 服务器关闭时清空待交付队列
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
@@ -131,12 +134,16 @@ public class ae2lunyi {
                     }
                 });
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
-                (net.neoforged.neoforge.event.server.ServerStoppingEvent event) ->
-                        com.dianzhong.lunyi.compat.ae2.PendingDeliveries.finishBeforeSave(message -> LOGGER.warn("Wheelchair core: {}", message)));
+                (net.neoforged.neoforge.event.server.ServerStoppingEvent event) -> {
+                    com.dianzhong.lunyi.compat.ae2.PendingDeliveries.finishBeforeSave(message -> LOGGER.warn("Wheelchair core: {}", message));
+                    com.dianzhong.lunyi.item.DestructionExcavator.finishBeforeSave(event.getServer());
+                });
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
                     com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear();
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
+                    com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
+                    com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
                 });
 
         // 玩家加入时修复历史上缺少 id 的生成蛋，避免一保存就崩
@@ -205,7 +212,10 @@ public class ae2lunyi {
 
     private void addCreative(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.COMBAT) event.accept(ModItems.YAORI);
-        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(ModItems.MUCHU);
+        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+            event.accept(ModItems.MUCHU);
+            event.accept(ModItems.GOLDEN_SCEPTER);
+        }
         // 刷怪蛋放进"刷怪蛋"页签
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
             event.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());

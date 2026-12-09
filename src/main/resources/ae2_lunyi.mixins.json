@@ -1,6 +1,7 @@
 {
   "required": true,
   "package": "com.dianzhong.lunyi.mixin",
+  "plugin": "com.dianzhong.lunyi.mixin.Ae2LunyiMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "FoxTrustAccess",

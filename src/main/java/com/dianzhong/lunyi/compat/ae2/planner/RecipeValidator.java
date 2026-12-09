@@ -167,6 +167,11 @@ public final class RecipeValidator {
             return new Verdict(Check.OK);
         }
 
+        var centrifugeMatch = ProductiveBeesCentrifugePatterns.match(level, details);
+        if (centrifugeMatch != null) {
+            return matched(centrifugeMatch, wanted, verbose);
+        }
+
         var patternIds = patternInputIds(details);
         var patternSlots = patternInputSlots(details);
         var manager = level.getRecipeManager();
@@ -185,8 +190,12 @@ public final class RecipeValidator {
                 indexedIds.remove(id.toString());
                 continue;
             }
-            if (holder != null && OverloadProcessingPatterns.supports(holder.value().getClass())) {
+            if (holder != null && (OverloadProcessingPatterns.supports(holder.value().getClass())
+                    || ProductiveBeesCentrifugePatterns.supports(holder.value().getClass()))) {
                 indexedIds.remove(id.toString());
+                if (ProductiveBeesCentrifugePatterns.supports(holder.value().getClass())) {
+                    sawCandidate = true;
+                }
             }
             if (holder != null && isProducer(level, holder, wanted)) {
                 sawCandidate = true;
@@ -279,7 +288,9 @@ public final class RecipeValidator {
     }
 
     private static boolean isProducer(Level level, RecipeHolder<?> holder, AEKey wanted) {
-        return !holder.value().getClass().getName().equals("cn.howxu.mmcr.api.recipe.MachineRecipe")
+        var type = holder.value().getClass();
+        return !type.getName().equals("cn.howxu.mmcr.api.recipe.MachineRecipe")
+                && !ProductiveBeesCentrifugePatterns.supports(type)
                 && recipeProduces(level, holder.value(), wanted);
     }
 

@@ -75,10 +75,250 @@ public final class ModNetwork {
                                 player.inventoryMenu.broadcastChanges();
                             }
                         })
+                .playToServer(ScepterConfigPayload.TYPE, ScepterConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            var hand = payload.offhand()
+                                    ? net.minecraft.world.InteractionHand.OFF_HAND
+                                    : net.minecraft.world.InteractionHand.MAIN_HAND;
+                            var held = player.getItemInHand(hand);
+                            if (held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) {
+                                com.dianzhong.lunyi.item.GoldenScepterItem.writeSettings(held, payload.toSettings());
+                                player.inventoryMenu.broadcastChanges();
+                            }
+                        })
+                .playToServer(ScepterCreationConfigPayload.TYPE, ScepterCreationConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            var hand = payload.offhand()
+                                    ? net.minecraft.world.InteractionHand.OFF_HAND
+                                    : net.minecraft.world.InteractionHand.MAIN_HAND;
+                            var held = player.getItemInHand(hand);
+                            if (held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) {
+                                com.dianzhong.lunyi.item.GoldenScepterItem.writeCreationSettings(held, payload.toSettings());
+                                player.inventoryMenu.broadcastChanges();
+                            }
+                        })
+                .playToServer(ScepterDestructionConfigPayload.TYPE, ScepterDestructionConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            var hand = payload.offhand()
+                                    ? net.minecraft.world.InteractionHand.OFF_HAND
+                                    : net.minecraft.world.InteractionHand.MAIN_HAND;
+                            var held = player.getItemInHand(hand);
+                            if (held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) {
+                                var cur = com.dianzhong.lunyi.item.GoldenScepterItem.readDestructionSettings(held);
+                                com.dianzhong.lunyi.item.GoldenScepterItem.writeDestructionSettings(held, payload.applyTo(cur));
+                                player.inventoryMenu.broadcastChanges();
+                            }
+                        })
+                .playToServer(ScepterDestructionActionPayload.TYPE, ScepterDestructionActionPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var hand = payload.offhand()
+                                        ? net.minecraft.world.InteractionHand.OFF_HAND
+                                        : net.minecraft.world.InteractionHand.MAIN_HAND;
+                                var held = sp.getItemInHand(hand);
+                                if (held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) {
+                                    if (payload.action() == ScepterDestructionActionPayload.ACTION_SET_POS1
+                                            || payload.action() == ScepterDestructionActionPayload.ACTION_SET_POS2) {
+                                        var s = com.dianzhong.lunyi.item.GoldenScepterItem.readSettings(held);
+                                        var cs = com.dianzhong.lunyi.item.GoldenScepterItem.readCreationSettings(held);
+                                        if (!s.isToolMode()
+                                                && cs.activeAuthority() == com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.DESTRUCTION) {
+                                            boolean isPos2 = payload.action() == ScepterDestructionActionPayload.ACTION_SET_POS2;
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.setDestructionPoint(sp, held, payload.pos(), isPos2);
+                                        }
+                                    } else if (payload.action() == ScepterDestructionActionPayload.ACTION_EXPAND) {
+                                        com.dianzhong.lunyi.item.GoldenScepterItem.adjustDestructionSelection(
+                                                sp, hand, payload.facing(), payload.delta());
+                                    }
+                                }
+                            }
+                        })
+                .playToServer(ScepterExecutePayload.TYPE, ScepterExecutePayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var hand = payload.offhand()
+                                        ? net.minecraft.world.InteractionHand.OFF_HAND
+                                        : net.minecraft.world.InteractionHand.MAIN_HAND;
+                                com.dianzhong.lunyi.item.GoldenScepterItem.executeCreationAuthority(
+                                        sp, hand, payload.targetPosOrNull(), payload.sneaking());
+                            }
+                        })
+                .playToServer(RequestStructureListPayload.TYPE, RequestStructureListPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var list = com.dianzhong.lunyi.item.GoldenScepterItem.collectRegisteredStructures(sp.serverLevel());
+                                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
+                                        sp, new ScepterStructureListPayload(list));
+                            }
+                        })
+                .playToClient(ScepterStructureListPayload.TYPE, ScepterStructureListPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ScepterStructureCache.accept(payload.structureIds());
+                            }
+                        }))
+                .playToClient(ScepterChunkRefreshPayload.TYPE, ScepterChunkRefreshPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ClientSetup.refreshExcavatedChunks(payload);
+                            }
+                        }))
+                .playToServer(ScepterTimeConfigPayload.TYPE, ScepterTimeConfigPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var hand = payload.offhand()
+                                        ? net.minecraft.world.InteractionHand.OFF_HAND
+                                        : net.minecraft.world.InteractionHand.MAIN_HAND;
+                                var held = sp.getItemInHand(hand);
+                                if (held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) {
+                                    var cur = com.dianzhong.lunyi.item.GoldenScepterItem.readTimeSettings(held);
+                                    com.dianzhong.lunyi.item.GoldenScepterItem.writeTimeSettings(held, payload.applyTo(cur));
+                                    sp.inventoryMenu.broadcastChanges();
+                                }
+                                if (payload.stopAllActive()) {
+                                    int stopped = com.dianzhong.lunyi.item.TimeAuthorityManager.cancelAllForPlayer(
+                                            sp.getUUID(), sp.serverLevel().dimension());
+                                    com.dianzhong.lunyi.item.TimeAuthorityManager.syncDimension(sp.serverLevel());
+                                    sp.displayClientMessage(
+                                            net.minecraft.network.chat.Component.translatable(
+                                                    stopped > 0
+                                                            ? "message.ae2_lunyi.scepter.time_cancelled_all"
+                                                            : "message.ae2_lunyi.scepter.time_nothing_active",
+                                                    stopped).withStyle(net.minecraft.ChatFormatting.YELLOW),
+                                            true);
+                                }
+                            }
+                        })
+                .playToServer(ScepterTimeActionPayload.TYPE, ScepterTimeActionPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var hand = payload.offhand()
+                                        ? net.minecraft.world.InteractionHand.OFF_HAND
+                                        : net.minecraft.world.InteractionHand.MAIN_HAND;
+                                var held = sp.getItemInHand(hand);
+                                if (!held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) return;
+                                var s = com.dianzhong.lunyi.item.GoldenScepterItem.readSettings(held);
+                                var cs = com.dianzhong.lunyi.item.GoldenScepterItem.readCreationSettings(held);
+                                if (s.isToolMode()
+                                        || cs.activeAuthority() != com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.TIME) {
+                                    return;
+                                }
+                                var ts = com.dianzhong.lunyi.item.GoldenScepterItem.readTimeSettings(held);
+                                switch (payload.action()) {
+                                    case ScepterTimeActionPayload.ACTION_SET_POS1 -> {
+                                        if (payload.posOrNull() != null) {
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.setTimePoint(sp, held, payload.posOrNull(), false);
+                                        }
+                                    }
+                                    case ScepterTimeActionPayload.ACTION_SET_POS2 -> {
+                                        if (payload.posOrNull() != null) {
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.setTimePoint(sp, held, payload.posOrNull(), true);
+                                        }
+                                    }
+                                    case ScepterTimeActionPayload.ACTION_EXPAND ->
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.adjustTimeSelection(
+                                                    sp, hand, payload.facing(), payload.delta());
+                                    case ScepterTimeActionPayload.ACTION_SHIFT_RIGHT_CLICK -> {
+                                        var entId = payload.entityUuidOrNull();
+                                        if (entId != null) {
+                                            var entity = sp.serverLevel().getEntity(entId);
+                                            if (entity != null) {
+                                                com.dianzhong.lunyi.item.TimeAuthorityManager.accelerateEntity(
+                                                        sp, sp.serverLevel(), entity, ts);
+                                                return;
+                                            }
+                                        }
+                                        if (payload.posOrNull() != null) {
+                                            com.dianzhong.lunyi.item.TimeAuthorityManager.accelerateBlock(
+                                                    sp, sp.serverLevel(), payload.posOrNull(), ts);
+                                        } else {
+                                            com.dianzhong.lunyi.item.TimeAuthorityManager.accelerateSky(
+                                                    sp, sp.serverLevel(), ts);
+                                        }
+                                    }
+                                    case ScepterTimeActionPayload.ACTION_SHIFT_LEFT_CLICK ->
+                                            com.dianzhong.lunyi.item.TimeAuthorityManager.cancelTarget(
+                                                    sp, sp.serverLevel(), payload.entityUuidOrNull(), payload.posOrNull());
+                                    case ScepterTimeActionPayload.ACTION_CANCEL_ALL ->
+                                            com.dianzhong.lunyi.item.TimeAuthorityManager.cancelAllByPlayer(
+                                                    sp, sp.serverLevel());
+                                }
+                            }
+                        })
+                .playToServer(ScepterSpaceActionPayload.TYPE, ScepterSpaceActionPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                var hand = payload.offhand()
+                                        ? net.minecraft.world.InteractionHand.OFF_HAND
+                                        : net.minecraft.world.InteractionHand.MAIN_HAND;
+                                var held = sp.getItemInHand(hand);
+                                if (!held.is(com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get())) return;
+                                switch (payload.action()) {
+                                    case ScepterSpaceActionPayload.ACTION_SET_POS1 ->
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.setSpacePoint(sp, held, payload.pos(), false);
+                                    case ScepterSpaceActionPayload.ACTION_SET_POS2 ->
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.setSpacePoint(sp, held, payload.pos(), true);
+                                    case ScepterSpaceActionPayload.ACTION_EXPAND ->
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.adjustSpaceSelection(
+                                                    sp, hand, payload.facing(), payload.delta());
+                                    case ScepterSpaceActionPayload.ACTION_SELECT_SNAPSHOT -> {
+                                        var cur = com.dianzhong.lunyi.item.GoldenScepterItem.readSpaceSettings(held);
+                                        com.dianzhong.lunyi.item.GoldenScepterItem.writeSpaceSettings(
+                                                held, cur.withSelectedSnapshot(payload.snapshotId()));
+                                        sp.inventoryMenu.broadcastChanges();
+                                    }
+                                    case ScepterSpaceActionPayload.ACTION_RELEASE_AT ->
+                                            com.dianzhong.lunyi.item.SpacePocketStorage.releaseSelected(
+                                                    sp, held, payload.pos(), payload.face());
+                                    case ScepterSpaceActionPayload.ACTION_CLEAR_SELECTION -> {
+                                        var cur = com.dianzhong.lunyi.item.GoldenScepterItem.readSpaceSettings(held);
+                                        com.dianzhong.lunyi.item.GoldenScepterItem.writeSpaceSettings(
+                                                held, cur.clearSelection());
+                                        sp.inventoryMenu.broadcastChanges();
+                                    }
+                                    case ScepterSpaceActionPayload.ACTION_DELETE_SNAPSHOT -> {
+                                        com.dianzhong.lunyi.item.SpacePocketStorage.deleteSnapshot(sp, payload.snapshotId());
+                                        var cur = com.dianzhong.lunyi.item.GoldenScepterItem.readSpaceSettings(held);
+                                        if (cur.selectedSnapshotId().equals(payload.snapshotId())) {
+                                            com.dianzhong.lunyi.item.GoldenScepterItem.writeSpaceSettings(
+                                                    held, cur.withSelectedSnapshot(""));
+                                            sp.inventoryMenu.broadcastChanges();
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                .playToServer(RequestSpaceListPayload.TYPE, RequestSpaceListPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                com.dianzhong.lunyi.item.SpacePocketStorage.syncListToPlayer(sp);
+                            }
+                        })
+                .playToClient(ScepterSpaceListPayload.TYPE, ScepterSpaceListPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ScepterSpaceCache.accept(payload.snapshots());
+                            }
+                        }))
+                .playToClient(ScepterTimeStatusPayload.TYPE, ScepterTimeStatusPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ScepterTimeStatusCache.accept(payload);
+                            }
+                        }))
                 .playToServer(MuchuForceMinePayload.TYPE, MuchuForceMinePayload.STREAM_CODEC,
                         (payload, context) -> {
                             if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
-                                com.dianzhong.lunyi.item.MuchuPickaxe.forceMineWithNbt(sp, payload.pos());
+                                if (!com.dianzhong.lunyi.item.MuchuPickaxe.forceMineWithNbt(sp, payload.pos())) {
+                                    com.dianzhong.lunyi.item.GoldenScepterItem.forceMineWithNbt(sp, payload.pos());
+                                }
                             }
                         })
                 .playToServer(DismountPayload.TYPE, DismountPayload.STREAM_CODEC,

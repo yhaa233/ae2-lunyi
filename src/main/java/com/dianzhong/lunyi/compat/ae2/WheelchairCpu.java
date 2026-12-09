@@ -145,7 +145,7 @@ public final class WheelchairCpu implements ICraftingCPU {
             return output == null ? pool.availableBytes() : bytes;
         }
     }
-    @Override public int getCoProcessors() { return Integer.MAX_VALUE; }
+    @Override public int getCoProcessors() { return com.dianzhong.lunyi.Config.getWheelchairCpuThreadsInt(); }
     @Override public Component getName() {
         return output == null ? Component.translatable("block.ae2_lunyi.wheelchair_cpu")
                 : Component.translatable("gui.ae2_lunyi.split_job", id);

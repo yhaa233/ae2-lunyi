@@ -52,8 +52,12 @@ public final class PlayerProtection {
         return ModItems.MUCHU.isBound() && carriesItem(player, ModItems.MUCHU.get());
     }
 
+    public static boolean hasGoldenScepter(Player player) {
+        return ModItems.GOLDEN_SCEPTER.isBound() && carriesItem(player, ModItems.GOLDEN_SCEPTER.get());
+    }
+
     public static boolean hasProtectiveRelic(Player player) {
-        return hasYaori(player) || hasMuchu(player);
+        return hasYaori(player) || hasMuchu(player) || hasGoldenScepter(player);
     }
 
     private static boolean carriesItem(Player player, Item item) {

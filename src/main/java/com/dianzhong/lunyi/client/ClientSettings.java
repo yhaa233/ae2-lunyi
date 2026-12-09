@@ -31,6 +31,8 @@ public final class ClientSettings {
     public static int menuKeyC = GLFW.GLFW_KEY_C;
     /** 骑在轮椅上按物品栏键（默认 E）时是否打开轮椅终端；false 时打开原版物品栏。 */
     public static boolean inventoryKeyOpensTerminal = true;
+    /** 创世模式「执行功能」按键（默认 X，按下执行破坏/时间/空间/创造权能）。 */
+    public static int scepterExecuteKey = GLFW.GLFW_KEY_X;
 
     public static final double MIN_SPEED = 0.05D;
     public static final double MAX_SPEED = 1.50D;
@@ -50,14 +52,20 @@ public final class ClientSettings {
         if (menuKeyC <= 0) {
             menuKeyC = GLFW.GLFW_KEY_C;
         }
+        if (scepterExecuteKey <= 0) {
+            scepterExecuteKey = GLFW.GLFW_KEY_X;
+        }
     }
 
-    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2 菜单键1, 3 菜单键2。 */
+    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2/3 配置组合键, 4 执行功能键。 */
     public static void restoreDefault(int slot) {
         switch (slot) {
             case 1 -> flightToggleKey = GLFW.GLFW_KEY_SPACE;
-            case 2 -> menuKeyL = GLFW.GLFW_KEY_L;
-            case 3 -> menuKeyC = GLFW.GLFW_KEY_C;
+            case 2, 3 -> {
+                menuKeyL = GLFW.GLFW_KEY_L;
+                menuKeyC = GLFW.GLFW_KEY_C;
+            }
+            case 4 -> scepterExecuteKey = GLFW.GLFW_KEY_X;
             default -> {
             }
         }
@@ -90,6 +98,9 @@ public final class ClientSettings {
             if (object.has("inventoryKeyOpensTerminal")) {
                 inventoryKeyOpensTerminal = object.get("inventoryKeyOpensTerminal").getAsBoolean();
             }
+            if (object.has("scepterExecuteKey")) {
+                scepterExecuteKey = object.get("scepterExecuteKey").getAsInt();
+            }
             sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
@@ -106,6 +117,7 @@ public final class ClientSettings {
             object.addProperty("menuKeyL", menuKeyL);
             object.addProperty("menuKeyC", menuKeyC);
             object.addProperty("inventoryKeyOpensTerminal", inventoryKeyOpensTerminal);
+            object.addProperty("scepterExecuteKey", scepterExecuteKey);
             Files.createDirectories(PATH.getParent());
             Files.writeString(PATH, GSON.toJson(object));
             applyToEntity();

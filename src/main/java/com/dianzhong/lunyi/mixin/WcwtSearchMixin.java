@@ -29,16 +29,23 @@ public abstract class WcwtSearchMixin {
         ae2lunyi$rowHits = null;
     }
 
-    @Redirect(method = "decodePatternSearchText", at = @At(value = "INVOKE",
-            target = "Lappeng/api/stacks/AEKey;getDisplayName()Lnet/minecraft/network/chat/Component;"))
+    // wcwt 1.3.8-1.3.9 calls AEKey#getDisplayName directly in patternStackMatches,
+    // while wcwt 1.3.12+ caches decoded text inside decodePatternSearchText.
+    @Redirect(
+            method = { "decodePatternSearchText", "patternStackMatches" },
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/api/stacks/AEKey;getDisplayName()Lnet/minecraft/network/chat/Component;"),
+            require = 1)
     private static Component ae2lunyi$searchNameAndId(AEKey key) {
         return key.getDisplayName().copy().append("\n" + key.getId());
     }
 
     // The native row builder passes the original provider slot number to every click packet.
     // Filter that list before pagination so sparse results still act on their original slots.
-    @ModifyExpressionValue(method = "lambda$rebuildPatternManagementRows$63", at = @At(value = "INVOKE",
-            target = "Ljava/util/Iterator;next()Ljava/lang/Object;"))
+    // Match by descriptor rather than synthetic lambda number ($50 in 1.3.8, $62 in 1.3.9, $63 in 1.3.12, ...).
+    @ModifyExpressionValue(
+            method = "(ZLappeng/api/implementations/blockentities/PatternContainerGroup;Ljava/util/List;)V",
+            at = @At(value = "INVOKE", target = "Ljava/util/Iterator;next()Ljava/lang/Object;"))
     private Object ae2lunyi$selectProvider(Object provider) {
         String term = currentPatternManagementSearchText().strip().toLowerCase(Locale.ROOT);
         ae2lunyi$rowHits = null;
@@ -55,8 +62,9 @@ public abstract class WcwtSearchMixin {
         return provider;
     }
 
-    @Redirect(method = "lambda$rebuildPatternManagementRows$63", at = @At(value = "INVOKE",
-            target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
+    @Redirect(
+            method = "(ZLappeng/api/implementations/blockentities/PatternContainerGroup;Ljava/util/List;)V",
+            at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
     private boolean ae2lunyi$addMatchingSlot(List<Object> list, Object value) {
         if (value instanceof Integer slot && ae2lunyi$rowHits != null && !ae2lunyi$rowHits.contains(slot.intValue())) return false;
         return list.add(value);

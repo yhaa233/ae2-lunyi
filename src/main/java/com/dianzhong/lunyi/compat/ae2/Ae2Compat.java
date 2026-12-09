@@ -148,6 +148,57 @@ public final class Ae2Compat {
         } catch (Throwable t) {
             logOnce("register menu locator", t);
         }
+        try {
+            Ae2ScepterLink.registerGridLinkable();
+        } catch (Throwable t) {
+            logOnce("register scepter grid linkable", t);
+        }
+    }
+
+    /** 尝试把「世界权柄」绑定到 AE2 原版无线访问点方块。 */
+    public static boolean tryBindWirelessAccessPoint(net.minecraft.world.level.Level level,
+                                                     net.minecraft.core.BlockPos pos,
+                                                     ItemStack scepter) {
+        if (!isAvailable() || scepter.isEmpty()) {
+            return false;
+        }
+        try {
+            return Ae2ScepterLink.tryBindBlock(level, pos, scepter);
+        } catch (Throwable t) {
+            logOnce("bind wireless access point", t);
+            return false;
+        }
+    }
+
+    /** 将掉落物跨维度无线写入「世界权柄」绑定的 AE2 网络，返回成功存入数量。 */
+    public static int insertToLinkedNetwork(net.minecraft.server.level.ServerPlayer player,
+                                            ItemStack scepter,
+                                            ItemStack drop) {
+        if (!isAvailable() || player == null || scepter.isEmpty() || drop.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Ae2ScepterLink.insertToLinkedNetwork(player, scepter, drop);
+        } catch (Throwable t) {
+            logOnce("insert drop to AE2 network", t);
+            return 0;
+        }
+    }
+
+    /** 将聚合运算后的大批量掉落物跨维度写入已绑定的 AE2 网络，返回成功存入数量。 */
+    public static long insertToLinkedNetworkLong(net.minecraft.server.level.ServerPlayer player,
+                                                 ItemStack scepter,
+                                                 ItemStack template,
+                                                 long amount) {
+        if (!isAvailable() || player == null || scepter.isEmpty() || template.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            return Ae2ScepterLink.insertToLinkedNetworkLong(player, scepter, template, amount);
+        } catch (Throwable t) {
+            logOnce("batch insert drops to AE2 network", t);
+            return 0L;
+        }
     }
 
     private static boolean logged;
