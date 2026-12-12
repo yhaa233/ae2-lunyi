@@ -4,7 +4,11 @@
   "plugin": "com.dianzhong.lunyi.mixin.Ae2LunyiMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "CreativeTabAccess",
     "FoxTrustAccess",
+    "ProjectionMonumentMixin",
+    "ProjectionMarkerMixin",
+    "ProjectionTemplateMixin",
     "PlayerMixin",
     "ServerPlayerMixin",
     "ServerGamePacketListenerImplMixin",
@@ -19,6 +23,7 @@
     "CraftingServiceMixin",
     "CraftingSubmitMixin",
     "TooltipsMixin",
+    "VariantCounterMixin",
     "InventorySaveMixin",
     "FriendlyByteBufNbtMixin"
   ],

@@ -1,6 +1,9 @@
 package com.dianzhong.lunyi.client;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.item.SelectionTarget;
+import com.dianzhong.lunyi.network.SelectScepterTargetPayload;
+import net.neoforged.neoforge.network.PacketDistributor;
 import com.dianzhong.lunyi.item.GoldenScepterItem;
 import com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority;
 import com.dianzhong.lunyi.network.ScepterTimeStatusPayload.BlockInfo;
@@ -80,6 +83,22 @@ public final class ScepterSelectionRenderer {
         }
 
         poseStack.popPose();
+    }
+
+    static boolean pickTarget(Minecraft mc, ItemStack stack, CreationAuthority auth, boolean offhand) {
+        if (mc.level == null) return false;
+        var points = SelectionTarget.points(stack, auth);
+        var p1 = sameDimPos(points.first(), mc.level.dimension());
+        var p2 = sameDimPos(points.second(), mc.level.dimension());
+        if (p1 == null && p2 == null) return false;
+        var camera = mc.gameRenderer.getMainCamera();
+        var start = camera.getPosition();
+        var look = camera.getLookVector();
+        var end = start.add(look.x() * 512, look.y() * 512, look.z() * 512);
+        var target = SelectionTarget.pick(p1, p2, start, end);
+        if (target == null) return false;
+        PacketDistributor.sendToServer(new SelectScepterTargetPayload(offhand, target.ordinal()));
+        return true;
     }
 
     private static void renderHeldSelection(Minecraft mc, ItemStack scepter,
@@ -171,6 +190,15 @@ public final class ScepterSelectionRenderer {
                     p2.getX() - 0.012, p2.getY() - 0.012, p2.getZ() - 0.012,
                     p2.getX() + 1.012, p2.getY() + 1.012, p2.getZ() + 1.012,
                     1.0f, 0.56f, 0.16f, 1.0f);
+        }
+        if (auth != CreationAuthority.DESTRUCTION && (p1 != null || p2 != null)) {
+            var target = SelectionTarget.read(scepter, auth, p1 != null, p2 != null);
+            var active = switch (target) {
+                case FIRST -> new net.minecraft.world.phys.AABB(p1);
+                case SECOND -> new net.minecraft.world.phys.AABB(p2);
+                case BOX -> new net.minecraft.world.phys.AABB(p1).minmax(new net.minecraft.world.phys.AABB(p2));
+            };
+            LevelRenderer.renderLineBox(poseStack, lineConsumer, active.inflate(0.047), 1f, 1f, 0.65f, 1f);
         }
         if (container != null) {
             LevelRenderer.renderLineBox(poseStack, lineConsumer,

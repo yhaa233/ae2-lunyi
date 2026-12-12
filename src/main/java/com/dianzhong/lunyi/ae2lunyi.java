@@ -68,6 +68,10 @@ public class ae2lunyi {
                 output.accept(ModItems.YAORI.get());
                 output.accept(ModItems.MUCHU.get());
                 output.accept(ModItems.GOLDEN_SCEPTER.get());
+                if (com.dianzhong.lunyi.compat.ae2.Ae2Compat.isAvailable()) {
+                    output.accept(ModItems.INFINITE_STORAGE_CELL.get());
+                    output.accept(ModItems.VOID_PHASE_O.get());
+                }
             }).build());
 
     // The constructor for the mod class is the first code that is run when your mod is loaded.
@@ -125,6 +129,7 @@ public class ae2lunyi {
                 (net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
                     if (event.getPlayer() == null) {
                         com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.recipesReloaded();
+                        com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                         for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
                             appeng.api.networking.crafting.ICraftingProvider.requestUpdate(core.getMainNode());
                         }
@@ -141,6 +146,7 @@ public class ae2lunyi {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
                     com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear();
+                    com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
                     com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
                     com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
@@ -200,6 +206,7 @@ public class ae2lunyi {
 
         // 装了 AE2 才注册终端定位器
         event.enqueueWork(com.dianzhong.lunyi.compat.ae2.Ae2Compat::registerLocators);
+        event.enqueueWork(com.dianzhong.lunyi.compat.ae2.Ae2Compat::registerInfiniteStorageCell);
 
         if (Config.LOG_DIRT_BLOCK.getAsBoolean()) {
             LOGGER.info("DIRT BLOCK >> {}", BuiltInRegistries.BLOCK.getKey(Blocks.DIRT));

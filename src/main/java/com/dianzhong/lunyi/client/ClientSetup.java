@@ -119,6 +119,11 @@ public final class ClientSetup {
         }
 
         @SubscribeEvent
+        static void onBakingCompleted(net.neoforged.neoforge.client.event.ModelEvent.BakingCompleted event) {
+            ScepterProjectionRenderer.clear();
+        }
+
+        @SubscribeEvent
         static void onModifyBakingResult(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult event) {
             var yaoriModelId = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "yaori"));
@@ -172,6 +177,7 @@ public final class ClientSetup {
             if (minecraft.player == null) {
                 return;
             }
+            ScepterProjectionRenderer.tickRotate(minecraft);
             while (ModKeyMappings.DISMOUNT.consumeClick()) {
                 if (minecraft.player.getVehicle() instanceof WheelchairEntity) {
                     PacketDistributor.sendToServer(DismountPayload.INSTANCE);
@@ -201,7 +207,7 @@ public final class ClientSetup {
             if (minecraft.player == null || minecraft.screen != null) {
                 return;
             }
-            if (event.getKey() == GLFW.GLFW_KEY_LEFT_CONTROL || event.getKey() == GLFW.GLFW_KEY_RIGHT_CONTROL) {
+            if (ClientSettings.isModeKey(event.getKey())) {
                 if (tryOpenScepterModeRadial(minecraft)) {
                     return;
                 }
@@ -292,6 +298,7 @@ public final class ClientSetup {
         static void onClientLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
             ScepterStructureCache.clear();
             ScepterSpaceCache.clear();
+            ScepterProjectionRenderer.clear();
             ScepterTimeStatusCache.clear();
             PENDING_CHUNK_REFRESHES.clear();
         }
@@ -315,6 +322,13 @@ public final class ClientSetup {
                     && (event.isAttack() || event.isUseItem())) {
                 var item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
                 var hand = event.isAttack() ? net.minecraft.world.InteractionHand.MAIN_HAND : event.getHand();
+                if (event.isAttack() && !minecraft.player.getMainHandItem().is(item) && minecraft.player.getOffhandItem().is(item)) {
+                    var auth = com.dianzhong.lunyi.item.GoldenScepterItem.readCreationSettings(minecraft.player.getOffhandItem()).activeAuthority();
+                    if (auth == com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.SPACE
+                            || auth == com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.TIME) {
+                        hand = net.minecraft.world.InteractionHand.OFF_HAND;
+                    }
+                }
                 var held = minecraft.player.getItemInHand(hand);
                 if (held.is(item)) {
                     var s = com.dianzhong.lunyi.item.GoldenScepterItem.readSettings(held);
@@ -444,6 +458,12 @@ public final class ClientSetup {
                                                           com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority auth,
                                                           boolean shift) {
             switch (auth) {
+                case CREATION -> {
+                    if (isLeftClick) return false;
+                    var hit = pickDestructionBlock(minecraft);
+                    if (hit != null) ScepterProjectionRenderer.place(minecraft, offhand, hit);
+                    return true;
+                }
                 case DESTRUCTION -> {
                     if (isLeftClick) {
                         var hit = pickDestructionBlock(minecraft);
@@ -508,9 +528,7 @@ public final class ClientSetup {
                     }
                     if (blockHit != null) {
                         if (shift) {
-                            PacketDistributor.sendToServer(
-                                    com.dianzhong.lunyi.network.ScepterSpaceActionPayload.releaseAt(
-                                            offhand, blockHit.getBlockPos(), blockHit.getDirection()));
+                            ScepterProjectionRenderer.place(minecraft, offhand, blockHit);
                         } else {
                             PacketDistributor.sendToServer(
                                     com.dianzhong.lunyi.network.ScepterSpaceActionPayload.setPos2(offhand, blockHit.getBlockPos()));
@@ -534,13 +552,10 @@ public final class ClientSetup {
             if (event.getAction() != GLFW.GLFW_PRESS) return;
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player == null || minecraft.screen != null) return;
-            if (minecraft.getCameraEntity() == null || minecraft.getCameraEntity() == minecraft.player) {
-                return;
-            }
             int btn = event.getButton();
-            if (btn != GLFW.GLFW_MOUSE_BUTTON_LEFT && btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                return;
-            }
+            boolean middle = btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE;
+            if (!middle && (minecraft.getCameraEntity() == null || minecraft.getCameraEntity() == minecraft.player)) return;
+            if (!middle && btn != GLFW.GLFW_MOUSE_BUTTON_LEFT && btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return;
             if (!com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.isBound()) return;
             var item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
             boolean offhand = false;
@@ -553,6 +568,12 @@ public final class ClientSetup {
             var s = com.dianzhong.lunyi.item.GoldenScepterItem.readSettings(held);
             if (s.isToolMode()) return;
             var cs = com.dianzhong.lunyi.item.GoldenScepterItem.readCreationSettings(held);
+            if (middle) {
+                if (ScepterSelectionRenderer.pickTarget(minecraft, held, cs.activeAuthority(), offhand)) {
+                    event.setCanceled(true);
+                }
+                return;
+            }
             boolean shift = isShiftHeld(minecraft);
             if (handleRegionAuthorityClick(minecraft, btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, offhand, cs.activeAuthority(), shift)) {
                 event.setCanceled(true);
@@ -673,6 +694,7 @@ public final class ClientSetup {
                 return;
             }
 
+            if (event.getKey() == ClientSettings.scepterRotateKey && ScepterProjectionRenderer.rotate(minecraft)) return;
             if (event.getKey() == ClientSettings.scepterExecuteKey
                     && com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.isBound()) {
                 var item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
@@ -687,7 +709,22 @@ public final class ClientSetup {
                     }
                 }
                 if (!held.isEmpty() && !com.dianzhong.lunyi.item.GoldenScepterItem.readSettings(held).isToolMode()) {
+                    var authority = com.dianzhong.lunyi.item.GoldenScepterItem.readCreationSettings(held).activeAuthority();
+                    if (authority == com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.SPACE) {
+                        var region = com.dianzhong.lunyi.item.GoldenScepterItem.readSpaceSettings(held);
+                        if (region.hasFullSelection() && region.pos1().dimension().equals(minecraft.level.dimension())) {
+                            minecraft.setScreen(new SpaceCaptureNameScreen(offhand, region));
+                        } else {
+                            minecraft.player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                                    "message.ae2_lunyi.scepter.space_no_selection"), true);
+                        }
+                        return;
+                    }
                     var camHit = pickDestructionBlock(minecraft);
+                    if (authority == com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority.CREATION) {
+                        if (camHit != null) ScepterProjectionRenderer.place(minecraft, offhand, camHit);
+                        return;
+                    }
                     net.minecraft.core.BlockPos target = camHit != null ? camHit.getBlockPos() : null;
                     boolean sneaking = net.minecraft.client.gui.screens.Screen.hasShiftDown()
                             || minecraft.player.isShiftKeyDown();

@@ -36,6 +36,10 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null && mods.getModFileById("ae2") != null;
+        }
         if (!WCWT_MIXINS.contains(mixinClassName)) {
             return true;
         }

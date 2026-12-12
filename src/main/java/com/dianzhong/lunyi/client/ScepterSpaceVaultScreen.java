@@ -290,7 +290,8 @@ public final class ScepterSpaceVaultScreen extends Screen {
             int row = (int) ((mouseY - ly) / ROW_H);
             int idx = scrollOffset + row;
             if (idx >= 0 && idx < list.size()) {
-                selectedId = list.get(idx).id();
+                String clicked = list.get(idx).id();
+                selectedId = clicked.equals(selectedId) ? "" : clicked;
                 playClick();
                 return true;
             }

@@ -2,10 +2,15 @@ package com.dianzhong.lunyi.registry;
 
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.item.GoldenScepterItem;
+import com.dianzhong.lunyi.item.InfiniteStorageCellItem;
 import com.dianzhong.lunyi.item.MuchuPickaxe;
 import com.dianzhong.lunyi.item.YaoriSword;
 
+import java.util.List;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.component.ItemLore;
 import net.neoforged.neoforge.common.DeferredSpawnEggItem;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -21,6 +26,12 @@ public final class ModItems {
     public static final DeferredItem<MuchuPickaxe> MUCHU = ITEMS.register("muchu", MuchuPickaxe::new);
     public static final DeferredItem<GoldenScepterItem> GOLDEN_SCEPTER =
             ITEMS.register("golden_scepter", GoldenScepterItem::new);
+    public static final DeferredItem<Item> VOID_PHASE_O =
+            ITEMS.registerSimpleItem("void_phase_o", new Item.Properties().stacksTo(1)
+                    .component(DataComponents.LORE, new ItemLore(List.of(
+                            Component.translatable("item.ae2_lunyi.void_phase_o.supply")))));
+    public static final DeferredItem<InfiniteStorageCellItem> INFINITE_STORAGE_CELL =
+            ITEMS.register("infinite_storage_cell", InfiniteStorageCellItem::new);
 
     /**
      * 轮椅刷怪蛋。主色取木头的棕色，斑点色取轮胎的深灰。

@@ -112,6 +112,10 @@ public final class ModNetwork {
                                 player.inventoryMenu.broadcastChanges();
                             }
                         })
+                .playToServer(SelectScepterTargetPayload.TYPE, SelectScepterTargetPayload.CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) payload.handle(sp);
+                        })
                 .playToServer(ScepterDestructionActionPayload.TYPE, ScepterDestructionActionPayload.STREAM_CODEC,
                         (payload, context) -> {
                             if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
@@ -161,6 +165,25 @@ public final class ModNetwork {
                                 com.dianzhong.lunyi.client.ScepterStructureCache.accept(payload.structureIds());
                             }
                         }))
+                .playToServer(PlaceProjectionPayload.TYPE, PlaceProjectionPayload.CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                ScepterPreviewHandler.place(sp, payload);
+                            }
+                        })
+                .playToServer(RequestScepterPreviewPayload.TYPE, RequestScepterPreviewPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                ScepterPreviewHandler.handle(sp, payload);
+                            }
+                        })
+                .playToClient(ScepterPreviewPayload.TYPE, ScepterPreviewPayload.STREAM_CODEC,
+                        (payload, context) -> com.dianzhong.lunyi.client.ScepterProjectionRenderer.accept(payload))
+                .playToClient(SpacePreviewPayload.TYPE, SpacePreviewPayload.CODEC,
+                        (payload, context) -> com.dianzhong.lunyi.client.ScepterProjectionRenderer.acceptSpace(payload))
+                .playToClient(ScepterPreviewPayload.RemovedSpaceSnapshot.TYPE,
+                        ScepterPreviewPayload.RemovedSpaceSnapshot.STREAM_CODEC,
+                        (payload, context) -> com.dianzhong.lunyi.client.ScepterProjectionRenderer.removeSnapshot(payload.id()))
                 .playToClient(ScepterChunkRefreshPayload.TYPE, ScepterChunkRefreshPayload.STREAM_CODEC,
                         (payload, context) -> context.enqueueWork(() -> {
                             if (net.neoforged.fml.loading.FMLEnvironment.dist
@@ -250,6 +273,9 @@ public final class ModNetwork {
                                 }
                             }
                         })
+                .playToServer(CaptureSpacePayload.TYPE, CaptureSpacePayload.CODEC, (payload, context) -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) payload.capture(player);
+                })
                 .playToServer(ScepterSpaceActionPayload.TYPE, ScepterSpaceActionPayload.STREAM_CODEC,
                         (payload, context) -> {
                             if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {

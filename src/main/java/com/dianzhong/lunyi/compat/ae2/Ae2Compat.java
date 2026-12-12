@@ -26,6 +26,19 @@ public final class Ae2Compat {
         return modList != null && modList.isLoaded(AE2_MODID);
     }
 
+    public static void registerInfiniteStorageCell() {
+        if (isAvailable()) {
+            InfiniteStorageCell.register();
+            VoidPhaseCell.register();
+        }
+    }
+
+    public static void clearCreativeSupply() {
+        if (isAvailable()) {
+            VoidPhaseCell.clearCatalog();
+        }
+    }
+
     /** 这个物品是不是量子缠绕奇点（用来绑定网络）。 */
     public static boolean isEntangledSingularity(ItemStack stack) {
         if (!isAvailable() || stack.isEmpty()) {

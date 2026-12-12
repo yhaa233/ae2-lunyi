@@ -1,0 +1,7 @@
+{
+  "parent": "ae2:block/drive/drive_cell",
+  "textures": {
+    "particle": "ae2_lunyi:block/void_phase_o",
+    "cell": "ae2_lunyi:block/void_phase_o"
+  }
+}

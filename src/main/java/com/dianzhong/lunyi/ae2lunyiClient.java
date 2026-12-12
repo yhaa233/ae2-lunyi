@@ -25,6 +25,17 @@ public class ae2lunyiClient {
 
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
+        if (com.dianzhong.lunyi.compat.ae2.Ae2Compat.isAvailable()) {
+            event.enqueueWork(() -> {
+                appeng.api.client.StorageCellModels.registerModel(
+                        com.dianzhong.lunyi.registry.ModItems.VOID_PHASE_O.get(),
+                        net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "block/void_phase_o"));
+                appeng.api.client.StorageCellModels.registerModel(
+                        com.dianzhong.lunyi.registry.ModItems.INFINITE_STORAGE_CELL.get(),
+                        net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID,
+                                "block/infinite_storage_cell"));
+            });
+        }
         // Some client setup code
         ae2lunyi.LOGGER.info("HELLO FROM CLIENT SETUP");
         ae2lunyi.LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());

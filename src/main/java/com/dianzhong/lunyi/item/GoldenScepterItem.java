@@ -18,7 +18,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -69,7 +68,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.neoforged.bus.api.EventPriority;
@@ -91,7 +89,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * 世界权柄 (Authority of the World)：
  * <ul>
- *   <li>按住 Ctrl 弹出模式轮盘，在「工具模式」与「创世模式（预留）」之间切换；</li>
+ *   <li>按住模式键弹出模式轮盘，在「工具模式」与「创世模式（预留）」之间切换；</li>
  *   <li>物品栏常驻无敌、飞行、255 级增益与负面效果免疫；主手 +1.5 格方块交互距离；</li>
  *   <li>工具模式完整融合曜日（无限近战伤害、右键 32 格日蚀斩、抢夺 1~255）与暮初（基岩/传送门框架/强化深板岩挖掘掉落、
  *       精准采集 + Alt 强挖保留 NBT、时运 1~255、效率 1~255、自动熔炼、斧/铲/锄/剪独立子开关）；</li>
@@ -162,7 +160,7 @@ public class GoldenScepterItem extends PickaxeItem {
     private static final String TAG_TIME_DUR = "duration_sec";
 
     private static final String TAG_SPACE_ROOT = "ae2_lunyi_scepter_space";
-    private static final String TAG_SPACE_SELECTED = "selected_snapshot";
+    private static final String TAG_SPACE_SELECTED = "manually_selected_snapshot";
 
     public static final int DEFAULT_EFFECT_DURATION_SEC = 180;
     public static final int INFINITE_EFFECT_DURATION_SEC = -1;
@@ -1436,9 +1434,7 @@ public class GoldenScepterItem extends PickaxeItem {
                 return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
             }
             case CREATION -> {
-                if (player instanceof ServerPlayer sp) {
-                    summonSelectedStructure(sp, sp.serverLevel(), context.getClickedPos(), cs);
-                }
+                // Right click and the execution key both use the displayed projection's request ID.
                 return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
             }
             case DESTRUCTION -> {
@@ -1787,97 +1783,25 @@ public class GoldenScepterItem extends PickaxeItem {
         }
         return true;
     }
-    public static boolean summonSelectedStructure(ServerPlayer player, ServerLevel level,
-                                                  BlockPos pos, CreationSettings cs) {
-        if (ModItems.GOLDEN_SCEPTER.isBound() && player.getCooldowns().isOnCooldown(ModItems.GOLDEN_SCEPTER.get())) {
-            return false;
-        }
-        if (cs.structureId().isEmpty()) {
-            player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.creation_not_selected").withStyle(ChatFormatting.YELLOW),
-                    true);
-            return false;
-        }
-        ResourceLocation id = ResourceLocation.tryParse(cs.structureId());
-        if (id == null) {
-            player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.creation_invalid", cs.structureId())
-                            .withStyle(ChatFormatting.RED),
-                    true);
-            return false;
-        }
-        var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
-        var holderOpt = registry.getHolder(ResourceKey.create(Registries.STRUCTURE, id));
-        if (holderOpt.isEmpty()) {
-            player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.creation_invalid", cs.structureId())
-                            .withStyle(ChatFormatting.RED),
-                    true);
-            return false;
-        }
 
-        Structure structure = holderOpt.get().value();
+    @Nullable
+    public static Structure findStructure(ServerLevel level, String structureId) {
+        ResourceLocation id = ResourceLocation.tryParse(structureId);
+        if (id == null) return null;
+        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(id);
+    }
+
+    public static net.minecraft.util.RandomSource structurePlacementRandom(long seed, ChunkPos origin, ChunkPos chunk) {
+        return net.minecraft.util.RandomSource.create(seed ^ origin.toLong()
+                ^ net.minecraft.util.Mth.getSeed(chunk.x, 0, chunk.z));
+    }
+
+    public static StructureStart generateStructureStart(ServerLevel level, Structure structure, ChunkPos chunk) {
         ChunkGenerator generator = level.getChunkSource().getGenerator();
-        StructureStart start = structure.generate(
-                level.registryAccess(),
-                generator,
-                generator.getBiomeSource(),
-                level.getChunkSource().randomState(),
-                level.getStructureManager(),
-                level.getSeed(),
-                new ChunkPos(pos),
-                0,
-                level,
-                biome -> true);
-
-        if (!start.isValid()) {
-            player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.creation_failed", cs.structureId())
-                            .withStyle(ChatFormatting.RED),
-                    true);
-            return false;
-        }
-
-        BoundingBox box = start.getBoundingBox();
-        ChunkPos minChunk = new ChunkPos(
-                SectionPos.blockToSectionCoord(box.minX()),
-                SectionPos.blockToSectionCoord(box.minZ()));
-        ChunkPos maxChunk = new ChunkPos(
-                SectionPos.blockToSectionCoord(box.maxX()),
-                SectionPos.blockToSectionCoord(box.maxZ()));
-
-        int spanX = maxChunk.x - minChunk.x;
-        int spanZ = maxChunk.z - minChunk.z;
-        boolean autoLoad = spanX <= 10 && spanZ <= 10;
-
-        ChunkPos.rangeClosed(minChunk, maxChunk).forEach(chunkPos -> {
-            if (autoLoad) {
-                level.getChunk(chunkPos.x, chunkPos.z);
-            } else if (!level.hasChunk(chunkPos.x, chunkPos.z)) {
-                return;
-            }
-            start.placeInChunk(
-                    level,
-                    level.structureManager(),
-                    generator,
-                    level.getRandom(),
-                    new BoundingBox(
-                            chunkPos.getMinBlockX(), level.getMinBuildHeight(), chunkPos.getMinBlockZ(),
-                            chunkPos.getMaxBlockX(), level.getMaxBuildHeight(), chunkPos.getMaxBlockZ()),
-                    chunkPos);
-        });
-
-        if (ModItems.GOLDEN_SCEPTER.isBound()) {
-            player.getCooldowns().addCooldown(ModItems.GOLDEN_SCEPTER.get(), 20);
-        }
-        level.playSound(null, pos, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.1F);
-        level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5D, pos.getY() + 1.5D, pos.getZ() + 0.5D,
-                32, 1.2D, 1.0D, 1.2D, 0.06D);
-        player.displayClientMessage(
-                Component.translatable("message.ae2_lunyi.scepter.creation_summoned", cs.structureId())
-                        .withStyle(ChatFormatting.GOLD),
-                true);
-        return true;
+        return structure.generate(
+                level.registryAccess(), generator, generator.getBiomeSource(),
+                level.getChunkSource().randomState(), level.getStructureManager(), level.getSeed(),
+                chunk, 0, level, biome -> true);
     }
 
     // ------------------------------------------------------------------
@@ -2031,12 +1955,9 @@ public class GoldenScepterItem extends PickaxeItem {
         CreationSettings cs = readCreationSettings(stack);
         return switch (cs.activeAuthority()) {
             case DESTRUCTION -> DestructionExcavator.handleExecuteKey(player, hand, stack, sneaking);
-            case CREATION -> {
-                BlockPos pos = targetPos != null ? targetPos : player.blockPosition();
-                yield summonSelectedStructure(player, player.serverLevel(), pos, cs);
-            }
+            case CREATION -> false; // PlaceProjectionPayload uses the same anchor and rotation as the preview.
             case TIME -> TimeAuthorityManager.handleExecuteKey(player, stack, sneaking);
-            case SPACE -> SpacePocketStorage.captureSelectedRegion(player, stack);
+            case SPACE -> false; // 收纳由命名弹窗确认后单独提交。
             case LIFE, MAGIC -> {
                 player.displayClientMessage(
                         Component.translatable("message.ae2_lunyi.scepter.execute_right_click_only",
@@ -2081,6 +2002,7 @@ public class GoldenScepterItem extends PickaxeItem {
         }
 
         TimeSettings next = cur.withSelection(p1, p2);
+        (isPos2 ? SelectionTarget.SECOND : SelectionTarget.FIRST).save(scepter, CreationAuthority.TIME);
         writeTimeSettings(scepter, next);
         player.inventoryMenu.broadcastChanges();
         level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.55F, isPos2 ? 1.55F : 1.2F);
@@ -2127,7 +2049,7 @@ public class GoldenScepterItem extends PickaxeItem {
         GlobalPos anchor = cur.pos1() != null ? cur.pos1() : cur.pos2();
         if (anchor == null) {
             player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.destr_no_pos_scroll").withStyle(ChatFormatting.YELLOW),
+                    Component.translatable("message.ae2_lunyi.scepter.selection_missing").withStyle(ChatFormatting.YELLOW),
                     true);
             return false;
         }
@@ -2138,20 +2060,26 @@ public class GoldenScepterItem extends PickaxeItem {
                     true);
             return false;
         }
-        int clampedDelta = Math.max(-MAX_TIME_SPAN_X, Math.min(MAX_TIME_SPAN_X, delta));
-        TimeSettings next = cur.expandSelection(facing, clampedDelta, level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
-        if (next == null) return false;
+        var target = SelectionTarget.read(scepter, CreationAuthority.TIME, cur.pos1() != null, cur.pos2() != null);
+        var moved = target.move(cur.pos1(), cur.pos2(), facing, delta,
+                MAX_TIME_SPAN_X, MAX_TIME_SPAN_Y, MAX_TIME_SPAN_Z,
+                level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+        TimeSettings next = cur.withSelection(moved.first(), moved.second());
+        if (next.equals(cur)) return false;
+        var before = target == SelectionTarget.SECOND ? cur.pos2() : cur.pos1();
+        var after = target == SelectionTarget.SECOND ? next.pos2() : next.pos1();
+        int clampedDelta = (after.pos().get(facing.getAxis()) - before.pos().get(facing.getAxis()))
+                * facing.getAxisDirection().getStep();
         writeTimeSettings(scepter, next);
         player.inventoryMenu.broadcastChanges();
         level.playSound(null, player.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(),
                 SoundSource.PLAYERS, 0.35F, clampedDelta > 0 ? 1.4F : 0.95F);
-        String signStr = clampedDelta > 0 ? ("+" + clampedDelta) : Integer.toString(clampedDelta);
-        player.displayClientMessage(
-                Component.translatable("message.ae2_lunyi.scepter.time_expanded",
-                        Component.translatable("gui.ae2_lunyi.dir." + facing.getName()),
-                        signStr, next.selectionSpanX(), next.selectionSpanY(), next.selectionSpanZ())
-                        .withStyle(ChatFormatting.AQUA),
-                true);
+        var active = Component.translatable("message.ae2_lunyi.scepter.focus_" + target.name().toLowerCase(java.util.Locale.ROOT));
+        player.displayClientMessage(Component.translatable("message.ae2_lunyi.scepter.selection_moved", active,
+                Component.translatable("gui.ae2_lunyi.dir." + facing.getName()),
+                clampedDelta > 0 ? "+" + clampedDelta : Integer.toString(clampedDelta),
+                after.pos().getX(), after.pos().getY(), after.pos().getZ())
+                .withStyle(ChatFormatting.AQUA), true);
         return true;
     }
 
@@ -2187,6 +2115,7 @@ public class GoldenScepterItem extends PickaxeItem {
         }
 
         SpaceSettings next = cur.withSelection(p1, p2);
+        (isPos2 ? SelectionTarget.SECOND : SelectionTarget.FIRST).save(scepter, CreationAuthority.SPACE);
         writeSpaceSettings(scepter, next);
         player.inventoryMenu.broadcastChanges();
         level.playSound(null, pos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.4F, isPos2 ? 1.55F : 1.25F);
@@ -2217,7 +2146,7 @@ public class GoldenScepterItem extends PickaxeItem {
         GlobalPos anchor = cur.pos1() != null ? cur.pos1() : cur.pos2();
         if (anchor == null) {
             player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.destr_no_pos_scroll").withStyle(ChatFormatting.YELLOW),
+                    Component.translatable("message.ae2_lunyi.scepter.selection_missing").withStyle(ChatFormatting.YELLOW),
                     true);
             return false;
         }
@@ -2228,20 +2157,26 @@ public class GoldenScepterItem extends PickaxeItem {
                     true);
             return false;
         }
-        int clampedDelta = Math.max(-MAX_SPACE_SPAN_Y, Math.min(MAX_SPACE_SPAN_Y, delta));
-        SpaceSettings next = cur.expandSelection(facing, clampedDelta, level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
-        if (next == null) return false;
+        var target = SelectionTarget.read(scepter, CreationAuthority.SPACE, cur.pos1() != null, cur.pos2() != null);
+        var moved = target.move(cur.pos1(), cur.pos2(), facing, delta,
+                MAX_SPACE_SPAN_XZ, MAX_SPACE_SPAN_Y, MAX_SPACE_SPAN_XZ,
+                level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+        SpaceSettings next = cur.withSelection(moved.first(), moved.second());
+        if (next.equals(cur)) return false;
+        var before = target == SelectionTarget.SECOND ? cur.pos2() : cur.pos1();
+        var after = target == SelectionTarget.SECOND ? next.pos2() : next.pos1();
+        int clampedDelta = (after.pos().get(facing.getAxis()) - before.pos().get(facing.getAxis()))
+                * facing.getAxisDirection().getStep();
         writeSpaceSettings(scepter, next);
         player.inventoryMenu.broadcastChanges();
         level.playSound(null, player.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(),
                 SoundSource.PLAYERS, 0.35F, clampedDelta > 0 ? 1.4F : 0.95F);
-        String signStr = clampedDelta > 0 ? ("+" + clampedDelta) : Integer.toString(clampedDelta);
-        player.displayClientMessage(
-                Component.translatable("message.ae2_lunyi.scepter.space_expanded",
-                        Component.translatable("gui.ae2_lunyi.dir." + facing.getName()),
-                        signStr, next.selectionSpanX(), next.selectionSpanY(), next.selectionSpanZ(),
-                        next.selectionVolume()).withStyle(ChatFormatting.LIGHT_PURPLE),
-                true);
+        var active = Component.translatable("message.ae2_lunyi.scepter.focus_" + target.name().toLowerCase(java.util.Locale.ROOT));
+        player.displayClientMessage(Component.translatable("message.ae2_lunyi.scepter.selection_moved", active,
+                Component.translatable("gui.ae2_lunyi.dir." + facing.getName()),
+                clampedDelta > 0 ? "+" + clampedDelta : Integer.toString(clampedDelta),
+                after.pos().getX(), after.pos().getY(), after.pos().getZ())
+                .withStyle(ChatFormatting.LIGHT_PURPLE), true);
         return true;
     }
 
@@ -2468,7 +2403,12 @@ public class GoldenScepterItem extends PickaxeItem {
                     .withStyle(ChatFormatting.GRAY));
         }
 
-        lines.add(Component.translatable("item.ae2_lunyi.scepter.mode_radial").withStyle(ChatFormatting.GOLD));
+        if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient()) {
+            var mode = com.dianzhong.lunyi.client.ClientSettings.keyName(com.dianzhong.lunyi.client.ClientSettings.scepterModeKey);
+            lines.add(Component.translatable("item.ae2_lunyi.scepter.mode_radial", mode).withStyle(ChatFormatting.GOLD));
+            var rotate = com.dianzhong.lunyi.client.ClientSettings.keyName(com.dianzhong.lunyi.client.ClientSettings.scepterRotateKey);
+            lines.add(Component.translatable("item.ae2_lunyi.scepter.rotate", rotate).withStyle(ChatFormatting.GRAY));
+        }
         lines.add(Component.translatable("item.ae2_lunyi.scepter.tool_radial",
                 Component.keybind("key.ae2_lunyi.muchu_radial").withStyle(ChatFormatting.WHITE))
                 .withStyle(ChatFormatting.GRAY));

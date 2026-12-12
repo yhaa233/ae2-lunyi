@@ -18,11 +18,11 @@ import java.util.function.Supplier;
  * 轮椅配置界面（Tweakeroo 风格的列表）。
  * <p>
  * 打开方式：同时按住 {@link ClientSettings#menuKeyL} 与 {@link ClientSettings#menuKeyC}。
- * 前五项是本机设置；后面七项对应服务端的公共配置，只在单人游戏里允许修改。
+ * 前七项是本机设置，后面各项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
-    private static final int CLIENT_ROW_COUNT = 5;
-    private static final int CPU_THREADS_ROW_INDEX = 5;
+    private static final int CLIENT_ROW_COUNT = 7;
+    private static final int CPU_THREADS_ROW_INDEX = CLIENT_ROW_COUNT;
     private static final long[] CPU_THREAD_PRESETS = {
             16L, 64L, 256L, 1024L, 4096L, 65536L,
             1_000_000L, 1_000_000_000L, 1_000_000_000_000L, 1_000_000_000_000_000L,
@@ -43,6 +43,8 @@ public final class WheelchairConfigScreen extends Screen {
     private final Screen parent;
     private int panelLeft;
     private int panelTop;
+    private int firstRow;
+    private int visibleRows;
 
     public WheelchairConfigScreen() {
         this(null);
@@ -72,6 +74,13 @@ public final class WheelchairConfigScreen extends Screen {
                 () -> Component.literal(captureOrValue(4, ClientSettings.scepterExecuteKey)),
                 () -> startCapture(4), true));
 
+        rows.add(new Row(() -> Component.literal("旋转投影（按住连续旋转）"),
+                () -> Component.literal(captureOrValue(5, ClientSettings.scepterRotateKey)),
+                () -> startCapture(5), true));
+        rows.add(new Row(() -> Component.literal("权柄模式切换（按住）"),
+                () -> Component.literal(captureOrValue(6, ClientSettings.scepterModeKey)),
+                () -> startCapture(6), true));
+
         rows.add(new Row(() -> Component.literal("CPU 并发上限"),
                 this::cpuThreadsText, () -> { }, true));
         addToggle("自动接管合成", Config.AUTO_INTERCEPT_CRAFTING);
@@ -81,7 +90,9 @@ public final class WheelchairConfigScreen extends Screen {
         addToggle("无备用 CPU 时提示", Config.NOTIFY_NO_FALLBACK_CPU);
         addToggle("输出校验日志", Config.LOG_VALIDATION);
         addToggle("曜日抢夺 255", Config.YAORI_LOOTING_ENABLED);
-        panelTop = Math.max(30, (this.height - (rows.size() * ROW_HEIGHT + 60)) / 2);
+        visibleRows = Math.clamp((height - 60) / ROW_HEIGHT, 1, rows.size());
+        firstRow = Math.min(firstRow, rows.size() - visibleRows);
+        panelTop = Math.max(30, (this.height - (visibleRows * ROW_HEIGHT + 60)) / 2);
     }
 
     private void toggleInventoryKeyBehavior() {
@@ -206,14 +217,14 @@ public final class WheelchairConfigScreen extends Screen {
         this.renderBackground(graphics, mouseX, mouseY, partialTick);
 
         int right = panelLeft + PANEL_WIDTH;
-        graphics.fill(panelLeft - 6, panelTop - 26, right + 6, panelTop + rows.size() * ROW_HEIGHT + 10,
+        graphics.fill(panelLeft - 6, panelTop - 26, right + 6, panelTop + visibleRows * ROW_HEIGHT + 10,
                 0xC0101014);
         graphics.drawCenteredString(this.font, this.title, this.width / 2, panelTop - 20, 0xFFFFFFFF);
 
         hoveredRow = -1;
-        for (int i = 0; i < rows.size(); i++) {
+        for (int i = firstRow; i < firstRow + visibleRows; i++) {
             Row row = rows.get(i);
-            int y = panelTop + i * ROW_HEIGHT;
+            int y = panelTop + (i - firstRow) * ROW_HEIGHT;
             boolean hover = mouseX >= panelLeft && mouseX <= right && mouseY >= y && mouseY < y + ROW_HEIGHT;
             if (hover) {
                 hoveredRow = i;
@@ -235,8 +246,16 @@ public final class WheelchairConfigScreen extends Screen {
         }
 
         String hint = capturing >= 0 ? "按 ESC / Delete 清空并恢复默认" : "点击行修改；ESC 关闭";
+        if (visibleRows < rows.size()) hint += "  ·  滚轮翻页 " + (firstRow + 1) + "–" + (firstRow + visibleRows) + "/" + rows.size();
         graphics.drawCenteredString(this.font, Component.literal(hint),
-                this.width / 2, panelTop + rows.size() * ROW_HEIGHT + 16, 0xFFAAAAAA);
+                this.width / 2, panelTop + visibleRows * ROW_HEIGHT + 16, 0xFFAAAAAA);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (dy == 0 || capturing >= 0) return false;
+        firstRow = Math.clamp(firstRow - (int) Math.signum(dy), 0, rows.size() - visibleRows);
+        return true;
     }
 
     @Override
@@ -286,8 +305,8 @@ public final class WheelchairConfigScreen extends Screen {
         if (mouseX < panelLeft || mouseX > panelLeft + PANEL_WIDTH) {
             return -1;
         }
-        for (int i = 0; i < rows.size(); i++) {
-            int y = panelTop + i * ROW_HEIGHT;
+        for (int i = firstRow; i < firstRow + visibleRows; i++) {
+            int y = panelTop + (i - firstRow) * ROW_HEIGHT;
             if (mouseY >= y && mouseY < y + ROW_HEIGHT) {
                 return i;
             }
@@ -322,6 +341,14 @@ public final class WheelchairConfigScreen extends Screen {
                 }
                 case 4 -> {
                     ClientSettings.scepterExecuteKey = keyCode;
+                    capturing = -1;
+                }
+                case 5 -> {
+                    ClientSettings.scepterRotateKey = keyCode;
+                    capturing = -1;
+                }
+                case 6 -> {
+                    ClientSettings.scepterModeKey = keyCode;
                     capturing = -1;
                 }
                 default -> capturing = -1;

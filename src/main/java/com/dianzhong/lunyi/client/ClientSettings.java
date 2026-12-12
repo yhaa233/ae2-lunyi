@@ -34,6 +34,8 @@ public final class ClientSettings {
     /** 创世模式「执行功能」按键（默认 X，按下执行破坏/时间/空间/创造权能）。 */
     public static int scepterExecuteKey = GLFW.GLFW_KEY_X;
 
+    public static int scepterRotateKey = GLFW.GLFW_KEY_V;
+    public static int scepterModeKey = GLFW.GLFW_KEY_LEFT_CONTROL;
     public static final double MIN_SPEED = 0.05D;
     public static final double MAX_SPEED = 1.50D;
     public static final double SPEED_STEP = 0.05D;
@@ -52,12 +54,14 @@ public final class ClientSettings {
         if (menuKeyC <= 0) {
             menuKeyC = GLFW.GLFW_KEY_C;
         }
+        if (scepterRotateKey <= 0 || scepterRotateKey > GLFW.GLFW_KEY_LAST) scepterRotateKey = GLFW.GLFW_KEY_V;
+        if (scepterModeKey <= 0 || scepterModeKey > GLFW.GLFW_KEY_LAST) scepterModeKey = GLFW.GLFW_KEY_LEFT_CONTROL;
         if (scepterExecuteKey <= 0) {
             scepterExecuteKey = GLFW.GLFW_KEY_X;
         }
     }
 
-    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2/3 配置组合键, 4 执行功能键。 */
+    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2/3 配置组合键, 4 执行, 5 旋转, 6 模式。 */
     public static void restoreDefault(int slot) {
         switch (slot) {
             case 1 -> flightToggleKey = GLFW.GLFW_KEY_SPACE;
@@ -66,6 +70,8 @@ public final class ClientSettings {
                 menuKeyC = GLFW.GLFW_KEY_C;
             }
             case 4 -> scepterExecuteKey = GLFW.GLFW_KEY_X;
+            case 5 -> scepterRotateKey = GLFW.GLFW_KEY_V;
+            case 6 -> scepterModeKey = GLFW.GLFW_KEY_LEFT_CONTROL;
             default -> {
             }
         }
@@ -101,6 +107,8 @@ public final class ClientSettings {
             if (object.has("scepterExecuteKey")) {
                 scepterExecuteKey = object.get("scepterExecuteKey").getAsInt();
             }
+            if (object.has("scepterRotateKey")) scepterRotateKey = object.get("scepterRotateKey").getAsInt();
+            if (object.has("scepterModeKey")) scepterModeKey = object.get("scepterModeKey").getAsInt();
             sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
@@ -118,6 +126,8 @@ public final class ClientSettings {
             object.addProperty("menuKeyC", menuKeyC);
             object.addProperty("inventoryKeyOpensTerminal", inventoryKeyOpensTerminal);
             object.addProperty("scepterExecuteKey", scepterExecuteKey);
+            object.addProperty("scepterRotateKey", scepterRotateKey);
+            object.addProperty("scepterModeKey", scepterModeKey);
             Files.createDirectories(PATH.getParent());
             Files.writeString(PATH, GSON.toJson(object));
             applyToEntity();
@@ -135,6 +145,10 @@ public final class ClientSettings {
         double clamped = Math.max(MIN_SPEED, Math.min(MAX_SPEED, value));
         // 对齐到步进，避免出现 0.30000000000000004 这类数值
         return Math.round(clamped / SPEED_STEP) * SPEED_STEP;
+    }
+
+    static boolean isModeKey(int key) {
+        return key == scepterModeKey || (scepterModeKey == GLFW.GLFW_KEY_LEFT_CONTROL && key == GLFW.GLFW_KEY_RIGHT_CONTROL);
     }
 
     /** 按键显示名，例如 "Space" / "L"。 */

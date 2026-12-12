@@ -1,0 +1,7 @@
+{
+  "parent": "ae2:block/drive/drive_cell",
+  "textures": {
+    "particle": "ae2_lunyi:block/infinite_storage_cell",
+    "cell": "ae2_lunyi:block/infinite_storage_cell"
+  }
+}

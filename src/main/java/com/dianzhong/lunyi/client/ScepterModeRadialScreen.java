@@ -23,11 +23,11 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 「世界权柄」按住 Ctrl 弹出的模式切换轮盘：
+ * 「世界权柄」按住模式键 弹出的模式切换轮盘：
  * <ul>
  *   <li>左侧扇区：工具模式（融合曜日与暮初全部功能，按 G 调参）；</li>
  *   <li>右侧扇区：创世模式（预留扩展）；</li>
- *   <li>按住 Ctrl 移向目标模式后松开 Ctrl 即自动确认切换，也支持直接左键点击，ESC 取消。</li>
+ *   <li>按住模式键 移向目标模式后松开模式键 即自动确认切换，也支持直接左键点击，ESC 取消。</li>
  * </ul>
  */
 public final class ScepterModeRadialScreen extends Screen {
@@ -98,11 +98,11 @@ public final class ScepterModeRadialScreen extends Screen {
         this.onClose();
     }
 
-    private boolean isCtrlHeld() {
+    private boolean isModeKeyHeld() {
         Minecraft mc = Minecraft.getInstance();
         long window = mc.getWindow().getWindow();
-        return GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
+        return GLFW.glfwGetKey(window, ClientSettings.scepterModeKey) == GLFW.GLFW_PRESS
+                || ClientSettings.isModeKey(GLFW.GLFW_KEY_RIGHT_CONTROL) && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
     }
 
     @Override
@@ -114,7 +114,7 @@ public final class ScepterModeRadialScreen extends Screen {
         }
 
         hoveredMode = modeAt(mouseX, mouseY);
-        if (!isCtrlHeld()) {
+        if (!isModeKeyHeld()) {
             commitMode(hoveredMode);
             return;
         }
@@ -176,7 +176,7 @@ public final class ScepterModeRadialScreen extends Screen {
                 rightX, cy + 12, creationActive ? 0xFF7CEEFF : 0xFF88A8B8);
 
         graphics.drawCenteredString(this.font,
-                Component.translatable("gui.ae2_lunyi.scepter.mode_hint"),
+                Component.translatable("gui.ae2_lunyi.scepter.mode_hint", ClientSettings.keyName(ClientSettings.scepterModeKey)),
                 cx, cy + (int) OUTER_RADIUS + 16, 0xFFD8C49E);
     }
 
@@ -223,8 +223,8 @@ public final class ScepterModeRadialScreen extends Screen {
 
     @Override
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_LEFT_CONTROL || keyCode == GLFW.GLFW_KEY_RIGHT_CONTROL) {
-            if (!isCtrlHeld()) {
+        if (ClientSettings.isModeKey(keyCode)) {
+            if (!isModeKeyHeld()) {
                 commitMode(hoveredMode);
                 return true;
             }

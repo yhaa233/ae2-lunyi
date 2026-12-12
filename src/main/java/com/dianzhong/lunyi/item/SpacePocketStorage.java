@@ -3,6 +3,8 @@ package com.dianzhong.lunyi.item;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.item.GoldenScepterItem.SpaceSettings;
 import com.dianzhong.lunyi.network.ScepterChunkRefreshPayload;
+import com.dianzhong.lunyi.network.ScepterPreviewPayload;
+import com.dianzhong.lunyi.network.SpacePreviewPayload;
 import com.dianzhong.lunyi.network.ScepterSpaceListPayload;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.io.IOException;
@@ -40,6 +42,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -59,6 +65,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class SpacePocketStorage {
     private static final String DIR_NAME = "ae2_lunyi_space";
+    public static final int MAX_NAME_LENGTH = 48;
     private static final String INDEX_FILE = "index.nbt";
     private static final BlockState AIR_STATE = Blocks.AIR.defaultBlockState();
     private static final EnumSet<Heightmap.Types> ALL_HEIGHTMAPS = EnumSet.of(
@@ -172,6 +179,7 @@ public final class SpacePocketStorage {
             Files.deleteIfExists(storageDir(server).resolve(snapshotId + ".dat"));
         } catch (IOException ignored) {
         }
+        PacketDistributor.sendToAllPlayers(new ScepterPreviewPayload.RemovedSpaceSnapshot(snapshotId));
         syncListToPlayer(player);
         return true;
     }
@@ -180,7 +188,9 @@ public final class SpacePocketStorage {
     // 收纳（剪切进入特殊静止空间，保留全部方块/方块实体/生物 NBT，无视 FTB 认领）
     // ------------------------------------------------------------------
 
-    public static synchronized boolean captureSelectedRegion(ServerPlayer player, ItemStack scepter) {
+    public static synchronized boolean captureSelectedRegion(ServerPlayer player, ItemStack scepter, String name) {
+        name = name.strip();
+        if (name.isEmpty() || name.length() > MAX_NAME_LENGTH || !net.minecraft.util.StringUtil.filterText(name).equals(name)) return false;
         SpaceSettings ss = GoldenScepterItem.readSpaceSettings(scepter);
         if (!ss.hasFullSelection()) {
             player.displayClientMessage(
@@ -352,9 +362,7 @@ public final class SpacePocketStorage {
         MinecraftServer server = level.getServer();
         String id = UUID.randomUUID().toString();
         List<SpaceSnapshotMeta> index = listSnapshots(server);
-        int serial = index.size() + 1;
         String dimPath = level.dimension().location().getPath();
-        String name = "#" + serial + " · " + dimPath + " (" + sizeX + "×" + sizeY + "×" + sizeZ + ")";
         SpaceSnapshotMeta meta = new SpaceSnapshotMeta(
                 id, name, sizeX, sizeY, sizeZ, nonAirBlocks, capturedEntities, dimPath, System.currentTimeMillis());
 
@@ -388,8 +396,8 @@ public final class SpacePocketStorage {
         // 通知客户端刷新区块渲染网格（防止 Sodium 留残影）
         broadcastChunkRefresh(level, minCx, maxCx, minCz, maxCz, minY, maxY);
 
-        // 自动选中刚收纳的空间样本并清空当前框选
-        SpaceSettings next = ss.clearSelection().withSelectedSnapshot(id);
+        // 只清空选区，保留玩家原先的样本选择。
+        SpaceSettings next = ss.clearSelection();
         GoldenScepterItem.writeSpaceSettings(scepter, next);
         player.inventoryMenu.broadcastChanges();
         syncListToPlayer(player);
@@ -413,8 +421,67 @@ public final class SpacePocketStorage {
     // 放出（Shift+右键方块将选中的空间样本原样放回世界，恢复全部 NBT 并移出仓库）
     // ------------------------------------------------------------------
 
+    public static BlockPos releaseOrigin(BlockPos clickedPos, Direction clickedFace) {
+        return clickedPos.relative(clickedFace);
+    }
+
+    public static synchronized List<SpacePreviewPayload> preview(ServerLevel level, String id, int requestId) {
+        try {
+            if (!UUID.fromString(id).toString().equals(id)) return List.of();
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
+        Path file = storageDir(level.getServer()).resolve(id + ".dat");
+        if (!Files.exists(file)) return List.of();
+
+        CompoundTag data;
+        try {
+            data = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+        } catch (IOException e) {
+            ae2lunyi.LOGGER.warn("Failed to read space snapshot preview {}", id, e);
+            return List.of();
+        }
+        int sx = data.getInt("sx");
+        int sy = data.getInt("sy");
+        int sz = data.getInt("sz");
+        if (sx <= 0 || sx > GoldenScepterItem.MAX_SPACE_SPAN_XZ
+                || sy <= 0 || sy > GoldenScepterItem.MAX_SPACE_SPAN_Y
+                || sz <= 0 || sz > GoldenScepterItem.MAX_SPACE_SPAN_XZ) return List.of();
+        int[] indices = data.getIntArray("blocks");
+        int volume = sx * sy * sz;
+        if (indices.length < volume) return List.of();
+
+        BlockState[] palette = readPalette(level, data);
+        List<SpacePreviewPayload> slices = new ArrayList<>();
+        for (int start = 0; start < volume; start += SpacePreviewPayload.SLICE_SIZE) {
+            var states = new BlockState[Math.min(SpacePreviewPayload.SLICE_SIZE, volume - start)];
+            for (int i = 0; i < states.length; i++) {
+                int index = indices[start + i];
+                states[i] = index >= 0 && index < palette.length ? palette[index] : AIR_STATE;
+            }
+            slices.add(new SpacePreviewPayload(requestId, sx, sy, sz, start, states));
+        }
+        return slices;
+    }
+
+    private static BlockState[] readPalette(ServerLevel level, CompoundTag data) {
+        var blockLookup = level.holderLookup(Registries.BLOCK);
+        ListTag palTag = data.getList("palette", Tag.TAG_COMPOUND);
+        BlockState[] palette = new BlockState[Math.max(1, palTag.size())];
+        palette[0] = AIR_STATE;
+        for (int i = 0; i < palTag.size(); i++) {
+            palette[i] = NbtUtils.readBlockState(blockLookup, palTag.getCompound(i));
+        }
+        return palette;
+    }
+
     public static synchronized boolean releaseSelected(ServerPlayer player, ItemStack scepter,
                                                        BlockPos clickedPos, Direction clickedFace) {
+        return releaseSelected(player, scepter, clickedPos, clickedFace, Rotation.NONE);
+    }
+
+    public static synchronized boolean releaseSelected(ServerPlayer player, ItemStack scepter,
+                                                       BlockPos clickedPos, Direction clickedFace, Rotation rotation) {
         SpaceSettings ss = GoldenScepterItem.readSpaceSettings(scepter);
         String id = ss.selectedSnapshotId();
         if (id.isEmpty()) {
@@ -450,7 +517,7 @@ public final class SpacePocketStorage {
         int sizeZ = dataTag.getInt("sz");
         if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) return false;
 
-        BlockPos origin = clickedPos.relative(clickedFace);
+        BlockPos origin = releaseOrigin(clickedPos, clickedFace);
         if (origin.getY() < level.getMinBuildHeight() || origin.getY() + sizeY - 1 >= level.getMaxBuildHeight()) {
             player.displayClientMessage(
                     Component.translatable("message.ae2_lunyi.scepter.space_out_of_height",
@@ -460,13 +527,7 @@ public final class SpacePocketStorage {
         }
 
         // 解析方块调色板
-        var blockLookup = level.holderLookup(Registries.BLOCK);
-        ListTag palTag = dataTag.getList("palette", Tag.TAG_COMPOUND);
-        BlockState[] palette = new BlockState[Math.max(1, palTag.size())];
-        palette[0] = AIR_STATE;
-        for (int i = 0; i < palTag.size(); i++) {
-            palette[i] = NbtUtils.readBlockState(blockLookup, palTag.getCompound(i));
-        }
+        BlockState[] palette = readPalette(level, dataTag);
 
         int[] blockIndices = dataTag.getIntArray("blocks");
         if (blockIndices.length < sizeX * sizeY * sizeZ) {
@@ -476,11 +537,18 @@ public final class SpacePocketStorage {
             return false;
         }
 
-        int minX = origin.getX();
+        var corner = new BlockPos(sizeX - 1, 0, sizeZ - 1).rotate(rotation);
+        int minX = origin.getX() + Math.min(0, corner.getX());
+        int minZ = origin.getZ() + Math.min(0, corner.getZ());
+        if (rotation != Rotation.NONE) {
+            for (int i = 0; i < palette.length; i++) palette[i] = palette[i].rotate(rotation);
+            blockIndices = rotateIndices(blockIndices, sizeX, sizeY, sizeZ, rotation);
+            sizeX = Math.abs(corner.getX()) + 1;
+            sizeZ = Math.abs(corner.getZ()) + 1;
+        }
         int maxX = minX + sizeX - 1;
         int minY = origin.getY();
         int maxY = minY + sizeY - 1;
-        int minZ = origin.getZ();
         int maxZ = minZ + sizeZ - 1;
         int minCx = minX >> 4;
         int maxCx = maxX >> 4;
@@ -552,7 +620,7 @@ public final class SpacePocketStorage {
             int rx = entry.getInt("rx");
             int ry = entry.getInt("ry");
             int rz = entry.getInt("rz");
-            BlockPos targetPos = origin.offset(rx, ry, rz);
+            BlockPos targetPos = origin.offset(new BlockPos(rx, ry, rz).rotate(rotation));
             BlockState placedState = level.getBlockState(targetPos);
             if (!placedState.hasBlockEntity()) continue;
 
@@ -589,9 +657,8 @@ public final class SpacePocketStorage {
         int restoredEntities = 0;
         for (int i = 0; i < entityList.size(); i++) {
             CompoundTag entry = entityList.getCompound(i);
-            double tx = minX + entry.getDouble("rx");
-            double ty = minY + entry.getDouble("ry");
-            double tz = minZ + entry.getDouble("rz");
+            var target = rotateEntity(origin, entry.getDouble("rx"), entry.getDouble("ry"), entry.getDouble("rz"), rotation);
+            double tx = target.x, ty = target.y, tz = target.z;
             CompoundTag raw = entry.getCompound("data").copy();
             if (raw.hasUUID("UUID") && level.getEntity(raw.getUUID("UUID")) != null) {
                 raw.remove("UUID");
@@ -603,7 +670,11 @@ public final class SpacePocketStorage {
             raw.put("Pos", posTag);
             try {
                 Entity spawned = EntityType.loadEntityRecursive(raw, level, e -> {
-                    e.moveTo(tx, ty, tz, e.getYRot(), e.getXRot());
+                    e.moveTo(tx, ty, tz, e.rotate(rotation), e.getXRot());
+                    if (rotation != Rotation.NONE) {
+                        var velocity = e.getDeltaMovement();
+                        e.setDeltaMovement(velocity.yRot(-rotation.ordinal() * ((float) Math.PI / 2)));
+                    }
                     return e;
                 });
                 if (spawned != null && level.tryAddFreshEntityWithPassengers(spawned)) {
@@ -623,9 +694,9 @@ public final class SpacePocketStorage {
         } catch (IOException ignored) {
         }
 
-        String nextId = index.isEmpty() ? "" : index.get(0).id();
-        GoldenScepterItem.writeSpaceSettings(scepter, ss.withSelectedSnapshot(nextId));
+        GoldenScepterItem.writeSpaceSettings(scepter, ss.withSelectedSnapshot(""));
         player.inventoryMenu.broadcastChanges();
+        PacketDistributor.sendToAllPlayers(new ScepterPreviewPayload.RemovedSpaceSnapshot(id));
         syncListToPlayer(player);
 
         level.playSound(null, origin, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.9F, 1.3F);
@@ -634,6 +705,30 @@ public final class SpacePocketStorage {
                         sizeX, sizeY, sizeZ, placedBlocks, restoredEntities).withStyle(ChatFormatting.LIGHT_PURPLE),
                 true);
         return true;
+    }
+
+    // Re-index into the existing chunk writer's positive X/Z order without moving the pivot.
+    static int[] rotateIndices(int[] source, int sx, int sy, int sz, Rotation rotation) {
+        int[] result = new int[sx * sy * sz];
+        for (int z = 0; z < sz; z++) {
+            for (int x = 0; x < sx; x++) {
+                int index = switch (rotation) {
+                    case NONE -> z * sx + x;
+                    case CLOCKWISE_90 -> x * sz + sz - 1 - z;
+                    case CLOCKWISE_180 -> (sz - 1 - z) * sx + sx - 1 - x;
+                    case COUNTERCLOCKWISE_90 -> (sx - 1 - x) * sz + z;
+                };
+                for (int y = 0; y < sy; y++) {
+                    result[y * sx * sz + index] = source[(y * sz + z) * sx + x];
+                }
+            }
+        }
+        return result;
+    }
+
+    static Vec3 rotateEntity(BlockPos origin, double x, double y, double z, Rotation rotation) {
+        return StructureTemplate.transform(new Vec3(x, y, z), Mirror.NONE, rotation, BlockPos.ZERO)
+                .add(Vec3.atLowerCornerOf(origin));
     }
 
     private static void finalizeAndSyncChunk(ServerLevel level, LevelChunk chunk,
