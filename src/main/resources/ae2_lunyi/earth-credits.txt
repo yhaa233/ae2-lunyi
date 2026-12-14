@@ -1,0 +1,5 @@
+Astral Globe — Earth map
+Blue Marble imagery, NASA Earth Observatory / NASA Goddard Space Flight Center.
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+Texture distributed with three-globe, converted to PNG for Minecraft.
+https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg

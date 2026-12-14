@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "ae2_lunyi:orbital_core"
+    },
+    {
+      "item": "ae2_lunyi:precision_assembly"
+    }
+  ],
+  "result": {
+    "id": "ae2_lunyi:astral_projector",
+    "count": 1
+  }
+}

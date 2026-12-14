@@ -110,6 +110,10 @@ public final class ScepterEntityPickerScreen extends Screen {
         this.searchBox.setValue("");
         this.searchBox.setResponder(this::rebuildFilter);
         this.addRenderableWidget(this.searchBox);
+        this.addRenderableWidget(new ScepterListScrollbar(leftColX() + LEFT_W, listTop(), listHeight(), visibleRows(),
+                () -> filtered.size(), () -> leftScroll, value -> leftScroll = value));
+        this.addRenderableWidget(new ScepterListScrollbar(rightColX() + RIGHT_W, listTop(), listHeight(), visibleRows(),
+                () -> selectedIds.size(), () -> rightScroll, value -> rightScroll = value));
         this.setInitialFocus(this.searchBox);
         rebuildFilter("");
     }
@@ -233,7 +237,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         int lh = listHeight();
         int rows = visibleRows();
         String leftCount = filtered.size() + " / " + allEntries.size();
-        graphics.drawString(this.font, leftCount, lx + LEFT_W - this.font.width(leftCount), top + 10, 0xFFB89E70, false);
+        graphics.drawString(this.font, leftCount, left + PANEL_W - 12 - this.font.width(leftCount), top + 10, 0xFFB89E70, false);
 
         graphics.fill(lx - 1, ly - 1, lx + LEFT_W + 1, ly + lh + 1, 0xFF7A5B2C);
         graphics.fill(lx, ly, lx + LEFT_W, ly + lh, 0xDD110B04);
@@ -258,7 +262,6 @@ public final class ScepterEntityPickerScreen extends Screen {
             graphics.drawString(this.font, trimToWidth(entry.id, leftContentW - 22), lx + 7, ry + 12,
                     isSelected ? 0xFFFFD66B : 0xFF9C845E, false);
         }
-        drawScrollbar(graphics, lx + LEFT_W - 6, ly, lh, filtered.size(), rows, leftScroll);
 
         // 右侧：已选生物栏位（支持多选、点击移除、一键清空）
         int rx = rightColX();
@@ -291,7 +294,6 @@ public final class ScepterEntityPickerScreen extends Screen {
                 graphics.drawString(this.font, "×", rx + rightContentW - 10, ry + 6, isHover ? 0xFFFF7A7A : 0xFFCFA866, false);
             }
         }
-        drawScrollbar(graphics, rx + RIGHT_W - 6, ly, lh, selectedIds.size(), rows, rightScroll);
 
         // 底部提示与按钮
         int btnY = top + PANEL_H - 28;
@@ -308,16 +310,6 @@ public final class ScepterEntityPickerScreen extends Screen {
     private String trimToWidth(String text, int maxW) {
         if (this.font.width(text) <= maxW) return text;
         return this.font.plainSubstrByWidth(text, Math.max(8, maxW - 8)) + "…";
-    }
-
-    private static void drawScrollbar(GuiGraphics graphics, int barX, int top, int height,
-                                      int total, int visible, int offset) {
-        if (total <= visible) return;
-        graphics.fill(barX, top + 1, barX + 4, top + height - 1, 0x88241809);
-        int thumbH = Math.max(16, height * visible / total);
-        int maxScroll = Math.max(1, total - visible);
-        int thumbY = top + 1 + (height - 2 - thumbH) * offset / maxScroll;
-        graphics.fill(barX, thumbY, barX + 4, thumbY + thumbH, 0xFFDCA842);
     }
 
     private void drawSmallButton(GuiGraphics graphics, int x, int y, int w, int h, Component label,

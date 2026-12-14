@@ -34,7 +34,8 @@ public final class ScepterTimeConfigScreen extends Screen {
     private static final int COL_GAP = 12;
     private static final int RIGHT_W = PANEL_W - 28 - LEFT_W - COL_GAP;
     private static final int ACTIVE_ROW_H = 24;
-    private static final int ACTIVE_VISIBLE_ROWS = 7;
+    private static final int ACTIVE_LIST_H = 169;
+    private static final int ACTIVE_VISIBLE_ROWS = ACTIVE_LIST_H / ACTIVE_ROW_H;
 
     private static final int[] RATE_PRESETS = {16, 64, 256, 512, 1024, 2048};
     private static final int[] DUR_PRESETS = {10, 30, 60, 300, 1800, GoldenScepterItem.INFINITE_EFFECT_DURATION_SEC};
@@ -58,6 +59,7 @@ public final class ScepterTimeConfigScreen extends Screen {
     private int accelRate;
     private int durationSeconds;
     private int activeScroll = 0;
+    private int activeRowCount;
     private boolean draggingSlider = false;
 
     public ScepterTimeConfigScreen(InteractionHand hand, ItemStack stack) {
@@ -66,6 +68,12 @@ public final class ScepterTimeConfigScreen extends Screen {
         TimeSettings ts = GoldenScepterItem.readTimeSettings(stack);
         this.accelRate = ts.accelRate();
         this.durationSeconds = ts.durationSeconds();
+    }
+
+    @Override
+    protected void init() {
+        this.addRenderableWidget(new ScepterListScrollbar(rightColX() + RIGHT_W, sliderTop(), ACTIVE_LIST_H,
+                ACTIVE_VISIBLE_ROWS, () -> activeRowCount, () -> activeScroll, value -> activeScroll = value));
     }
 
     private int panelLeft() {
@@ -224,7 +232,7 @@ public final class ScepterTimeConfigScreen extends Screen {
         }
 
         int cardY = durY + 28;
-        int cardH = 82;
+        int cardH = sy + ACTIVE_LIST_H - cardY;
         graphics.fill(sx - 1, cardY - 1, sx + sw + 1, cardY + cardH + 1, COL_SUB_BORDER);
         graphics.fill(sx, cardY, sx + sw, cardY + cardH, COL_CARD_BG);
 
@@ -266,7 +274,8 @@ public final class ScepterTimeConfigScreen extends Screen {
         int rx = rightColX();
         int rw = RIGHT_W;
         List<ActiveRow> activeRows = buildActiveRows();
-        int maxScroll = Math.max(0, activeRows.size() - ACTIVE_VISIBLE_ROWS);
+        activeRowCount = activeRows.size();
+        int maxScroll = Math.max(0, activeRowCount - ACTIVE_VISIBLE_ROWS);
         if (activeScroll > maxScroll) activeScroll = maxScroll;
 
         graphics.drawString(this.font,
@@ -277,7 +286,7 @@ public final class ScepterTimeConfigScreen extends Screen {
                 Component.translatable("gui.ae2_lunyi.scepter.time.stop_all_short"));
 
         int listTop = sy;
-        int listH = cardY + cardH - listTop;
+        int listH = ACTIVE_LIST_H;
         graphics.fill(rx - 1, listTop - 1, rx + rw + 1, listTop + listH + 1, COL_SUB_BORDER);
         graphics.fill(rx, listTop, rx + rw, listTop + listH, COL_CARD_BG);
 
@@ -286,9 +295,8 @@ public final class ScepterTimeConfigScreen extends Screen {
                     Component.translatable("gui.ae2_lunyi.scepter.time.active_empty"),
                     rx + rw / 2, listTop + listH / 2 - 4, COL_TEXT_MUTED);
         } else {
-            int visible = Math.max(1, listH / ACTIVE_ROW_H);
-            int contentW = rw - 7;
-            for (int i = 0; i < visible; i++) {
+            int contentW = rw - 8;
+            for (int i = 0; i < ACTIVE_VISIBLE_ROWS; i++) {
                 int idx = activeScroll + i;
                 if (idx >= activeRows.size()) break;
                 ActiveRow row = activeRows.get(idx);
@@ -300,14 +308,6 @@ public final class ScepterTimeConfigScreen extends Screen {
                         rx + 6, ry + 3, COL_TEXT_MAIN, false);
                 graphics.drawString(this.font, trimToWidth(row.detail(), contentW - 10),
                         rx + 6, ry + 13, row.accentColor(), false);
-            }
-            if (activeRows.size() > visible) {
-                int trackH = listH - 4;
-                int barH = Math.max(16, trackH * visible / activeRows.size());
-                int barMax = Math.max(1, activeRows.size() - visible);
-                int barY = listTop + 2 + (trackH - barH) * activeScroll / barMax;
-                graphics.fill(rx + rw - 4, listTop + 2, rx + rw - 1, listTop + listH - 2, 0x66403018);
-                graphics.fill(rx + rw - 4, barY, rx + rw - 1, barY + barH, COL_BORDER);
             }
         }
 
@@ -321,6 +321,7 @@ public final class ScepterTimeConfigScreen extends Screen {
                 Component.translatable("gui.ae2_lunyi.scepter.back"));
         drawChip(graphics, okX, btnY, btnW, btnH, mouseX, mouseY, true,
                 Component.translatable("gui.ae2_lunyi.scepter.confirm"));
+        super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     private String trimToWidth(String text, int maxW) {
@@ -434,7 +435,7 @@ public final class ScepterTimeConfigScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scrollY != 0) {
             if (mouseX >= rightColX()) {
-                int maxScroll = Math.max(0, buildActiveRows().size() - ACTIVE_VISIBLE_ROWS);
+                int maxScroll = Math.max(0, activeRowCount - ACTIVE_VISIBLE_ROWS);
                 activeScroll = Math.max(0, Math.min(maxScroll, activeScroll + (scrollY > 0 ? -1 : 1)));
                 return true;
             }

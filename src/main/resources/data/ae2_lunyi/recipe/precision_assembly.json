@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NRN",
+    "RNR",
+    "NRN"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:iron_nugget"
+    },
+    "R": {
+      "item": "ae2_lunyi:reinforced_casing"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:precision_assembly",
+    "count": 1
+  }
+}

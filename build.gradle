@@ -150,23 +150,14 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
-// JEI 只用于编译期（客户端兜底查询）；运行期由整合包提供
-// JEI 只用于编译期（客户端兜底查询）；运行期由整合包提供
+// 游戏运行时由整合包提供 JEI。测试会直接加载配方分类，CI 和本地都需要同一份依赖。
 def jeiJar = file("libs/jei.jar")
-if (jeiJar.exists()) {
-    dependencies {
-        compileOnly files(jeiJar)
-        testCompileOnly files(jeiJar)
-        testRuntimeOnly files(jeiJar)
-    }
-} else {
-    dependencies {
-        // 本地没有时从 Modrinth maven 拉取
-        compileOnly "maven.modrinth:jei:19.57.0.451"
-    }
-}
-
+// 使用 Modrinth 版本 ID，避免按版本号解析到同版本的 Forge 构件。
+def jeiDependency = jeiJar.exists() ? files(jeiJar) : 'maven.modrinth:jei:RI8WCow6' // 1.21.1 NeoForge 19.57.0.451
 dependencies {
+    compileOnly jeiDependency
+    testImplementation jeiDependency
+
     // AE2 的编译期 API（不参与打包，也不会被强制要求存在）
     compileOnly 'appeng:appliedenergistics2:19.2.18@jar'
 

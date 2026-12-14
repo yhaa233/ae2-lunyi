@@ -1,0 +1,1893 @@
+package com.dianzhong.lunyi.block;
+
+import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
+import com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge;
+import com.dianzhong.lunyi.compat.seeds.MysticalAgricultureBridge;
+import com.dianzhong.lunyi.network.AstralBiologyActionPayload;
+import com.dianzhong.lunyi.network.AstralBiologySyncPayload;
+import com.dianzhong.lunyi.registry.ModBlocks;
+import com.dianzhong.lunyi.registry.ModMenus;
+import com.dianzhong.lunyi.registry.ModItems;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.SimpleContainerData;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * 全息矩阵核心交互菜单。
+ * <p>
+ * 支持以下顶部标签页：
+ * <ul>
+ *   <li>{@link #TAB_OVERVIEW}（星渊仪）：ME 网络遥测、六面连线状态与 3D 旋转地球主视口</li>
+ *   <li>{@link #TAB_PATTERNS}（样板）：AE2 风格无限翻页样板仓，带实时搜索与一键校验迁移网络样板</li>
+ *   <li>{@link #TAB_BIOLOGY}（生物，仅在安装丰产蜜蜂时加载）：无限容量模拟蜂箱与共享花库</li>
+ *   <li>{@link #TAB_RESEARCH}（研究）：安装丰产蜜蜂时提供速度/蜜脾块/产量/自动离心研究，未安装时保持预留页</li>
+ * </ul>
+ */
+public final class HolographicCoreMenu extends AbstractContainerMenu {
+    public static final int TAB_OVERVIEW = 0;
+    public static final int TAB_PATTERNS = 1;
+    public static final int TAB_RESEARCH = 2;
+    public static final int TAB_BIOLOGY = 3;
+
+    public static final int SUBTAB_BEES = 0;
+    public static final int SUBTAB_SEEDS = 1;
+    public static final int SUBTAB_STARGATE = 2;
+
+    public static final int BTN_TAB_OVERVIEW = 0;
+    public static final int BTN_TAB_PATTERNS = 1;
+    public static final int BTN_TAB_RESEARCH = 2;
+    public static final int BTN_TAB_BIOLOGY = 3;
+    public static final int BTN_PREV_PAGE = 10;
+    public static final int BTN_NEXT_PAGE = 11;
+    public static final int BTN_FLOWER_PREV = 12;
+    public static final int BTN_FLOWER_NEXT = 13;
+    public static final int BTN_BIO_BEES = 20;
+    public static final int BTN_BIO_SEEDS = 21;
+    public static final int BTN_RESEARCH_BEES = 22;
+    public static final int BTN_RESEARCH_SEEDS = 23;
+    public static final int BTN_RESEARCH_STARGATE = 24;
+    public static final int BTN_DISMANTLE = 30;
+
+    public static final int VAULT_COLS = 9;
+    public static final int VAULT_ROWS = 4;
+    public static final int PAGE_SIZE = VAULT_COLS * VAULT_ROWS;
+    public static final int VAULT_X = 14;
+    public static final int VAULT_Y = 46;
+    public static final int INV_X = 14;
+    public static final int INV_Y = 136;
+    public static final int HOTBAR_Y = 194;
+
+    public static final int BEE_INPUT_X = 14;
+    public static final int BEE_INPUT_Y = 51;
+    public static final int SEED_INPUT_X = 14;
+    public static final int SEED_INPUT_Y = 51;
+    public static final int FLOWER_COLS = 9;
+    public static final int FLOWER_ROWS = 2;
+    public static final int FLOWER_PAGE_SIZE = FLOWER_COLS * FLOWER_ROWS;
+    public static final int FLOWER_X = 14;
+    public static final int FLOWER_Y = 84;
+
+    private static final int PLAYER_SLOT_START = PAGE_SIZE;
+    private static final int PLAYER_SLOT_END = PAGE_SIZE + 36;
+    private static final int BEE_INPUT_SLOT_INDEX = PLAYER_SLOT_END;
+    private static final int FLOWER_SLOT_START = BEE_INPUT_SLOT_INDEX + 1;
+    private static final int FLOWER_SLOT_END = FLOWER_SLOT_START + FLOWER_PAGE_SIZE;
+    public static final int SEED_INPUT_SLOT_INDEX = FLOWER_SLOT_END;
+    public static final int MYSTERY_X = 35, MYSTERY_Y = 51;
+    public static final int BEE_CORE_SLOT = SEED_INPUT_SLOT_INDEX + 1;
+    public static final int SEED_CORE_SLOT = BEE_CORE_SLOT + 1;
+
+    public static final int DATA_STATUS = 0;
+    public static final int DATA_SIDE_MASK = 1;
+    public static final int DATA_CONNECTIONS = 2;
+    public static final int DATA_GRID_NODES = 3;
+    public static final int DATA_INTEGRATED = 4;
+    public static final int DATA_ENERGY_PERCENT = 5;
+    public static final int DATA_CPU_COUNT = 6;
+    public static final int DATA_ACTIVE_TAB = 7;
+    public static final int DATA_PAGE = 8;
+    public static final int DATA_TOTAL_PATTERNS = 9;
+    public static final int DATA_FILTERED_PATTERNS = 10;
+    public static final int DATA_TOTAL_PAGES = 11;
+    public static final int DATA_FLOWER_PAGE = 12;
+    public static final int DATA_FLOWER_TOTAL_PAGES = 13;
+    public static final int DATA_PB_LOADED = 14;
+    public static final int DATA_MA_LOADED = 15;
+    public static final int DATA_BIO_SUBTAB = 16;
+    public static final int DATA_RESEARCH_SUBTAB = 17;
+    public static final int DATA_COUNT = 18;
+
+    private final ContainerLevelAccess access;
+    private final BlockPos corePos;
+    private final BlockPos interactionPos;
+    @Nullable
+    private final HolographicCoreBlock.Core serverCore;
+    @Nullable
+    private final AstralProjectorBlock.Projector serverProjector;
+    @Nullable
+    private final ServerPlayer viewer;
+    private final ContainerData data;
+    private final VaultView vaultView;
+    private final BeeInputContainer beeInputContainer;
+    private final FlowerView flowerView;
+    private final SeedInputContainer seedInputContainer;
+    private String searchQuery = "";
+    private int lastSyncedPatternVersion = -1;
+    private int lastSyncedFlowerRevision = -1;
+    private int lastSyncedBeehiveRevision = -1;
+    private int lastSyncedSeedVaultRevision = -1;
+    private int lastBeeYield, lastSeedYield;
+    private int lastSyncedStargateRevision = -1;
+    private AstralBiologySyncPayload biologyState;
+
+    public HolographicCoreMenu(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf buf) {
+        this(containerId, playerInventory, buf.readBlockPos(), BlockPos.ZERO, null, createClientData());
+    }
+
+    private static ContainerData createClientData() {
+        SimpleContainerData d = new SimpleContainerData(DATA_COUNT);
+        boolean pb = ProductiveBeesHiveBridge.isLoaded();
+        boolean ma = MysticalAgricultureBridge.isLoaded();
+        d.set(DATA_PB_LOADED, pb ? 1 : 0);
+        d.set(DATA_MA_LOADED, ma ? 1 : 0);
+        int defaultBioSub = !pb && ma ? SUBTAB_SEEDS : SUBTAB_BEES;
+        int defaultResearchSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : SUBTAB_STARGATE);
+        d.set(DATA_BIO_SUBTAB, defaultBioSub);
+        d.set(DATA_RESEARCH_SUBTAB, defaultResearchSub);
+        d.set(DATA_TOTAL_PAGES, 1);
+        d.set(DATA_FLOWER_TOTAL_PAGES, 1);
+        return d;
+    }
+
+    public HolographicCoreMenu(int containerId, Inventory playerInventory, HolographicCoreBlock.Core core) {
+        this(containerId, playerInventory, core, core.getBlockPos());
+    }
+
+    public HolographicCoreMenu(int containerId, Inventory playerInventory, HolographicCoreBlock.Core core,
+                               BlockPos interactionPos) {
+        this(containerId, playerInventory, core.getBlockPos(), interactionPos, core,
+                new SimpleContainerData(DATA_COUNT));
+    }
+
+    HolographicCoreMenu(int containerId, Inventory playerInventory, BlockPos corePos,
+                        @Nullable HolographicCoreBlock.Core serverCore, ContainerData data) {
+        this(containerId, playerInventory, corePos, corePos, serverCore, data);
+    }
+
+    HolographicCoreMenu(int containerId, Inventory playerInventory, BlockPos corePos, BlockPos interactionPos,
+                        @Nullable HolographicCoreBlock.Core serverCore, ContainerData data) {
+        super(ModMenus.HOLOGRAPHIC_CORE.get(), containerId);
+        this.corePos = corePos.immutable();
+        this.interactionPos = interactionPos.immutable();
+        this.serverCore = serverCore;
+        this.serverProjector = serverCore == null ? null : serverCore.findProjector();
+        this.viewer = playerInventory != null && playerInventory.player instanceof ServerPlayer sp ? sp : null;
+        this.access = serverCore != null && serverCore.getLevel() != null
+                ? ContainerLevelAccess.create(serverCore.getLevel(), this.corePos)
+                : ContainerLevelAccess.NULL;
+        this.data = data;
+        this.vaultView = new VaultView();
+        this.beeInputContainer = new BeeInputContainer();
+        this.flowerView = new FlowerView();
+        this.seedInputContainer = new SeedInputContainer();
+        this.biologyState = AstralBiologySyncPayload.empty(containerId);
+
+        // 0..35：星渊仪样板仓当前页（9×4）
+        for (int row = 0; row < VAULT_ROWS; row++) {
+            for (int col = 0; col < VAULT_COLS; col++) {
+                this.addSlot(new PatternVaultSlot(this.vaultView, col + row * VAULT_COLS,
+                        VAULT_X + col * 18, VAULT_Y + row * 18));
+            }
+        }
+        // 36..62：玩家背包（9×3）
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                this.addSlot(new TabbedPlayerSlot(playerInventory, col + row * 9 + 9,
+                        INV_X + col * 18, INV_Y + row * 18));
+            }
+        }
+        // 63..71：玩家快捷栏（9）
+        for (int col = 0; col < 9; col++) {
+            this.addSlot(new TabbedPlayerSlot(playerInventory, col, INV_X + col * 18, HOTBAR_Y));
+        }
+        // 72：蜜蜂投入槽（刷怪蛋 / 装有蜜蜂的蜜蜂笼）
+        this.addSlot(new BeeInputSlot(this.beeInputContainer, 0, BEE_INPUT_X, BEE_INPUT_Y));
+        // 73..90：共享花库当前页（9×2）
+        for (int row = 0; row < FLOWER_ROWS; row++) {
+            for (int col = 0; col < FLOWER_COLS; col++) {
+                this.addSlot(new FlowerSlot(this.flowerView, col + row * FLOWER_COLS,
+                        FLOWER_X + col * 18, FLOWER_Y + row * 18));
+            }
+        }
+        // 91：神秘农业种子投入槽
+        this.addSlot(new SeedInputSlot(this.seedInputContainer, 0, SEED_INPUT_X, SEED_INPUT_Y));
+        var cores = serverProjector == null ? new SimpleContainer(2) : serverProjector.mysteryCores;
+        this.addSlot(new MysterySlot(cores,SUBTAB_BEES));
+        this.addSlot(new MysterySlot(cores,SUBTAB_SEEDS));
+
+        if (this.data.get(DATA_TOTAL_PAGES) <= 0) {
+            this.data.set(DATA_TOTAL_PAGES, 1);
+        }
+        if (this.data.get(DATA_FLOWER_TOTAL_PAGES) <= 0) {
+            this.data.set(DATA_FLOWER_TOTAL_PAGES, 1);
+        }
+        this.syncFromCore();
+        this.reloadVaultPage();
+        this.reloadFlowerPage();
+        this.addDataSlots(this.data);
+    }
+
+    private void syncFromCore() {
+        if (this.serverCore == null) {
+            return;
+        }
+        Ae2Compat.HolographicCoreNetworkSnapshot snap = this.serverCore.networkSnapshot();
+        this.data.set(DATA_STATUS, snap.status());
+        this.data.set(DATA_SIDE_MASK, snap.connectedSidesMask());
+        this.data.set(DATA_CONNECTIONS, snap.connectionCount());
+        this.data.set(DATA_GRID_NODES, snap.gridNodeCount());
+        this.data.set(DATA_INTEGRATED, this.serverCore.isIntegrated() ? 1 : 0);
+        this.data.set(DATA_ENERGY_PERCENT, snap.energyPercent());
+        this.data.set(DATA_CPU_COUNT, snap.cpuCount());
+        this.data.set(DATA_PB_LOADED, ProductiveBeesHiveBridge.isLoaded() ? 1 : 0);
+        this.data.set(DATA_MA_LOADED, MysticalAgricultureBridge.isLoaded() ? 1 : 0);
+
+        if (this.serverProjector != null) {
+            int ver = this.serverProjector.getPatternVersion();
+            if (ver != this.lastSyncedPatternVersion) {
+                this.lastSyncedPatternVersion = ver;
+                this.reloadVaultPage();
+            }
+            int beeYield = serverProjector.beeYield(), seedYield = serverProjector.seedYield();
+            boolean needBioSync = beeYield != lastBeeYield || seedYield != lastSeedYield;
+            lastBeeYield = beeYield;
+            lastSeedYield = seedYield;
+            if (isProductiveBeesAvailable()) {
+                AstralBeehiveData hive = this.serverProjector.getBeehive();
+                if (hive.flowerRevision() != this.lastSyncedFlowerRevision) {
+                    this.lastSyncedFlowerRevision = hive.flowerRevision();
+                    this.reloadFlowerPage();
+                }
+                if (hive.revision() != this.lastSyncedBeehiveRevision) {
+                    this.lastSyncedBeehiveRevision = hive.revision();
+                    needBioSync = true;
+                }
+            }
+            if (isMysticalAgricultureAvailable()) {
+                AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+                if (vault.revision() != this.lastSyncedSeedVaultRevision) {
+                    this.lastSyncedSeedVaultRevision = vault.revision();
+                    needBioSync = true;
+                }
+            }
+            if (this.serverCore.getLevel() instanceof ServerLevel serverLevel && serverLevel.getServer() != null) {
+                AstralResearchData research = AstralResearchData.get(serverLevel.getServer());
+                if (research.revision() != this.lastSyncedStargateRevision) {
+                    this.lastSyncedStargateRevision = research.revision();
+                    needBioSync = true;
+                }
+            }
+            if (needBioSync) {
+                this.sendBiologySyncToViewer();
+            }
+        }
+    }
+
+    @Override
+    public void broadcastChanges() {
+        this.syncFromCore();
+        super.broadcastChanges();
+    }
+
+    @Override
+    public void removed(Player player) {
+        super.removed(player);
+        this.clearContainer(player, this.beeInputContainer);
+        this.clearContainer(player, this.seedInputContainer);
+    }
+
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        switch (id) {
+            case BTN_TAB_OVERVIEW -> {
+                this.data.set(DATA_ACTIVE_TAB, TAB_OVERVIEW);
+                if (!player.level().isClientSide()) {
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_TAB_PATTERNS -> {
+                this.data.set(DATA_ACTIVE_TAB, TAB_PATTERNS);
+                if (!player.level().isClientSide()) {
+                    this.reloadVaultPage();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_TAB_RESEARCH -> {
+                this.data.set(DATA_ACTIVE_TAB, TAB_RESEARCH);
+                this.data.set(DATA_RESEARCH_SUBTAB, this.researchSubTab());
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_TAB_BIOLOGY -> {
+                if (!isAnyBiologyModAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_ACTIVE_TAB, TAB_BIOLOGY);
+                this.data.set(DATA_BIO_SUBTAB, this.bioSubTab());
+                if (!player.level().isClientSide()) {
+                    if (isProductiveBeesAvailable()) {
+                        this.reloadFlowerPage();
+                    }
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_BIO_BEES -> {
+                if (!isProductiveBeesAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_BEES);
+                if (!player.level().isClientSide()) {
+                    this.reloadFlowerPage();
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_BIO_SEEDS -> {
+                if (!isMysticalAgricultureAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_SEEDS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_BEES -> {
+                if (!isProductiveBeesAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_BEES);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_SEEDS -> {
+                if (!isMysticalAgricultureAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_SEEDS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_STARGATE -> {
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_STARGATE);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_PREV_PAGE -> {
+                int page = this.page();
+                if (page > 0) {
+                    this.data.set(DATA_PAGE, page - 1);
+                    if (!player.level().isClientSide()) {
+                        this.reloadVaultPage();
+                        this.broadcastChanges();
+                    }
+                    return true;
+                }
+                return false;
+            }
+            case BTN_NEXT_PAGE -> {
+                int page = this.page();
+                int totalPages = Math.max(1, this.totalPages());
+                if (page + 1 < totalPages) {
+                    this.data.set(DATA_PAGE, page + 1);
+                    if (!player.level().isClientSide()) {
+                        this.reloadVaultPage();
+                        this.broadcastChanges();
+                    }
+                    return true;
+                }
+                return false;
+            }
+            case BTN_FLOWER_PREV -> {
+                if (!isProductiveBeesAvailable()) {
+                    return false;
+                }
+                int page = this.flowerPage();
+                if (page > 0) {
+                    this.data.set(DATA_FLOWER_PAGE, page - 1);
+                    if (!player.level().isClientSide()) {
+                        this.reloadFlowerPage();
+                        this.broadcastChanges();
+                    }
+                    return true;
+                }
+                return false;
+            }
+            case BTN_FLOWER_NEXT -> {
+                if (!isProductiveBeesAvailable()) {
+                    return false;
+                }
+                int page = this.flowerPage();
+                int totalPages = Math.max(1, this.flowerTotalPages());
+                if (page + 1 < totalPages) {
+                    this.data.set(DATA_FLOWER_PAGE, page + 1);
+                    if (!player.level().isClientSide()) {
+                        this.reloadFlowerPage();
+                        this.broadcastChanges();
+                    }
+                    return true;
+                }
+                return false;
+            }
+            case BTN_DISMANTLE -> {
+                if (player.level().isClientSide() || !(player instanceof ServerPlayer sp) || sp.isSpectator()) {
+                    return false;
+                }
+                if (this.serverCore == null || !this.serverCore.isIntegrated() || this.serverProjector == null) {
+                    sp.displayClientMessage(Component.translatable("message.ae2_lunyi.astral.dismantle_not_formed")
+                            .withStyle(ChatFormatting.RED), true);
+                    return false;
+                }
+                boolean ok = this.serverProjector.dismantleToAe(sp);
+                if (ok) {
+                    sp.closeContainer();
+                }
+                return ok;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    public void setSearchQuery(String query) {
+        String normalized = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (normalized.equals(this.searchQuery)) {
+            return;
+        }
+        this.searchQuery = normalized;
+        this.data.set(DATA_PAGE, 0);
+        this.reloadVaultPage();
+        this.broadcastChanges();
+    }
+
+    public void migrateNetworkPatterns(Player player) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        if (this.serverCore == null || !this.serverCore.isIntegrated() || this.serverProjector == null) {
+            player.displayClientMessage(Component.translatable("message.ae2_lunyi.astral.not_formed")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        Ae2Compat.MigrationResult res = Ae2Compat.migrateAstralPatterns(
+                player.level(), this.serverCore, this.serverProjector);
+        if (!res.networkConnected()) {
+            player.displayClientMessage(Component.translatable("message.ae2_lunyi.no_network")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return;
+        }
+        this.reloadVaultPage();
+        this.broadcastChanges();
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.migrated",
+                res.migrated(), res.skippedDuplicate(), res.skippedInvalid())
+                .withStyle(res.migrated() > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    public void importInventoryPatterns(Player player) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        if (this.serverCore == null || !this.serverCore.isIntegrated() || this.serverProjector == null) {
+            player.displayClientMessage(Component.translatable("message.ae2_lunyi.astral.not_formed")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        List<ItemStack> dest = this.serverProjector.getPatterns();
+        Set<String> seen = new HashSet<>();
+        for (ItemStack existing : dest) {
+            String fp = Ae2Compat.validateAstralPattern(player.level(), existing);
+            if (fp != null) {
+                seen.add(fp);
+            }
+        }
+        int imported = 0;
+        int duplicate = 0;
+        int invalid = 0;
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !Ae2Compat.isEncodedPattern(stack)) {
+                continue;
+            }
+            String fp = Ae2Compat.validateAstralPattern(player.level(), stack);
+            if (fp == null) {
+                invalid++;
+                continue;
+            }
+            if (!seen.add(fp)) {
+                duplicate++;
+                continue;
+            }
+            dest.add(stack.copyWithCount(1));
+            imported++;
+            if (!player.getAbilities().instabuild) {
+                inv.setItem(i, ItemStack.EMPTY);
+            }
+        }
+        if (imported > 0) {
+            this.serverProjector.patternsChanged();
+            this.reloadVaultPage();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.imported", imported, duplicate, invalid)
+                .withStyle(imported > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    // ------------------------------------------------------------------
+    // 生物（无限蜂箱 / 神秘种子库）& 研究动作处理（按对应可选模组加载状态生效）
+    // ------------------------------------------------------------------
+
+    public void handleBiologyAction(Player player, AstralBiologyActionPayload payload) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        if (this.serverCore == null || !this.serverCore.isIntegrated() || this.serverProjector == null) {
+            player.displayClientMessage(Component.translatable("message.ae2_lunyi.astral.not_formed")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        switch (payload.action()) {
+            case AstralBiologyActionPayload.ACTION_IMPORT_INV_BEES -> {
+                if (ProductiveBeesHiveBridge.isLoaded()) {
+                    importInventoryBees(player);
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_TOGGLE_AUTO_CENTRIFUGE -> {
+                if (ProductiveBeesHiveBridge.isLoaded()) {
+                    toggleAutoCentrifuge();
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_WITHDRAW_BEE_CAGE -> {
+                if (ProductiveBeesHiveBridge.isLoaded()) {
+                    withdrawBeeIntoCage(player, payload.beeKey());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_REMOVE_BEE -> {
+                if (ProductiveBeesHiveBridge.isLoaded()) {
+                    removeBeeEntry(payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_RESEARCH -> {
+                if (ProductiveBeesHiveBridge.isLoaded()) {
+                    contributeResearch(player, payload.researchId(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_IMPORT_INV_SEEDS -> {
+                if (MysticalAgricultureBridge.isLoaded()) {
+                    importInventorySeeds(player);
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_WITHDRAW_SEED -> {
+                if (MysticalAgricultureBridge.isLoaded()) {
+                    withdrawSeed(player, payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_REMOVE_SEED -> {
+                if (MysticalAgricultureBridge.isLoaded()) {
+                    removeSeedEntry(payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_SEED_RESEARCH -> {
+                if (MysticalAgricultureBridge.isLoaded()) {
+                    contributeSeedResearch(player, payload.researchId(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_STARGATE_RESEARCH -> {
+                contributeStargateResearch(player, payload.researchId(), payload.shift());
+            }
+            default -> {}
+        }
+    }
+
+    private void importInventoryBees(Player player) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        int importedBees = 0;
+        int returnedCages = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !ProductiveBeesHiveBridge.isAcceptableBeeInput(stack)) {
+                continue;
+            }
+            int count = stack.getCount();
+            ProductiveBeesHiveBridge.ParsedBee parsed = ProductiveBeesHiveBridge.parseBeeItem(player.level(), stack);
+            if (parsed == null) {
+                continue;
+            }
+            this.serverProjector.getBeehive().addBee(
+                    parsed.beeType(), parsed.entityTypeId(), parsed.productivityGene(),
+                    count, parsed.displayName(), parsed.templateEntityNbt());
+            importedBees += count;
+            if (!parsed.returnedEmptyCage().isEmpty()) {
+                returnEmptyCages(player, parsed.returnedEmptyCage(), count);
+                returnedCages += count;
+            }
+            inv.setItem(i, ItemStack.EMPTY);
+        }
+        if (importedBees > 0) {
+            this.serverProjector.beehiveChanged();
+            this.lastSyncedBeehiveRevision = this.serverProjector.getBeehive().revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.bees_imported", importedBees, returnedCages)
+                .withStyle(importedBees > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    private void toggleAutoCentrifuge() {
+        if (this.serverProjector == null) {
+            return;
+        }
+        AstralBeehiveData hive = this.serverProjector.getBeehive();
+        if (!hive.isAutoCentrifugeUnlocked()) {
+            return;
+        }
+        hive.toggleAutoCentrifuge();
+        this.serverProjector.beehiveChanged();
+        this.lastSyncedBeehiveRevision = hive.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void withdrawBeeIntoCage(Player player, String beeKey) {
+        if (this.serverProjector == null || beeKey == null || beeKey.isEmpty()) {
+            return;
+        }
+        AstralBeehiveData hive = this.serverProjector.getBeehive();
+        AstralBeehiveData.BeeEntry entry = hive.getBee(beeKey);
+        if (entry == null) {
+            return;
+        }
+
+        // 优先从玩家背包取 1 个空蜜蜂笼，不足再从 ME 网络提取（创造模式兜底）
+        int invCageSlot = -1;
+        ItemStack emptyCage = ItemStack.EMPTY;
+        boolean extractedFromMe = false;
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack st = inv.getItem(i);
+            if (ProductiveBeesHiveBridge.isEmptyBeeCage(st)) {
+                invCageSlot = i;
+                emptyCage = st.copyWithCount(1);
+                break;
+            }
+        }
+        Object meBridge = resolveOnlineCoreBridge(player.level());
+        if (emptyCage.isEmpty() && meBridge != null) {
+            for (String cageId : List.of("productivebees:bee_cage", "productivebees:sturdy_bee_cage")) {
+                ResourceLocation rl = ResourceLocation.tryParse(cageId);
+                if (rl != null && BuiltInRegistries.ITEM.containsKey(rl)) {
+                    Item cageItem = BuiltInRegistries.ITEM.get(rl);
+                    if (cageItem != Items.AIR) {
+                        ItemStack probe = new ItemStack(cageItem, 1);
+                        if (Ae2Compat.extractItemFromCoreNetwork(meBridge, cageItem, 1L) >= 1L) {
+                            emptyCage = probe;
+                            extractedFromMe = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (emptyCage.isEmpty() && player.getAbilities().instabuild) {
+            ResourceLocation rl = ResourceLocation.fromNamespaceAndPath("productivebees", "bee_cage");
+            if (BuiltInRegistries.ITEM.containsKey(rl)) {
+                Item cageItem = BuiltInRegistries.ITEM.get(rl);
+                if (cageItem != Items.AIR) {
+                    emptyCage = new ItemStack(cageItem, 1);
+                }
+            }
+        }
+        if (emptyCage.isEmpty()) {
+            player.displayClientMessage(Component.translatable("message.ae2_lunyi.astral.no_empty_cage")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        ItemStack filled = ProductiveBeesHiveBridge.captureIntoCage(player.level(), entry, emptyCage);
+        if (filled.isEmpty()) {
+            if (extractedFromMe && meBridge != null) {
+                Ae2Compat.insertItemToCoreNetwork(meBridge, emptyCage, 1L);
+            }
+            return;
+        }
+
+        if (invCageSlot >= 0 && !player.getAbilities().instabuild) {
+            inv.getItem(invCageSlot).shrink(1);
+        }
+        hive.removeBee(beeKey, 1L);
+        if (!inv.add(filled)) {
+            player.drop(filled, false);
+        }
+        this.serverProjector.beehiveChanged();
+        this.lastSyncedBeehiveRevision = hive.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void removeBeeEntry(String beeKey, boolean shift) {
+        if (this.serverProjector == null || beeKey == null || beeKey.isEmpty()) {
+            return;
+        }
+        AstralBeehiveData hive = this.serverProjector.getBeehive();
+        long removed = hive.removeBee(beeKey, shift ? 0L : 1L);
+        if (removed > 0L) {
+            this.serverProjector.beehiveChanged();
+            this.lastSyncedBeehiveRevision = hive.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void contributeResearch(Player player, int researchId, boolean shift) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        AstralBeehiveData hive = this.serverProjector.getBeehive();
+        int remaining = hive.researchRemaining(researchId);
+        if (remaining <= 0) {
+            return;
+        }
+        String itemIdStr = AstralBeehiveData.researchItemId(researchId);
+        ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = 0;
+
+        // 1. 优先从玩家背包扣除
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize() && gathered < needed; i++) {
+            ItemStack st = inv.getItem(i);
+            if (!st.isEmpty() && st.is(targetItem)) {
+                int take = Math.min(needed - gathered, st.getCount());
+                st.shrink(take);
+                gathered += take;
+            }
+        }
+        // 2. 不足部分自动从已连接的 ME 网络提取
+        if (gathered < needed) {
+            Object meBridge = resolveOnlineCoreBridge(player.level());
+            if (meBridge != null) {
+                long extracted = Ae2Compat.extractItemFromCoreNetwork(
+                        meBridge, targetItem, needed - gathered);
+                gathered += (int) Math.min(needed - gathered, Math.max(0L, extracted));
+            }
+        }
+
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = hive.addResearchProgress(researchId, gathered);
+        this.serverProjector.beehiveChanged();
+        this.lastSyncedBeehiveRevision = hive.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = hive.researchRemaining(researchId) <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
+    private boolean absorbBeeStack(@Nullable Player player, ItemStack stack) {
+        if (this.serverProjector == null || this.serverCore == null || this.serverCore.getLevel() == null
+                || stack.isEmpty()) {
+            return false;
+        }
+        Level level = this.serverCore.getLevel();
+        ProductiveBeesHiveBridge.ParsedBee parsed = ProductiveBeesHiveBridge.parseBeeItem(level, stack);
+        if (parsed == null) {
+            return false;
+        }
+        int count = stack.getCount();
+        this.serverProjector.getBeehive().addBee(
+                parsed.beeType(), parsed.entityTypeId(), parsed.productivityGene(),
+                count, parsed.displayName(), parsed.templateEntityNbt());
+        if (!parsed.returnedEmptyCage().isEmpty()) {
+            returnEmptyCages(player, parsed.returnedEmptyCage(), count);
+        }
+        return true;
+    }
+
+    private void returnEmptyCages(@Nullable Player player, ItemStack cageTemplate, int count) {
+        if (cageTemplate.isEmpty() || count <= 0) {
+            return;
+        }
+        long remaining = count;
+        Level level = this.serverCore != null ? this.serverCore.getLevel() : (player != null ? player.level() : null);
+        Object meBridge = resolveOnlineCoreBridge(level);
+        if (meBridge != null) {
+            long inserted = Ae2Compat.insertItemToCoreNetwork(meBridge, cageTemplate, remaining);
+            remaining -= Math.max(0L, inserted);
+        }
+        if (remaining > 0L && player != null) {
+            int maxStack = Math.max(1, cageTemplate.getMaxStackSize());
+            while (remaining > 0L) {
+                int batch = (int) Math.min(remaining, maxStack);
+                ItemStack toGive = cageTemplate.copyWithCount(batch);
+                if (!player.getInventory().add(toGive)) {
+                    player.drop(toGive, false);
+                }
+                remaining -= batch;
+            }
+        }
+    }
+
+    @Nullable
+    private Object resolveOnlineCoreBridge(@Nullable Level level) {
+        if (this.serverCore != null && Ae2Compat.isHolographicCoreOnline(this.serverCore.aeNodeBridge())) {
+            return this.serverCore.aeNodeBridge();
+        }
+        if (this.serverProjector != null && level != null) {
+            Direction facing = this.serverProjector.getBlockState().getValue(AstralProjectorBlock.FACING);
+            HolographicCoreBlock.Core online = this.serverProjector.findOnlineCore(
+                    level, this.serverProjector.getBlockPos(), facing);
+            if (online != null) {
+                return online.aeNodeBridge();
+            }
+        }
+        return null;
+    }
+
+    private boolean absorbSeedStack(ItemStack stack) {
+        if (this.serverProjector == null || stack.isEmpty()) {
+            return false;
+        }
+        MysticalAgricultureBridge.ParsedSeed parsed = MysticalAgricultureBridge.parseSeed(stack);
+        if (parsed == null) {
+            return false;
+        }
+        this.serverProjector.getSeedVault().addSeed(
+                parsed.seedItemId(), parsed.essenceItemId(), parsed.displayName(), stack.getCount());
+        return true;
+    }
+
+    private void importInventorySeeds(Player player) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        int importedSeeds = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !MysticalAgricultureBridge.isAcceptableSeed(stack)) {
+                continue;
+            }
+            int count = stack.getCount();
+            if (!absorbSeedStack(stack)) {
+                continue;
+            }
+            importedSeeds += count;
+            inv.setItem(i, ItemStack.EMPTY);
+        }
+        if (importedSeeds > 0) {
+            this.serverProjector.seedVaultChanged();
+            this.lastSyncedSeedVaultRevision = this.serverProjector.getSeedVault().revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.seeds_imported", importedSeeds)
+                .withStyle(importedSeeds > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    private void withdrawSeed(Player player, String seedItemId, boolean shift) {
+        if (this.serverProjector == null || seedItemId == null || seedItemId.isEmpty()) {
+            return;
+        }
+        AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+        AstralSeedVaultData.SeedEntry entry = vault.getSeed(seedItemId);
+        if (entry == null) {
+            return;
+        }
+        int want = (int) Math.min(shift ? 64L : 1L, entry.count);
+        ItemStack out = MysticalAgricultureBridge.createSeedStack(seedItemId, want);
+        if (out.isEmpty()) {
+            return;
+        }
+        vault.removeSeed(seedItemId, out.getCount());
+        if (!player.getInventory().add(out)) {
+            player.drop(out, false);
+        }
+        this.serverProjector.seedVaultChanged();
+        this.lastSyncedSeedVaultRevision = vault.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void removeSeedEntry(String seedItemId, boolean shift) {
+        if (this.serverProjector == null || seedItemId == null || seedItemId.isEmpty()) {
+            return;
+        }
+        AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+        long removed = vault.removeSeed(seedItemId, shift ? 0L : 1L);
+        if (removed > 0L) {
+            this.serverProjector.seedVaultChanged();
+            this.lastSyncedSeedVaultRevision = vault.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void contributeSeedResearch(Player player, int tier, boolean shift) {
+        if (this.serverProjector == null || tier < 0 || tier >= AstralSeedVaultData.TIER_COUNT) {
+            return;
+        }
+        if (!MysticalAgricultureBridge.isFarmlandTierPresent(tier)) {
+            return;
+        }
+        AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+        if (!vault.isPrerequisiteMet(tier)) {
+            Component prevName = Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier." + (tier - 1));
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.seed_research_locked", prevName)
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        int remaining = vault.researchRemaining(tier);
+        if (remaining <= 0) {
+            return;
+        }
+        String itemIdStr = AstralSeedVaultData.farmlandItemId(tier);
+        ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = 0;
+
+        // 1. 优先从玩家背包扣除
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize() && gathered < needed; i++) {
+            ItemStack st = inv.getItem(i);
+            if (!st.isEmpty() && st.is(targetItem)) {
+                int take = Math.min(needed - gathered, st.getCount());
+                st.shrink(take);
+                gathered += take;
+            }
+        }
+        // 2. 不足部分自动从已连接的 ME 网络提取
+        if (gathered < needed) {
+            Object meBridge = resolveOnlineCoreBridge(player.level());
+            if (meBridge != null) {
+                long extracted = Ae2Compat.extractItemFromCoreNetwork(
+                        meBridge, targetItem, needed - gathered);
+                gathered += (int) Math.min(needed - gathered, Math.max(0L, extracted));
+            }
+        }
+
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = vault.addResearchProgress(tier, gathered);
+        this.serverProjector.seedVaultChanged();
+        this.lastSyncedSeedVaultRevision = vault.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = vault.researchRemaining(tier) <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
+    private void contributeStargateResearch(Player player, int reqIndex, boolean shift) {
+        if (this.serverProjector == null || reqIndex < 0 || reqIndex >= AstralResearchData.STARGATE_REQ_COUNT) {
+            return;
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel) || serverLevel.getServer() == null) {
+            return;
+        }
+        AstralResearchData research = AstralResearchData.get(serverLevel.getServer());
+        int remaining = research.stargateRemaining(reqIndex);
+        if (remaining <= 0) {
+            return;
+        }
+        String itemIdStr = AstralResearchData.stargateItemId(reqIndex);
+        ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = 0;
+
+        // 1. 优先从玩家背包扣除
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize() && gathered < needed; i++) {
+            ItemStack st = inv.getItem(i);
+            if (!st.isEmpty() && st.is(targetItem)) {
+                int take = Math.min(needed - gathered, st.getCount());
+                st.shrink(take);
+                gathered += take;
+            }
+        }
+        // 2. 不足部分自动从已连接的 ME 网络提取
+        if (gathered < needed) {
+            Object meBridge = resolveOnlineCoreBridge(player.level());
+            if (meBridge != null) {
+                long extracted = Ae2Compat.extractItemFromCoreNetwork(
+                        meBridge, targetItem, needed - gathered);
+                gathered += (int) Math.min(needed - gathered, Math.max(0L, extracted));
+            }
+        }
+
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        boolean wasUnlocked = research.isStargateUnlocked();
+        int applied = research.addStargateProgress(reqIndex, gathered);
+        this.lastSyncedStargateRevision = research.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        if (!wasUnlocked && research.isStargateUnlocked()) {
+            AstralResearchData.syncToAll(serverLevel.getServer());
+            Ae2Compat.invalidateRecipeValidation();
+            this.serverProjector.refreshAePatternProvider();
+            for (var projector : AstralProjectorBlock.Projector.activeProjectors()) {
+                projector.refreshAePatternProvider();
+            }
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.stargate_unlocked")
+                    .withStyle(ChatFormatting.GREEN), true);
+        } else {
+            boolean completed = research.stargateRemaining(reqIndex) <= 0;
+            player.displayClientMessage(Component.translatable(
+                    completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                    targetItem.getDescription(), applied)
+                    .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+        }
+    }
+
+    private void sendBiologySyncToViewer() {
+        if (this.viewer == null || this.viewer.connection == null
+                || this.serverProjector == null || this.serverCore == null || this.serverCore.getLevel() == null) {
+            return;
+        }
+        Level level = this.serverCore.getLevel();
+
+        int beeInterval = AstralBeehiveData.BASE_INTERVAL_TICKS;
+        int beeProdMult = 1;
+        boolean combBlockUnlocked = false;
+        boolean autoCentrifugeUnlocked = false;
+        boolean autoCentrifugeEnabled = true;
+        int[] beeResearchProgress = new int[AstralBeehiveData.RESEARCH_COUNT];
+        long totalBees = 0L;
+        List<AstralBiologySyncPayload.BeeRow> beeRows = List.of();
+        if (isProductiveBeesAvailable()) {
+            AstralBeehiveData hive = this.serverProjector.getBeehive();
+            beeInterval = hive.intervalTicks();
+            beeProdMult = this.serverProjector.beeYield();
+            combBlockUnlocked = hive.isCombBlockUnlocked();
+            autoCentrifugeUnlocked = hive.isAutoCentrifugeUnlocked();
+            autoCentrifugeEnabled = hive.isAutoCentrifugeEnabledFlag();
+            beeResearchProgress = hive.researchProgressSnapshot();
+            totalBees = hive.totalBeeCount();
+            List<AstralBeehiveData.BeeEntry> entries = hive.bees();
+            List<AstralBiologySyncPayload.BeeRow> rows = new ArrayList<>(entries.size());
+            for (AstralBeehiveData.BeeEntry entry : entries) {
+                boolean matched = this.serverProjector.isBeeFlowerSatisfied(level, entry);
+                String hint = ProductiveBeesHiveBridge.describeRequiredFlower(entry);
+                rows.add(new AstralBiologySyncPayload.BeeRow(
+                        entry.key, entry.beeType, entry.displayName, entry.productivityGene,
+                        entry.count, matched, hint));
+            }
+            beeRows = rows;
+        }
+
+        int seedInterval = AstralSeedVaultData.BASE_INTERVAL_TICKS;
+        int seedYieldPct = 100;
+        int seedHighestTier = -1;
+        int[] seedResearchProgress = new int[AstralSeedVaultData.TIER_COUNT];
+        boolean[] seedTierPresent = new boolean[AstralSeedVaultData.TIER_COUNT];
+        long totalSeeds = 0L;
+        List<AstralBiologySyncPayload.SeedRow> seedRows = List.of();
+        if (isMysticalAgricultureAvailable()) {
+            AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+            seedInterval = vault.intervalTicks();
+            seedYieldPct = this.serverProjector.seedYield() * 100;
+            seedHighestTier = vault.highestUnlockedTier();
+            seedResearchProgress = vault.researchProgressSnapshot();
+            for (int t = 0; t < AstralSeedVaultData.TIER_COUNT; t++) {
+                seedTierPresent[t] = MysticalAgricultureBridge.isFarmlandTierPresent(t);
+            }
+            totalSeeds = vault.totalSeedCount();
+            List<AstralSeedVaultData.SeedEntry> entries = vault.seeds();
+            List<AstralBiologySyncPayload.SeedRow> rows = new ArrayList<>(entries.size());
+            for (AstralSeedVaultData.SeedEntry entry : entries) {
+                rows.add(new AstralBiologySyncPayload.SeedRow(
+                        entry.seedItemId, entry.essenceItemId, entry.displayName, entry.count));
+            }
+            seedRows = rows;
+        }
+
+        int[] stargateProgress = new int[AstralResearchData.STARGATE_REQ_COUNT];
+        boolean stargateUnlocked = false;
+        if (level instanceof ServerLevel serverLevel && serverLevel.getServer() != null) {
+            AstralResearchData research = AstralResearchData.get(serverLevel.getServer());
+            stargateProgress = research.stargateProgressSnapshot();
+            stargateUnlocked = research.isStargateUnlocked();
+        }
+
+        AstralBiologySyncPayload payload = new AstralBiologySyncPayload(
+                this.containerId,
+                beeInterval,
+                beeProdMult,
+                combBlockUnlocked,
+                autoCentrifugeUnlocked,
+                autoCentrifugeEnabled,
+                beeResearchProgress,
+                totalBees,
+                beeRows,
+                seedInterval,
+                seedYieldPct,
+                seedHighestTier,
+                seedResearchProgress,
+                seedTierPresent,
+                totalSeeds,
+                seedRows,
+                stargateProgress,
+                stargateUnlocked);
+        this.biologyState = payload;
+        PacketDistributor.sendToPlayer(this.viewer, payload);
+    }
+
+    public void applyBiologySync(AstralBiologySyncPayload payload) {
+        if (payload != null) {
+            this.biologyState = payload;
+        }
+    }
+
+    public AstralBiologySyncPayload biologyState() {
+        return this.biologyState;
+    }
+
+    private void reloadVaultPage() {
+        if (this.serverProjector == null || this.serverCore == null || this.serverCore.getLevel() == null) {
+            return;
+        }
+        List<ItemStack> backing = this.serverProjector.getPatterns();
+        // 先压实空洞，保证列表紧凑
+        backing.removeIf(ItemStack::isEmpty);
+
+        List<Integer> matchedIndices = new ArrayList<>();
+        boolean filtering = !this.searchQuery.isEmpty();
+        var level = this.serverCore.getLevel();
+        for (int i = 0; i < backing.size(); i++) {
+            ItemStack stack = backing.get(i);
+            if (!filtering || Ae2Compat.patternSearchText(level, stack).contains(this.searchQuery)) {
+                matchedIndices.add(i);
+            }
+        }
+
+        // 未搜索时如果刚好填满整页，多给 1 页空白页以便玩家继续放入新样板（无限翻页）
+        int totalPages = filtering
+                ? Math.max(1, (matchedIndices.size() + PAGE_SIZE - 1) / PAGE_SIZE)
+                : Math.max(1, matchedIndices.size() / PAGE_SIZE + 1);
+        int page = Math.max(0, Math.min(this.page(), totalPages - 1));
+
+        this.data.set(DATA_PAGE, page);
+        this.data.set(DATA_TOTAL_PATTERNS, Math.min(Short.MAX_VALUE, backing.size()));
+        this.data.set(DATA_FILTERED_PATTERNS, Math.min(Short.MAX_VALUE, matchedIndices.size()));
+        this.data.set(DATA_TOTAL_PAGES, Math.min(Short.MAX_VALUE, totalPages));
+
+        int base = page * PAGE_SIZE;
+        this.vaultView.suppressCallbacks = true;
+        try {
+            for (int slot = 0; slot < PAGE_SIZE; slot++) {
+                int listPos = base + slot;
+                if (listPos < matchedIndices.size()) {
+                    int backingIdx = matchedIndices.get(listPos);
+                    this.vaultView.backingIndices[slot] = backingIdx;
+                    this.vaultView.setItem(slot, backing.get(backingIdx).copy());
+                } else {
+                    this.vaultView.backingIndices[slot] = -1;
+                    this.vaultView.setItem(slot, ItemStack.EMPTY);
+                }
+            }
+        } finally {
+            this.vaultView.suppressCallbacks = false;
+        }
+    }
+
+    private void reloadFlowerPage() {
+        if (this.serverProjector == null || this.serverCore == null || this.serverCore.getLevel() == null) {
+            return;
+        }
+        List<ItemStack> backing = this.serverProjector.getBeehive().flowers();
+        backing.removeIf(ItemStack::isEmpty);
+
+        int totalPages = Math.max(1, backing.size() / FLOWER_PAGE_SIZE + 1);
+        int page = Math.max(0, Math.min(this.flowerPage(), totalPages - 1));
+        this.data.set(DATA_FLOWER_PAGE, page);
+        this.data.set(DATA_FLOWER_TOTAL_PAGES, Math.min(Short.MAX_VALUE, totalPages));
+
+        int base = page * FLOWER_PAGE_SIZE;
+        this.flowerView.suppressCallbacks = true;
+        try {
+            for (int slot = 0; slot < FLOWER_PAGE_SIZE; slot++) {
+                int backingIdx = base + slot;
+                if (backingIdx < backing.size()) {
+                    this.flowerView.backingIndices[slot] = backingIdx;
+                    this.flowerView.setItem(slot, backing.get(backingIdx).copy());
+                } else {
+                    this.flowerView.backingIndices[slot] = -1;
+                    this.flowerView.setItem(slot, ItemStack.EMPTY);
+                }
+            }
+        } finally {
+            this.flowerView.suppressCallbacks = false;
+        }
+    }
+
+    public BlockPos corePos() {
+        return this.corePos;
+    }
+
+    public int aeStatus() {
+        return this.data.get(DATA_STATUS);
+    }
+
+    public int connectedSidesMask() {
+        return this.data.get(DATA_SIDE_MASK);
+    }
+
+    public boolean isSideConnected(Direction direction) {
+        return (connectedSidesMask() & (1 << direction.get3DDataValue())) != 0;
+    }
+
+    public int connectionCount() {
+        return this.data.get(DATA_CONNECTIONS);
+    }
+
+    public int gridNodeCount() {
+        return this.data.get(DATA_GRID_NODES);
+    }
+
+    public boolean isIntegrated() {
+        return this.data.get(DATA_INTEGRATED) != 0;
+    }
+
+    public int energyPercent() {
+        return this.data.get(DATA_ENERGY_PERCENT);
+    }
+
+    public int cpuCount() {
+        return this.data.get(DATA_CPU_COUNT);
+    }
+
+    public int activeTab() {
+        return this.data.get(DATA_ACTIVE_TAB);
+    }
+
+    public int page() {
+        return Math.max(0, this.data.get(DATA_PAGE));
+    }
+
+    public int totalPatterns() {
+        return Math.max(0, this.data.get(DATA_TOTAL_PATTERNS));
+    }
+
+    public int filteredPatterns() {
+        return Math.max(0, this.data.get(DATA_FILTERED_PATTERNS));
+    }
+
+    public int totalPages() {
+        return Math.max(1, this.data.get(DATA_TOTAL_PAGES));
+    }
+
+    public int flowerPage() {
+        return Math.max(0, this.data.get(DATA_FLOWER_PAGE));
+    }
+
+    public int flowerTotalPages() {
+        return Math.max(1, this.data.get(DATA_FLOWER_TOTAL_PAGES));
+    }
+
+    public boolean isProductiveBeesAvailable() {
+        return this.data.get(DATA_PB_LOADED) != 0;
+    }
+
+    public boolean isMysticalAgricultureAvailable() {
+        return this.data.get(DATA_MA_LOADED) != 0;
+    }
+
+    public boolean isAnyBiologyModAvailable() {
+        return isProductiveBeesAvailable() || isMysticalAgricultureAvailable();
+    }
+
+    public int bioSubTab() {
+        boolean pb = isProductiveBeesAvailable();
+        boolean ma = isMysticalAgricultureAvailable();
+        if (pb && !ma) {
+            return SUBTAB_BEES;
+        }
+        if (!pb && ma) {
+            return SUBTAB_SEEDS;
+        }
+        return this.data.get(DATA_BIO_SUBTAB) == SUBTAB_SEEDS ? SUBTAB_SEEDS : SUBTAB_BEES;
+    }
+
+    public int researchSubTab() {
+        int raw = this.data.get(DATA_RESEARCH_SUBTAB);
+        if (raw == SUBTAB_STARGATE) {
+            return SUBTAB_STARGATE;
+        }
+        boolean pb = isProductiveBeesAvailable();
+        boolean ma = isMysticalAgricultureAvailable();
+        if (raw == SUBTAB_SEEDS && ma) {
+            return SUBTAB_SEEDS;
+        }
+        if (raw == SUBTAB_BEES && pb) {
+            return SUBTAB_BEES;
+        }
+        if (pb) {
+            return SUBTAB_BEES;
+        }
+        if (ma) {
+            return SUBTAB_SEEDS;
+        }
+        return SUBTAB_STARGATE;
+    }
+
+    public boolean isPatternVaultActive() {
+        return activeTab() == TAB_PATTERNS && isIntegrated();
+    }
+
+    public boolean isBiologyTabActive() {
+        return activeTab() == TAB_BIOLOGY && isIntegrated() && isAnyBiologyModAvailable();
+    }
+
+    public boolean isBeeHiveSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_BEES && isProductiveBeesAvailable();
+    }
+
+    public boolean isSeedVaultSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
+    }
+
+    public boolean isAnyResearchTabActive() {
+        return activeTab() == TAB_RESEARCH && isIntegrated();
+    }
+
+    public boolean isBeeResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_BEES && isProductiveBeesAvailable();
+    }
+
+    public boolean isSeedResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
+    }
+
+    public boolean isStargateResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_STARGATE;
+    }
+
+    @Override
+    public ItemStack quickMoveStack(Player player, int index) {
+        if (index < 0 || index >= this.slots.size()) {
+            return ItemStack.EMPTY;
+        }
+        Slot slot = this.slots.get(index);
+        if (!slot.hasItem()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack stack = slot.getItem();
+
+        if (slot instanceof MysterySlot) {
+            if (slot.mayPickup(player) && moveItemStackTo(stack,PLAYER_SLOT_START,PLAYER_SLOT_END,true))
+                slot.set(ItemStack.EMPTY);
+            return ItemStack.EMPTY;
+        }
+        if (isBiologyTabActive() && index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END
+                && stack.is(ModItems.MYSTERY_CORE.get())) {
+            int target = isBeeHiveSubTabActive() ? BEE_CORE_SLOT : SEED_CORE_SLOT;
+            if (moveItemStackTo(stack,target,target+1,false)) {
+                if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
+                else slot.setChanged();
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isPatternVaultActive()) {
+            if (index < PAGE_SIZE) {
+                // 样板仓 → 玩家背包（绝不落入生物/花槽，且防创造复制）
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                if (!player.level().isClientSide()) {
+                    slot.set(ItemStack.EMPTY);
+                } else {
+                    this.vaultView.setItem(index, ItemStack.EMPTY);
+                }
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (!Ae2Compat.isEncodedPattern(stack)) {
+                    return ItemStack.EMPTY;
+                }
+                if (!player.level().isClientSide()) {
+                    if (this.serverProjector == null || this.serverCore == null) {
+                        return ItemStack.EMPTY;
+                    }
+                    ItemStack single = stack.copyWithCount(1);
+                    this.serverProjector.getPatterns().add(single);
+                    stack.shrink(1);
+                    slot.setChanged();
+                    this.serverProjector.patternsChanged();
+                    this.lastSyncedPatternVersion = this.serverProjector.getPatternVersion();
+                    this.reloadVaultPage();
+                    this.broadcastChanges();
+                } else {
+                    stack.shrink(1);
+                    slot.setChanged();
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isBeeHiveSubTabActive()) {
+            if (index >= FLOWER_SLOT_START && index < FLOWER_SLOT_END) {
+                // 花库 → 玩家背包
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                if (!player.level().isClientSide()) {
+                    slot.set(ItemStack.EMPTY);
+                } else {
+                    this.flowerView.setItem(index - FLOWER_SLOT_START, ItemStack.EMPTY);
+                }
+                return ItemStack.EMPTY;
+            }
+            if (index == BEE_INPUT_SLOT_INDEX) {
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                slot.set(ItemStack.EMPTY);
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                // 玩家背包 → 蜜蜂投入 或 花库
+                if (ProductiveBeesHiveBridge.isAcceptableBeeInput(stack)) {
+                    if (!player.level().isClientSide() && absorbBeeStack(player, stack)) {
+                        slot.set(ItemStack.EMPTY);
+                        if (this.serverProjector != null) {
+                            this.serverProjector.beehiveChanged();
+                            this.lastSyncedBeehiveRevision = this.serverProjector.getBeehive().revision();
+                            this.sendBiologySyncToViewer();
+                        }
+                        this.broadcastChanges();
+                    }
+                    return ItemStack.EMPTY;
+                }
+                if (!player.level().isClientSide()) {
+                    if (this.serverProjector == null) {
+                        return ItemStack.EMPTY;
+                    }
+                    this.serverProjector.getBeehive().flowers().add(stack.copyWithCount(1));
+                    stack.shrink(1);
+                    slot.setChanged();
+                    this.serverProjector.getBeehive().flowersChanged();
+                    this.serverProjector.beehiveChanged();
+                    this.lastSyncedFlowerRevision = this.serverProjector.getBeehive().flowerRevision();
+                    this.lastSyncedBeehiveRevision = this.serverProjector.getBeehive().revision();
+                    this.reloadFlowerPage();
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                } else {
+                    stack.shrink(1);
+                    slot.setChanged();
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isSeedVaultSubTabActive()) {
+            if (index == SEED_INPUT_SLOT_INDEX) {
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                slot.set(ItemStack.EMPTY);
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (MysticalAgricultureBridge.isAcceptableSeed(stack)) {
+                    if (!player.level().isClientSide() && absorbSeedStack(stack)) {
+                        slot.set(ItemStack.EMPTY);
+                        if (this.serverProjector != null) {
+                            this.serverProjector.seedVaultChanged();
+                            this.lastSyncedSeedVaultRevision = this.serverProjector.getSeedVault().revision();
+                            this.sendBiologySyncToViewer();
+                        }
+                        this.broadcastChanges();
+                    }
+                    return ItemStack.EMPTY;
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        return ItemStack.EMPTY;
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        if ((this.serverCore != null && this.serverCore.isRemoved())
+                || (serverProjector != null && serverProjector.isRemoved())) {
+            return false;
+        }
+        return this.access.evaluate((level, pos) ->
+                level.getBlockState(pos).is(ModBlocks.HOLOGRAPHIC_CORE.get())
+                        && player.distanceToSqr(
+                                this.interactionPos.getX() + 0.5,
+                                this.interactionPos.getY() + 0.5,
+                                this.interactionPos.getZ() + 0.5) <= 64.0,
+                true);
+    }
+
+    private final class VaultView extends SimpleContainer {
+        private final int[] backingIndices = new int[PAGE_SIZE];
+        private boolean suppressCallbacks;
+
+        VaultView() {
+            super(PAGE_SIZE);
+            java.util.Arrays.fill(this.backingIndices, -1);
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return 1;
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isPatternVaultActive() && Ae2Compat.isEncodedPattern(stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            super.setItem(slot, stack);
+            if (!this.suppressCallbacks) {
+                commitSlotChange(slot, stack);
+            }
+        }
+
+        @Override
+        public ItemStack removeItem(int slot, int amount) {
+            ItemStack removed = super.removeItem(slot, amount);
+            if (!this.suppressCallbacks && !removed.isEmpty()) {
+                commitSlotChange(slot, this.getItem(slot));
+            }
+            return removed;
+        }
+
+        private void commitSlotChange(int slot, ItemStack stack) {
+            if (serverProjector == null || serverCore == null || serverCore.getLevel() == null
+                    || serverCore.getLevel().isClientSide()) {
+                return;
+            }
+            List<ItemStack> backing = serverProjector.getPatterns();
+            int idx = this.backingIndices[slot];
+            if (idx >= 0 && idx < backing.size()) {
+                backing.set(idx, stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1));
+            } else if (!stack.isEmpty()) {
+                backing.add(stack.copyWithCount(1));
+                this.backingIndices[slot] = backing.size() - 1;
+            }
+            serverProjector.patternsChanged();
+            lastSyncedPatternVersion = serverProjector.getPatternVersion();
+            reloadVaultPage();
+            broadcastChanges();
+        }
+    }
+
+    private final class BeeInputContainer extends SimpleContainer {
+        BeeInputContainer() {
+            super(1);
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isBeeHiveSubTabActive() && ProductiveBeesHiveBridge.isAcceptableBeeInput(stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (!stack.isEmpty() && serverProjector != null && serverCore != null
+                    && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
+                if (absorbBeeStack(viewer, stack)) {
+                    super.setItem(slot, ItemStack.EMPTY);
+                    serverProjector.beehiveChanged();
+                    lastSyncedBeehiveRevision = serverProjector.getBeehive().revision();
+                    sendBiologySyncToViewer();
+                    broadcastChanges();
+                    return;
+                }
+            }
+            super.setItem(slot, stack);
+        }
+    }
+
+    private final class FlowerView extends SimpleContainer {
+        private final int[] backingIndices = new int[FLOWER_PAGE_SIZE];
+        private boolean suppressCallbacks;
+
+        FlowerView() {
+            super(FLOWER_PAGE_SIZE);
+            java.util.Arrays.fill(this.backingIndices, -1);
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return 1;
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isBeeHiveSubTabActive() && !stack.isEmpty() && !stack.is(ModItems.MYSTERY_CORE.get());
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            super.setItem(slot, stack);
+            if (!this.suppressCallbacks) {
+                commitSlotChange(slot, stack);
+            }
+        }
+
+        @Override
+        public ItemStack removeItem(int slot, int amount) {
+            ItemStack removed = super.removeItem(slot, amount);
+            if (!this.suppressCallbacks && !removed.isEmpty()) {
+                commitSlotChange(slot, this.getItem(slot));
+            }
+            return removed;
+        }
+
+        private void commitSlotChange(int slot, ItemStack stack) {
+            if (serverProjector == null || serverCore == null || serverCore.getLevel() == null
+                    || serverCore.getLevel().isClientSide()) {
+                return;
+            }
+            List<ItemStack> backing = serverProjector.getBeehive().flowers();
+            int idx = this.backingIndices[slot];
+            if (idx >= 0 && idx < backing.size()) {
+                backing.set(idx, stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1));
+            } else if (!stack.isEmpty()) {
+                backing.add(stack.copyWithCount(1));
+                this.backingIndices[slot] = backing.size() - 1;
+            }
+            serverProjector.getBeehive().flowersChanged();
+            serverProjector.beehiveChanged();
+            lastSyncedFlowerRevision = serverProjector.getBeehive().flowerRevision();
+            lastSyncedBeehiveRevision = serverProjector.getBeehive().revision();
+            reloadFlowerPage();
+            sendBiologySyncToViewer();
+            broadcastChanges();
+        }
+    }
+
+    private final class SeedInputContainer extends SimpleContainer {
+        SeedInputContainer() {
+            super(1);
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isSeedVaultSubTabActive() && MysticalAgricultureBridge.isAcceptableSeed(stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (!stack.isEmpty() && serverProjector != null && serverCore != null
+                    && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
+                if (absorbSeedStack(stack)) {
+                    super.setItem(slot, ItemStack.EMPTY);
+                    serverProjector.seedVaultChanged();
+                    lastSyncedSeedVaultRevision = serverProjector.getSeedVault().revision();
+                    sendBiologySyncToViewer();
+                    broadcastChanges();
+                    return;
+                }
+            }
+            super.setItem(slot, stack);
+        }
+    }
+
+    private final class PatternVaultSlot extends Slot {
+        PatternVaultSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isPatternVaultActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isPatternVaultActive() && Ae2Compat.isEncodedPattern(stack);
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return 1;
+        }
+    }
+
+    private final class MysterySlot extends Slot {
+        MysterySlot(Container cores, int module) {
+            super(cores,module,MYSTERY_X,MYSTERY_Y);
+        }
+
+        @Override public boolean isActive() {
+            return (serverCore == null || serverProjector != null && !serverProjector.isRemoved())
+                    && (getContainerSlot() == SUBTAB_BEES ? isBeeHiveSubTabActive() : isSeedVaultSubTabActive());
+        }
+
+        @Override public boolean mayPlace(ItemStack stack) {
+            return isActive() && stack.is(ModItems.MYSTERY_CORE.get());
+        }
+
+        @Override public boolean mayPickup(Player player) { return isActive(); }
+        @Override public int getMaxStackSize() { return 1; }
+    }
+
+    private final class BeeInputSlot extends Slot {
+        BeeInputSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isBeeHiveSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isBeeHiveSubTabActive() && ProductiveBeesHiveBridge.isAcceptableBeeInput(stack);
+        }
+    }
+
+    private final class FlowerSlot extends Slot {
+        FlowerSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isBeeHiveSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isBeeHiveSubTabActive() && !stack.isEmpty() && !stack.is(ModItems.MYSTERY_CORE.get());
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return 1;
+        }
+    }
+
+    private final class SeedInputSlot extends Slot {
+        SeedInputSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isSeedVaultSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isSeedVaultSubTabActive() && MysticalAgricultureBridge.isAcceptableSeed(stack);
+        }
+    }
+
+    private final class TabbedPlayerSlot extends Slot {
+        TabbedPlayerSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isPatternVaultActive() || isBiologyTabActive() || isAnyResearchTabActive();
+        }
+    }
+}

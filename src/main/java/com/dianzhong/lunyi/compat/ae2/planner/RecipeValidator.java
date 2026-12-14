@@ -45,10 +45,13 @@ public final class RecipeValidator {
 
     private RecipeValidator() {}
 
-    /** Cached entry point. Returns Check.OK when strict validation is disabled. */
+    /** Cached entry point. Research-locked outputs are ALWAYS rejected regardless of strict validation config. */
     public static Check check(Level level, IPatternDetails details) {
         if (level == null || details == null) {
             return Check.OK;
+        }
+        if (hasLockedResearchOutput(level, details)) {
+            return Check.FORGED;
         }
         if (!com.dianzhong.lunyi.Config.STRICT_PATTERN_VALIDATION.get()) {
             return Check.OK;
@@ -73,6 +76,20 @@ public final class RecipeValidator {
                         CreatIdCompat.produces(details.getOutputs().getFirst().what().getId().toString())));
         CACHE.put(key, new CachedCheck(now, generation, reload, verdict, stable));
         return verdict.result;
+    }
+
+    /** 判断样板任意产物是否属于当前世界尚未解锁研究门控的物品（阻断处理样板与合成样板跳过研究）。 */
+    public static boolean hasLockedResearchOutput(@Nullable Level level, @Nullable IPatternDetails details) {
+        if (details == null) {
+            return false;
+        }
+        for (GenericStack out : details.getOutputs()) {
+            if (out != null && out.what() instanceof AEItemKey itemKey
+                    && com.dianzhong.lunyi.block.AstralResearchData.isItemResearchLocked(level, itemKey.getId())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Force-evict one entry (call when a pattern is re-encoded). */
@@ -141,6 +158,10 @@ public final class RecipeValidator {
             }
             var holder = level.getRecipeManager().byKey(encoded.recipeId()).orElse(null);
             if (!(holder != null && holder.value() instanceof CraftingRecipe sourceRecipe)) {
+                return new Verdict(Check.STALE);
+            }
+            if (sourceRecipe instanceof com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe locked
+                    && !locked.isUnlocked(level)) {
                 return new Verdict(Check.STALE);
             }
             if (patternInputs == null) {
@@ -324,6 +345,10 @@ public final class RecipeValidator {
         }
 
         if (recipe instanceof CraftingRecipe craftingRecipe) {
+            if (craftingRecipe instanceof com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe locked
+                    && !locked.isUnlocked(level)) {
+                return false;
+            }
             var ingredients = craftingRecipe.getIngredients().stream()
                     .filter(ing -> !ing.isEmpty())
                     .toList();
@@ -387,14 +412,44 @@ public final class RecipeValidator {
 
     private static boolean matchesIndex(String id, AEKey wanted, List<GenericStack> outputs,
                                         List<String> patternIds, List<String> patternSlots, List<String> patternOutputIds) {
+        if (!indexOutputsCovered(id, patternOutputIds)) {
+            return false;
+        }
+        long scale = requiredIndexScale(id, outputs);
+        if (scale < 1L) {
+            return false;
+        }
         var slots = CreatIdCompat.slotsOf(id);
         if (!slots.isEmpty()) {
-            if (!slotMatch(slots, patternSlots)) return false;
-        } else {
-            var inputs = CreatIdCompat.inputsOf(id);
-            if (inputs.isEmpty() || !subsetMatch(inputs, patternIds)) return false;
+            return slotMatchScaled(slots, patternSlots, scale);
         }
-        return indexOutputsCovered(id, patternOutputIds) && !overclaims(indexOutputAmount(id, wanted), outputs);
+        var inputs = CreatIdCompat.inputsOf(id);
+        if (inputs.isEmpty() || !subsetMatch(inputs, patternIds)) {
+            return false;
+        }
+        return !overclaims(indexOutputAmount(id, wanted), outputs);
+    }
+
+    /**
+     * 计算样板相对于索引配方需要的最小倍数（支持多方块/反应堆样板按比例放大编码，
+     * 例如 1000 mB 聚变燃料 → 200M FE 或 1000 mB 裂变燃料 + 水 → 核废料 + 蒸汽）。
+     * 若样板数量非法或溢出则返回 0。
+     */
+    private static long requiredIndexScale(String recipeId, List<GenericStack> outputs) {
+        long scale = 1L;
+        for (GenericStack out : outputs) {
+            if (out.amount() <= 0L) {
+                return 0L;
+            }
+            long recipeAmt = indexOutputAmount(recipeId, out.what());
+            if (recipeAmt > 0L) {
+                long needScale = Math.ceilDiv(out.amount(), recipeAmt);
+                if (needScale > scale) {
+                    scale = needScale;
+                }
+            }
+        }
+        return scale;
     }
 
     private static final ClassValue<List<Method>> OUTPUT_METHODS = new ClassValue<>() {
@@ -755,6 +810,10 @@ public final class RecipeValidator {
         return true;
     }
     private static boolean slotMatch(List<String> recipeSlots, List<String> patternSlots) {
+        return slotMatchScaled(recipeSlots, patternSlots, 1L);
+    }
+
+    private static boolean slotMatchScaled(List<String> recipeSlots, List<String> patternSlots, long scale) {
         // patterns often split N copies into N single-item inputs, while the index keeps one slot of N,
         // so aggregate the pattern amounts per id before comparing
         java.util.Map<String, Long> patternAmounts = new java.util.HashMap<>();
@@ -765,7 +824,13 @@ public final class RecipeValidator {
             }
             long amount = parseAmount(parts[1]);
             for (String id : parts[0].split("\\|")) {
-                patternAmounts.merge(id, amount, Long::sum);
+                patternAmounts.merge(id, amount, (a, b) -> {
+                    try {
+                        return Math.addExact(a, b);
+                    } catch (ArithmeticException ex) {
+                        return Long.MAX_VALUE;
+                    }
+                });
             }
         }
         for (String recipeSlot : recipeSlots) {
@@ -777,7 +842,13 @@ public final class RecipeValidator {
                 // 只参与、不消耗的催化剂（注魔水晶等）：不算必需材料
                 continue;
             }
-            long need = parseAmount(recipeParts[1]);
+            long baseNeed = parseAmount(recipeParts[1]);
+            long need;
+            try {
+                need = Math.multiplyExact(baseNeed, scale);
+            } catch (ArithmeticException ex) {
+                return false;
+            }
             boolean satisfied = false;
             for (String id : recipeParts[0].split("\\|")) {
                 if (patternAmounts.getOrDefault(id, 0L) >= need) {
@@ -1038,18 +1109,32 @@ public final class RecipeValidator {
             entries = com.dianzhong.lunyi.compat.CreatIdCompat.outputsOf(recipeId);
         }
         for (String entry : entries) {
-            int at = entry.lastIndexOf('x');
+            int at = lastCountSeparator(entry);
             String entryId = at > 0 ? entry.substring(0, at) : entry;
             if (!entryId.equals(id)) {
                 continue;
             }
             try {
-                best = Math.max(best, Long.parseLong(entry.substring(at + 1)));
+                best = Math.max(best, at > 0 ? Long.parseLong(entry.substring(at + 1)) : 1L);
             } catch (Throwable ignored) {
-                best = Math.max(best, 1);
+                best = Math.max(best, 1L);
             }
         }
         return best;
+    }
+
+    private static int lastCountSeparator(String entry) {
+        int at = entry.lastIndexOf('x');
+        if (at <= 0 || at + 1 >= entry.length()) {
+            return -1;
+        }
+        for (int i = at + 1; i < entry.length(); i++) {
+            char c = entry.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+        }
+        return at;
     }
     /** Pattern must not claim more per craft than the real recipe produces. */
     private static boolean overclaims(long recipeAmount, List<GenericStack> outputs) {

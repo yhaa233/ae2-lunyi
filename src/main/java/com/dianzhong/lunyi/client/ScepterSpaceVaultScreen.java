@@ -58,6 +58,8 @@ public final class ScepterSpaceVaultScreen extends Screen {
 
     @Override
     protected void init() {
+        this.addRenderableWidget(new ScepterListScrollbar(listLeft() + listWidth(), listTop(), listHeight(), VISIBLE_ROWS,
+                () -> ScepterSpaceCache.get().size(), () -> scrollOffset, value -> scrollOffset = value));
         PacketDistributor.sendToServer(RequestSpaceListPayload.INSTANCE);
     }
 
@@ -171,9 +173,9 @@ public final class ScepterSpaceVaultScreen extends Screen {
                 SpaceSnapshotMeta meta = list.get(idx);
                 int ry = ly + row * ROW_H;
                 boolean selected = meta.id().equals(selectedId);
-                boolean hover = hit(mouseX, mouseY, lx, ry, lw - 6, ROW_H);
+                boolean hover = hit(mouseX, mouseY, lx, ry, lw - 8, ROW_H);
                 int bg = selected ? COL_BTN_ON : (hover ? COL_BTN_HOVER : (row % 2 == 0 ? 0x801C1308 : 0x55140D05));
-                graphics.fill(lx + 1, ry + 1, lx + lw - 6, ry + ROW_H - 1, bg);
+                graphics.fill(lx + 1, ry + 1, lx + lw - 8, ry + ROW_H - 1, bg);
                 if (selected) {
                     graphics.fill(lx + 1, ry + 1, lx + 3, ry + ROW_H - 1, COL_BORDER);
                 }
@@ -181,14 +183,6 @@ public final class ScepterSpaceVaultScreen extends Screen {
                 String sub = meta.blockCount() + " 方块 · " + meta.entityCount() + " 实体";
                 graphics.drawString(this.font, title, lx + 7, ry + 4, selected ? COL_TEXT_MAIN : COL_TEXT_TITLE, false);
                 graphics.drawString(this.font, sub, lx + 7, ry + 15, selected ? COL_TEXT_VIOLET : COL_TEXT_MUTED, false);
-            }
-
-            if (list.size() > VISIBLE_ROWS) {
-                int trackH = lh - 4;
-                int barH = Math.max(18, trackH * VISIBLE_ROWS / list.size());
-                int barY = ly + 2 + (trackH - barH) * scrollOffset / maxScroll;
-                graphics.fill(lx + lw - 4, ly + 2, lx + lw - 1, ly + lh - 2, 0x66403018);
-                graphics.fill(lx + lw - 4, barY, lx + lw - 1, barY + barH, COL_BORDER);
             }
         }
 
@@ -255,6 +249,7 @@ public final class ScepterSpaceVaultScreen extends Screen {
                 Component.translatable("gui.ae2_lunyi.scepter.back"));
         drawChip(graphics, okX, btnY, btnW, btnH, mouseX, mouseY, true,
                 Component.translatable("gui.ae2_lunyi.scepter.confirm"));
+        super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     private String trimToWidth(String text, int maxWidth) {
@@ -275,7 +270,8 @@ public final class ScepterSpaceVaultScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button != 0) return false;
         int px = panelLeft();
         int py = panelTop();
         int lx = listLeft();
@@ -286,7 +282,7 @@ public final class ScepterSpaceVaultScreen extends Screen {
 
         // 点击列表行选择样本
         List<SpaceSnapshotMeta> list = ScepterSpaceCache.get();
-        if (hit(mouseX, mouseY, lx, ly, lw - 6, listHeight())) {
+        if (hit(mouseX, mouseY, lx, ly, lw - 8, listHeight())) {
             int row = (int) ((mouseY - ly) / ROW_H);
             int idx = scrollOffset + row;
             if (idx >= 0 && idx < list.size()) {
@@ -334,7 +330,7 @@ public final class ScepterSpaceVaultScreen extends Screen {
             this.onClose();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return false;
     }
 
     @Override

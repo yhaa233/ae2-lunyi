@@ -1,0 +1,11 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 32,
+    "separation": 8,
+    "salt": 184371259
+  },
+  "structures": [
+    { "structure": "ae2_lunyi:prism_impact", "weight": 1 }
+  ]
+}

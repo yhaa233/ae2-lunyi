@@ -11,6 +11,8 @@ import appeng.api.stacks.AEItemKey;
 import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.item.GoldenScepterItem;
+import com.dianzhong.lunyi.item.MultiblockBuilderItem;
+import com.dianzhong.lunyi.item.BuilderMaterials;
 import com.dianzhong.lunyi.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -18,6 +20,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
@@ -31,7 +34,8 @@ final class Ae2ScepterLink {
     private static final IGridLinkableHandler LINKABLE_HANDLER = new IGridLinkableHandler() {
         @Override
         public boolean canLink(ItemStack stack) {
-            return ModItems.GOLDEN_SCEPTER.isBound() && stack.is(ModItems.GOLDEN_SCEPTER.get());
+            return stack.getItem() instanceof MultiblockBuilderItem
+                    || ModItems.GOLDEN_SCEPTER.isBound() && stack.is(ModItems.GOLDEN_SCEPTER.get());
         }
 
         @Override
@@ -51,8 +55,30 @@ final class Ae2ScepterLink {
 
     private Ae2ScepterLink() {}
 
+    @Nullable
+    static BuilderMaterials.Stock builderStock(ServerPlayer player, GlobalPos link) {
+        var point = PrismAeNode.accessPoint(player.serverLevel().getServer(),link);
+        var grid = point == null ? null : point.getGrid();
+        if (grid == null || !grid.getEnergyService().isNetworkPowered()) return null;
+        var storage = grid.getStorageService().getInventory();
+        var source = IActionSource.ofPlayer(player);
+        return new BuilderMaterials.Stock() {
+            public int take(Item item, int count, boolean simulate) {
+                if (!point.isActive() || point.getGrid() != grid || !grid.getEnergyService().isNetworkPowered()) return 0;
+                return (int)storage.extract(AEItemKey.of(item),count,
+                        simulate ? Actionable.SIMULATE : Actionable.MODULATE,source);
+            }
+
+            public int putBack(Item item, int count) {
+                return (int)storage.insert(AEItemKey.of(item),count,Actionable.MODULATE,source);
+            }
+        };
+    }
+
     /** 向 AE2 注册「世界权柄」可放入原版 ME 无线访问点进行绑定。 */
     static void registerGridLinkable() {
+        if (ModItems.PRISM_BUILDER.isBound()) GridLinkables.register(ModItems.PRISM_BUILDER.get(), LINKABLE_HANDLER);
+        if (ModItems.MULTIBLOCK_BUILDER.isBound()) GridLinkables.register(ModItems.MULTIBLOCK_BUILDER.get(), LINKABLE_HANDLER);
         if (ModItems.GOLDEN_SCEPTER.isBound()) {
             GridLinkables.register(ModItems.GOLDEN_SCEPTER.get(), LINKABLE_HANDLER);
             ae2lunyi.LOGGER.info("Registered Authority of the World with AE2 GridLinkables");
@@ -61,11 +87,9 @@ final class Ae2ScepterLink {
 
     /** 潜行右键 AE2 原版无线访问点时直接绑定。 */
     static boolean tryBindBlock(Level level, BlockPos pos, ItemStack stack) {
-        if (!ModItems.GOLDEN_SCEPTER.isBound() || !stack.is(ModItems.GOLDEN_SCEPTER.get())) {
-            return false;
-        }
+        if (!LINKABLE_HANDLER.canLink(stack)) return false;
         BlockEntity be = level.getBlockEntity(pos);
-        if (!(be instanceof WirelessAccessPointBlockEntity)) {
+        if (!(be instanceof appeng.api.implementations.blockentities.IWirelessAccessPoint)) {
             return false;
         }
         if (!level.isClientSide()) {
@@ -100,6 +124,69 @@ final class Ae2ScepterLink {
         long inserted = grid.getStorageService().getInventory().insert(
                 key, amount, Actionable.MODULATE, IActionSource.ofPlayer(player));
         return Math.min(amount, Math.max(0L, inserted));
+    }
+
+    /**
+     * 原子化从「世界权柄」绑定的 AE2 终端网络批量扣除物品（用于破坏权能回溯挖掘）。
+     * 先对全部需求执行 {@link Actionable#SIMULATE} 校验；全部满足后再执行 {@link Actionable#MODULATE}，
+     * 如扣除中途发生并发不足则自动全额回滚已扣除的物品，保证绝不丢物品、不半扣。
+     */
+    static Ae2Compat.LinkedExtractResult extractBatchFromLinkedNetwork(
+            ServerPlayer player, ItemStack scepter, java.util.List<Ae2Compat.ItemRequirement> requirements) {
+        GlobalPos linked = GoldenScepterItem.getAeLinkPos(scepter);
+        if (linked == null) {
+            return Ae2Compat.LinkedExtractResult.unbound();
+        }
+        IGrid grid = resolveGrid(player.getServer(), linked);
+        if (grid == null || !grid.getEnergyService().isNetworkPowered()) {
+            return Ae2Compat.LinkedExtractResult.offline();
+        }
+        if (requirements == null || requirements.isEmpty()) {
+            return Ae2Compat.LinkedExtractResult.success();
+        }
+
+        var storage = grid.getStorageService().getInventory();
+        var source = IActionSource.ofPlayer(player);
+
+        // 将相同 AEItemKey 合并计数，防止重复条目在 simulate 阶段重复计入同一份库存
+        var merged = new java.util.LinkedHashMap<AEItemKey, Long>();
+        var templates = new java.util.HashMap<AEItemKey, ItemStack>();
+        for (var req : requirements) {
+            if (req == null || req.template().isEmpty() || req.amount() <= 0L) continue;
+            AEItemKey key = AEItemKey.of(req.template());
+            if (key == null) continue;
+            merged.merge(key, req.amount(), Long::sum);
+            templates.putIfAbsent(key, req.template());
+        }
+        if (merged.isEmpty()) {
+            return Ae2Compat.LinkedExtractResult.success();
+        }
+
+        // 第一阶段：全量模拟扣除校验
+        for (var entry : merged.entrySet()) {
+            long needed = entry.getValue();
+            long sim = storage.extract(entry.getKey(), needed, Actionable.SIMULATE, source);
+            if (sim < needed) {
+                return Ae2Compat.LinkedExtractResult.insufficient(templates.get(entry.getKey()), needed - sim);
+            }
+        }
+
+        // 第二阶段：实际扣除，如发生并发短缺则全额退回
+        var deducted = new java.util.ArrayList<java.util.Map.Entry<AEItemKey, Long>>(merged.size());
+        for (var entry : merged.entrySet()) {
+            long needed = entry.getValue();
+            long got = storage.extract(entry.getKey(), needed, Actionable.MODULATE, source);
+            if (got > 0L) {
+                deducted.add(java.util.Map.entry(entry.getKey(), got));
+            }
+            if (got < needed) {
+                for (var prev : deducted) {
+                    storage.insert(prev.getKey(), prev.getValue(), Actionable.MODULATE, source);
+                }
+                return Ae2Compat.LinkedExtractResult.insufficient(templates.get(entry.getKey()), needed - got);
+            }
+        }
+        return Ae2Compat.LinkedExtractResult.success();
     }
 
     @Nullable

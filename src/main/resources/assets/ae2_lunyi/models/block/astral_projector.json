@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "ae2_lunyi:block/orbital_core",
+    "side": "ae2_lunyi:block/precision_assembly"
+  }
+}

@@ -5,8 +5,11 @@ import com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority;
 import com.dianzhong.lunyi.item.GoldenScepterItem.DestructionOutput;
 import com.dianzhong.lunyi.item.GoldenScepterItem.DestructionSettings;
 import com.dianzhong.lunyi.network.ScepterCreationConfigPayload;
+import com.dianzhong.lunyi.network.ScepterDestructionActionPayload;
 import com.dianzhong.lunyi.network.ScepterDestructionConfigPayload;
+import com.dianzhong.lunyi.network.ScepterDestructionUndoInfoPayload;
 import com.dianzhong.lunyi.registry.ModItems;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,7 +28,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class ScepterDestructionConfigScreen extends Screen {
     private static final int PANEL_W = 368;
-    private static final int PANEL_H = 272;
+    private static final int PANEL_H = 316;
     private static final int[] LEVEL_PRESETS = {1, 5, 50, 100, 255};
 
     private static final int COL_BG = 0xEA171006;
@@ -49,6 +52,7 @@ public final class ScepterDestructionConfigScreen extends Screen {
     private DestructionOutput outputMode;
     private boolean clearSelectionPending = false;
     private boolean draggingSlider = false;
+    private long rollbackConfirmUntilMs = 0L;
 
     public ScepterDestructionConfigScreen(InteractionHand hand, ItemStack stack) {
         super(Component.translatable("gui.ae2_lunyi.scepter.destr_config_title"));
@@ -59,6 +63,13 @@ public final class ScepterDestructionConfigScreen extends Screen {
         this.fortuneLevel = ds.fortuneLevel();
         this.autoSmelt = ds.autoSmelt();
         this.outputMode = ds.outputMode();
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        PacketDistributor.sendToServer(
+                ScepterDestructionActionPayload.requestUndoInfo(hand == InteractionHand.OFF_HAND));
     }
 
     private int panelLeft() {
@@ -269,6 +280,53 @@ public final class ScepterDestructionConfigScreen extends Screen {
         Component controlsHint = Component.translatable("gui.ae2_lunyi.scepter.destr.controls_hint", execKeyName);
         graphics.drawString(this.font, controlsHint, sx + 8, cardY + 54, COL_TEXT_WARN, false);
 
+        // 第 5 区域：最近挖掘记录与回溯挖掘操作卡片
+        int undoY = cardY + cardH + 6;
+        int undoH = 38;
+        graphics.fill(sx - 1, undoY - 1, sx + sw + 1, undoY + undoH + 1, COL_SUB_BORDER);
+        graphics.fill(sx, undoY, sx + sw, undoY + undoH, COL_CARD_BG);
+
+        ScepterDestructionUndoInfoPayload undoInfo = ScepterDestructionUndoInfoPayload.clientLatest();
+        int rbW = 84;
+        int rbH = 24;
+        int rbX = sx + sw - rbW - 6;
+        int rbY = undoY + (undoH - rbH) / 2;
+        int maxUndoTextW = rbX - (sx + 12);
+
+        if (undoInfo.hasRecord()) {
+            String dimShort = undoInfo.dimension().contains(":")
+                    ? undoInfo.dimension().substring(undoInfo.dimension().indexOf(':') + 1)
+                    : undoInfo.dimension();
+            Component line1 = Component.translatable("gui.ae2_lunyi.scepter.destr.undo_summary",
+                    undoInfo.spanX(), undoInfo.spanY(), undoInfo.spanZ(), undoInfo.minedBlocks(), dimShort);
+            Component line2 = Component.translatable("gui.ae2_lunyi.scepter.destr.undo_items",
+                    undoInfo.deliveredItems(), undoInfo.uniqueItemTypes());
+            drawEllipsized(graphics, line1, sx + 8, undoY + 7, maxUndoTextW, COL_TEXT_TITLE);
+            drawEllipsized(graphics, line2, sx + 8, undoY + 21, maxUndoTextW, COL_TEXT_MUTED);
+
+            boolean confirming = Util.getMillis() < rollbackConfirmUntilMs;
+            boolean hoverRb = hit(mouseX, mouseY, rbX, rbY, rbW, rbH);
+            int rbBorder = confirming ? 0xFFFF6464 : (hoverRb ? COL_BORDER : 0xFFC78436);
+            int rbBg = confirming ? 0xE6781E1E : (hoverRb ? 0xE65C3210 : 0xD83B200B);
+            graphics.fill(rbX - 1, rbY - 1, rbX + rbW + 1, rbY + rbH + 1, rbBorder);
+            graphics.fill(rbX, rbY, rbX + rbW, rbY + rbH, rbBg);
+            Component rbLabel = Component.translatable(confirming
+                    ? "gui.ae2_lunyi.scepter.destr.rollback_confirm"
+                    : "gui.ae2_lunyi.scepter.destr.rollback_btn");
+            graphics.drawCenteredString(this.font, rbLabel, rbX + rbW / 2, rbY + (rbH - 8) / 2,
+                    confirming ? 0xFFFFEFEF : COL_TEXT_MAIN);
+        } else {
+            drawEllipsized(graphics, Component.translatable("gui.ae2_lunyi.scepter.destr.undo_empty"),
+                    sx + 8, undoY + 7, maxUndoTextW, COL_TEXT_MUTED);
+            drawEllipsized(graphics, Component.translatable("gui.ae2_lunyi.scepter.destr.undo_empty_hint"),
+                    sx + 8, undoY + 21, maxUndoTextW, 0xFF8C7A58);
+            graphics.fill(rbX - 1, rbY - 1, rbX + rbW + 1, rbY + rbH + 1, 0xFF4F3E22);
+            graphics.fill(rbX, rbY, rbX + rbW, rbY + rbH, 0xB8181209);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.scepter.destr.rollback_btn"),
+                    rbX + rbW / 2, rbY + (rbH - 8) / 2, 0xFF6B5C42);
+        }
+
         // 底部按钮：返回轮盘 / 确定
         int btnY = py + PANEL_H - 30;
         int btnW = 104;
@@ -279,6 +337,14 @@ public final class ScepterDestructionConfigScreen extends Screen {
                 Component.translatable("gui.ae2_lunyi.scepter.back"));
         drawChip(graphics, okX, btnY, btnW, btnH, mouseX, mouseY, true,
                 Component.translatable("gui.ae2_lunyi.scepter.confirm"));
+    }
+
+    private void drawEllipsized(GuiGraphics graphics, Component text, int x, int y, int maxW, int color) {
+        String s = text.getString();
+        if (maxW > 12 && this.font.width(s) > maxW) {
+            s = this.font.plainSubstrByWidth(s, maxW - 6) + "..";
+        }
+        graphics.drawString(this.font, s, x, y, color, false);
     }
 
     private void drawChip(GuiGraphics graphics, int x, int y, int w, int h,
@@ -369,6 +435,29 @@ public final class ScepterDestructionConfigScreen extends Screen {
             clearSelectionPending = true;
             saveAndSend(true);
             playClick();
+            return true;
+        }
+
+        // 回溯挖掘按钮（二次点击确认）
+        int undoY = cardY + 68 + 6;
+        int rbW = 84;
+        int rbH = 24;
+        int rbX = sx + sw - rbW - 6;
+        int rbY = undoY + (38 - rbH) / 2;
+        if (hit(mouseX, mouseY, rbX, rbY, rbW, rbH)) {
+            ScepterDestructionUndoInfoPayload undoInfo = ScepterDestructionUndoInfoPayload.clientLatest();
+            if (undoInfo.hasRecord()) {
+                playClick();
+                long now = Util.getMillis();
+                if (now < rollbackConfirmUntilMs) {
+                    rollbackConfirmUntilMs = 0L;
+                    PacketDistributor.sendToServer(
+                            ScepterDestructionActionPayload.rollback(hand == InteractionHand.OFF_HAND));
+                    this.onClose();
+                } else {
+                    rollbackConfirmUntilMs = now + 5000L;
+                }
+            }
             return true;
         }
 

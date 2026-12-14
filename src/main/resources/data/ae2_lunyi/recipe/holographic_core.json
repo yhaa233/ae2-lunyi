@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "OEO",
+    "EOE",
+    "OEO"
+  ],
+  "key": {
+    "O": {
+      "item": "ae2_lunyi:orbital_casing"
+    },
+    "E": {
+      "item": "ae2_lunyi:orbital_core"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:holographic_core",
+    "count": 1
+  }
+}

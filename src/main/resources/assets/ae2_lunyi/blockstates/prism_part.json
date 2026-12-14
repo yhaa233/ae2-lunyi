@@ -1,0 +1,5 @@
+{ "variants": {
+  "port=0": { "model": "ae2_lunyi:block/prism_core" },
+  "port=1": { "model": "ae2_lunyi:block/prism_me_port" },
+  "port=2": { "model": "ae2_lunyi:block/prism_fe_port" }
+} }

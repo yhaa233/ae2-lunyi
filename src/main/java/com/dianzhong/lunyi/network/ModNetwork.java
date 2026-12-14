@@ -136,10 +136,21 @@ public final class ModNetwork {
                                     } else if (payload.action() == ScepterDestructionActionPayload.ACTION_EXPAND) {
                                         com.dianzhong.lunyi.item.GoldenScepterItem.adjustDestructionSelection(
                                                 sp, hand, payload.facing(), payload.delta());
+                                    } else if (payload.action() == ScepterDestructionActionPayload.ACTION_REQUEST_UNDO_INFO) {
+                                        com.dianzhong.lunyi.item.DestructionExcavator.syncUndoInfo(sp);
+                                    } else if (payload.action() == ScepterDestructionActionPayload.ACTION_ROLLBACK) {
+                                        com.dianzhong.lunyi.item.DestructionExcavator.handleRollback(sp, hand);
                                     }
                                 }
                             }
                         })
+                .playToClient(ScepterDestructionUndoInfoPayload.TYPE, ScepterDestructionUndoInfoPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                ScepterDestructionUndoInfoPayload.acceptClient(payload);
+                            }
+                        }))
                 .playToServer(ScepterExecutePayload.TYPE, ScepterExecutePayload.STREAM_CODEC,
                         (payload, context) -> {
                             if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
@@ -369,6 +380,49 @@ public final class ModNetwork {
                                 com.dianzhong.lunyi.block.WheelchairCpuBlock.uploadAllPatterns(player, core);
                             }
                         })
+                .playToClient(AstralJeiRecipesPayload.TYPE, AstralJeiRecipesPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ClientSetup.acceptAstralJeiRecipes(payload);
+                            }
+                        }))
+                .playToServer(AstralPatternActionPayload.TYPE, AstralPatternActionPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            if (player.containerMenu instanceof com.dianzhong.lunyi.block.HolographicCoreMenu menu) {
+                                switch (payload.action()) {
+                                    case AstralPatternActionPayload.ACTION_SET_SEARCH ->
+                                            menu.setSearchQuery(payload.query());
+                                    case AstralPatternActionPayload.ACTION_MIGRATE_NETWORK ->
+                                            menu.migrateNetworkPatterns(player);
+                                    case AstralPatternActionPayload.ACTION_IMPORT_INVENTORY ->
+                                            menu.importInventoryPatterns(player);
+                                    default -> {}
+                                }
+                            }
+                        })
+                .playToServer(AstralBiologyActionPayload.TYPE, AstralBiologyActionPayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            Player player = context.player();
+                            if (player.containerMenu instanceof com.dianzhong.lunyi.block.HolographicCoreMenu menu) {
+                                menu.handleBiologyAction(player, payload);
+                            }
+                        })
+                .playToClient(AstralBiologySyncPayload.TYPE, AstralBiologySyncPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ClientSetup.acceptAstralBiologySync(payload);
+                            }
+                        }))
+                .playToClient(AstralResearchSyncPayload.TYPE, AstralResearchSyncPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.loading.FMLEnvironment.dist
+                                    == net.neoforged.api.distmarker.Dist.CLIENT) {
+                                com.dianzhong.lunyi.client.ClientSetup.acceptAstralResearchSync(payload.stargateUnlocked());
+                            }
+                        }))
                 .playToServer(OpenPatternStorePayload.TYPE, OpenPatternStorePayload.STREAM_CODEC,
                         (payload, context) -> {
                             Player player = context.player();
@@ -385,5 +439,19 @@ public final class ModNetwork {
                                         });
                             }
                         });
+        event.registrar("1").optional()
+                .playToServer(ConfirmLongCraftPayload.TYPE, ConfirmLongCraftPayload.STREAM_CODEC,
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (net.neoforged.fml.ModList.get().isLoaded("ae2")
+                                    && context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                com.dianzhong.lunyi.compat.ae2.LongCraftAmountHelper.handleServerConfirm(
+                                        sp,
+                                        payload.containerId(),
+                                        payload.amount(),
+                                        payload.craftMissingAmount(),
+                                        payload.autoStart()
+                                );
+                            }
+                        }));
     }
 }

@@ -1,0 +1,41 @@
+{
+  "textures": {
+    "rim": "ae2_lunyi:block/prism_abyss",
+    "port": "ae2_lunyi:block/prism_rose",
+    "particle": "#port"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        -2,
+        0
+      ],
+      "to": [
+        16,
+        2,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#port"
+        },
+        "up": {
+          "texture": "#rim"
+        },
+        "north": {
+          "texture": "#rim"
+        },
+        "south": {
+          "texture": "#rim"
+        },
+        "east": {
+          "texture": "#rim"
+        },
+        "west": {
+          "texture": "#rim"
+        }
+      }
+    }
+  ]
+}

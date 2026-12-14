@@ -22,6 +22,22 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public class Config {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
+    public static final ModConfigSpec.BooleanValue PRISM_COURTYARD_VOID_PHASE_O = BUILDER
+            .comment("虹屿星海的庭院宝箱是否生成虚质相O。每次补货独立判定 0.02%，不影响银河之心。")
+            .define("prismCourtyardVoidPhaseO", true);
+
+    public static boolean prismCourtyardVoidPhaseO() {
+        return SPEC.isLoaded() ? PRISM_COURTYARD_VOID_PHASE_O.get() : PRISM_COURTYARD_VOID_PHASE_O.getDefault();
+    }
+
+    public static final ModConfigSpec.LongValue PRISM_JUMP_COST = BUILDER
+            .comment("星霓穹仪每次跃迁所需的 FE 等价值，默认 1G，上限 1T。AE 按 AE2 配置的比例折算。")
+            .defineInRange("prismJumpCost", 1_000_000_000L, 1L, 1_000_000_000_000L);
+
+    public static long prismJumpCost() {
+        return SPEC.isLoaded() ? PRISM_JUMP_COST.getAsLong() : PRISM_JUMP_COST.getDefault();
+    }
+
     // ------------------------------------------------------------------
     // 模板自带的示例项（保留以免影响启动日志，可忽略）
     // ------------------------------------------------------------------

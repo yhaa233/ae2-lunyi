@@ -10,6 +10,8 @@ import com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs;
 
 import com.dianzhong.lunyi.Config;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
+import com.dianzhong.lunyi.compat.ae2.AstralCpu;
+import com.dianzhong.lunyi.compat.ae2.HolographicCoreAeNode;
 import com.dianzhong.lunyi.compat.ae2.WheelchairProvider;
 import com.dianzhong.lunyi.compat.ae2.WheelchairCpu;
 import com.google.common.collect.ImmutableSet;
@@ -53,11 +55,19 @@ public abstract class CraftingServiceMixin {
                 if (child.craftingLogic.getLastLink() instanceof CraftingLink link) addLink(link);
             });
         }
+        for (var astralCore : grid.getMachines(HolographicCoreAeNode.class)) {
+            if (!astralCore.isIntegrated()) continue;
+            astralCore.splitJobs().forEach(child -> {
+                craftingCPUClusters.add(child);
+                if (child.craftingLogic.getLastLink() instanceof CraftingLink link) addLink(link);
+            });
+        }
     }
 
     @Inject(method = "onServerEndTick", at = @At("TAIL"))
     private void ae2lunyi$releaseFinishedJobs(CallbackInfo ci) {
         for (var core : grid.getMachines(WheelchairCpuBlockEntity.class)) core.splitJobs().prune();
+        for (var astralCore : grid.getMachines(HolographicCoreAeNode.class)) astralCore.splitJobs().prune();
     }
 
     // Decorate the completed list, including early returns from other installed CPU extensions.
@@ -66,24 +76,42 @@ public abstract class CraftingServiceMixin {
         var original = getCpus.call();
         boolean hasCore = !this.grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty();
         boolean hasWheelchair = !this.grid.getMachines(WheelchairProvider.class).isEmpty();
+        boolean hasAstral = HolographicCoreAeNode.hasActiveAstralCore(this.grid);
 
-        if (!Config.WHEELCHAIR_CPU_ENABLED.get() || (!hasCore && !hasWheelchair)) {
+        boolean addWheelchair = Config.WHEELCHAIR_CPU_ENABLED.get() && (hasCore || hasWheelchair);
+        if (!addWheelchair && !hasAstral) {
             return original;
         }
 
-        var pool = WheelchairCpu.pool(grid);
         var result = ImmutableSet.<ICraftingCPU>builder();
         for (ICraftingCPU cpu : original) {
             if (cpu instanceof SplitCraftingJobs.Cluster child && child.ae2lunyi$isJob() && !cpu.isBusy()) continue;
-            if (cpu.isBusy() || !WheelchairCpuBlockEntity.isOurCluster(grid, cpu)) result.add(cpu);
+            if (addWheelchair) {
+                if (cpu.isBusy() || !WheelchairCpuBlockEntity.isOurCluster(grid, cpu)) result.add(cpu);
+            } else {
+                result.add(cpu);
+            }
         }
-        result.addAll(pool.jobs());
-        result.add(pool.available());
+        if (addWheelchair) {
+            var pool = WheelchairCpu.pool(grid);
+            result.addAll(pool.jobs());
+            result.add(pool.available());
+        }
+        if (hasAstral) {
+            var astralPool = AstralCpu.pool(grid);
+            result.addAll(astralPool.jobs());
+            result.add(astralPool.available());
+        }
         return result.build();
     }
 
     @Inject(method = "hasCpu", at = @At("HEAD"), cancellable = true)
     private void ae2lunyi$hasSplitCpu(ICraftingCPU cpu, CallbackInfoReturnable<Boolean> cir) {
+        if (cpu instanceof AstralCpu astral) {
+            cir.setReturnValue(HolographicCoreAeNode.hasActiveAstralCore(this.grid)
+                    && AstralCpu.pool(this.grid).contains(astral));
+            return;
+        }
         if (cpu instanceof WheelchairCpu split) {
             cir.setReturnValue(Config.WHEELCHAIR_CPU_ENABLED.get()
                     && (!grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty()

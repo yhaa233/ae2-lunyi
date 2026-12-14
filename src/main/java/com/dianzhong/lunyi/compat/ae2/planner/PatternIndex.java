@@ -4,6 +4,7 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.stacks.AEKey;
 import appeng.me.service.CraftingService;
+import com.dianzhong.lunyi.compat.ae2.AstralCraftingProvider;
 import com.dianzhong.lunyi.compat.ae2.CoreCraftingProvider;
 import com.dianzhong.lunyi.compat.ae2.WheelchairProvider;
 import java.util.ArrayList;
@@ -33,7 +34,8 @@ public final class PatternIndex {
         for (var pattern : plan.patternTimes().keySet()) {
             boolean local = false;
             for (var provider : service.getProviders(pattern)) {
-                if (provider instanceof CoreCraftingProvider || provider instanceof WheelchairProvider) {
+                if (provider instanceof CoreCraftingProvider || provider instanceof WheelchairProvider
+                        || provider instanceof AstralCraftingProvider) {
                     local = true;
                     break;
                 }

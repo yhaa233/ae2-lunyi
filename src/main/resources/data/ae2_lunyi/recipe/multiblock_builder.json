@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "item": "ae2_lunyi:wheelchair_cpu"
+    },
+    {
+      "item": "ae2_lunyi:holographic_core"
+    }
+  ],
+  "result": {
+    "id": "ae2_lunyi:multiblock_builder",
+    "count": 1
+  }
+}

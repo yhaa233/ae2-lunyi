@@ -31,7 +31,7 @@ public final class PendingDeliveries {
     private static final int MAX_RETRIES = 5;
 
     private record Entry(IGrid grid, AEKey key, long amount, long lastTick, long createdAt, int retries,
-                         WheelchairCpu job) {
+                         FastCraftJob job) {
     }
 
     private static final List<Entry> ENTRIES = new ArrayList<>();
@@ -53,7 +53,7 @@ public final class PendingDeliveries {
         ENTRIES.add(new Entry(grid, key, amount, tick, tick, 0, null));
     }
 
-    static synchronized void addJob(IGrid grid, WheelchairCpu job, java.util.Map<AEKey, Long> outputs, long tick) {
+    static synchronized void addJob(IGrid grid, FastCraftJob job, java.util.Map<AEKey, Long> outputs, long tick) {
         job.awaiting(outputs.size());
         outputs.forEach((key, amount) -> ENTRIES.add(new Entry(grid, key, amount, tick, tick, 0, job)));
     }

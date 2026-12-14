@@ -1238,11 +1238,20 @@ public class GoldenScepterItem extends PickaxeItem {
         });
     }
 
-    /** 收集当前世界（含全部模组与数据包）已注册的所有结构 ID，按字母排序。 */
+    // Older standalone packs also registered this blueprint as a jigsaw structure.
+    private static final ResourceLocation PRISM_ASCENT = ResourceLocation.parse("ae2_lunyi:prism_ascent");
+    private static final ResourceLocation PRISM_IMPACT = ResourceLocation.parse("ae2_lunyi:prism_impact");
+
+    private static boolean excludedStructure(ResourceLocation key) {
+        return PRISM_ASCENT.equals(key) || PRISM_IMPACT.equals(key);
+    }
+
+    /** 收集当前世界可由权杖召唤的结构 ID，按字母排序。 */
     public static List<String> collectRegisteredStructures(ServerLevel level) {
         var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
         List<String> ids = new ArrayList<>();
         for (ResourceLocation key : registry.keySet()) {
+            if (excludedStructure(key)) continue;
             ids.add(key.toString());
         }
         ids.sort(Comparator.naturalOrder());
@@ -1787,7 +1796,7 @@ public class GoldenScepterItem extends PickaxeItem {
     @Nullable
     public static Structure findStructure(ServerLevel level, String structureId) {
         ResourceLocation id = ResourceLocation.tryParse(structureId);
-        if (id == null) return null;
+        if (id == null || excludedStructure(id)) return null;
         return level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(id);
     }
 

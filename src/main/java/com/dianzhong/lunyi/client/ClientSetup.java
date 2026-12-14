@@ -4,6 +4,7 @@ import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.entity.WheelchairEntity;
 import com.dianzhong.lunyi.network.DismountPayload;
 import com.dianzhong.lunyi.network.OpenTerminalPayload;
+import com.dianzhong.lunyi.registry.ModBlocks;
 import com.dianzhong.lunyi.registry.ModEntities;
 
 import net.minecraft.client.Minecraft;
@@ -30,6 +31,29 @@ public final class ClientSetup {
 
     public static void showCraftPlan(com.dianzhong.lunyi.network.CraftPlanPayload payload) {
         Minecraft.getInstance().setScreen(new CraftPlanScreen(payload));
+    }
+
+    public static void acceptAstralJeiRecipes(com.dianzhong.lunyi.network.AstralJeiRecipesPayload payload) {
+        if (net.neoforged.fml.ModList.get().isLoaded("jei")) {
+            com.dianzhong.lunyi.compat.jei.AstralJeiSync.acceptPayload(payload);
+        }
+    }
+
+    public static void acceptAstralResearchSync(boolean stargateUnlocked) {
+        com.dianzhong.lunyi.block.AstralResearchData.setClientStargateUnlocked(stargateUnlocked);
+        if (net.neoforged.fml.ModList.get().isLoaded("jei")) {
+            com.dianzhong.lunyi.compat.jei.AstralJeiSync.syncResearchVisibility();
+        }
+    }
+
+    public static void acceptAstralBiologySync(com.dianzhong.lunyi.network.AstralBiologySyncPayload payload) {
+        acceptAstralResearchSync(payload.stargateUnlocked());
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null
+                && mc.player.containerMenu instanceof com.dianzhong.lunyi.block.HolographicCoreMenu menu
+                && menu.containerId == payload.containerId()) {
+            menu.applyBiologySync(payload);
+        }
     }
 
     /** 待延迟 3 tick 二次刷新的区块区域（等异步光照到达后再重建一次网格，彻底消除黑块与边界残影）。 */
@@ -69,6 +93,11 @@ public final class ClientSetup {
         private ModBus() {}
 
         @SubscribeEvent
+        static void onDimensionEffects(net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent event) {
+            event.register(com.dianzhong.lunyi.world.PrismRealm.ID, new PrismSky());
+        }
+
+        @SubscribeEvent
         static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
             event.registerLayerDefinition(WheelchairModel.LAYER_LOCATION, WheelchairModel::createBodyLayer);
         }
@@ -76,6 +105,10 @@ public final class ClientSetup {
         @SubscribeEvent
         static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
             event.registerEntityRenderer(ModEntities.WHEELCHAIR.get(), WheelchairRenderer::new);
+            event.registerBlockEntityRenderer(ModBlocks.HOLOGRAPHIC_CORE_BE.get(), context -> new HolographicCoreRenderer());
+            event.registerBlockEntityRenderer(ModBlocks.ASTRAL_PROJECTOR_BE.get(), context -> new AstralGlobeRenderer());
+            event.registerBlockEntityRenderer(ModBlocks.PRISM_CORE_BE.get(), context -> new PrismRenderer());
+            event.registerBlockEntityRenderer(ModBlocks.PRISM_RIFT_BE.get(), context -> new PrismRenderer.ReturnRift());
         }
 
         @SubscribeEvent
@@ -93,11 +126,21 @@ public final class ClientSetup {
         static void onRegisterShaders(net.neoforged.neoforge.client.event.RegisterShadersEvent event) {
             YaoriShaders.register(event);
             MuchuShaders.register(event);
+            AstralGlobeRenderer.register(event);
         }
 
         @SubscribeEvent
         static void onRegisterClientExtensions(
                 net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) {
+            event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
+                private HolographicCoreRenderer renderer;
+
+                @Override
+                public HolographicCoreRenderer getCustomRenderer() {
+                    if (renderer == null) renderer = new HolographicCoreRenderer();
+                    return renderer;
+                }
+            }, ModBlocks.HOLOGRAPHIC_CORE_ITEM.get());
             event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
                 @Override
                 public net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer getCustomRenderer() {
@@ -121,10 +164,13 @@ public final class ClientSetup {
         @SubscribeEvent
         static void onBakingCompleted(net.neoforged.neoforge.client.event.ModelEvent.BakingCompleted event) {
             ScepterProjectionRenderer.clear();
+            BuilderProjection.clear();
         }
 
         @SubscribeEvent
         static void onModifyBakingResult(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult event) {
+            var coreModel = net.minecraft.client.resources.model.ModelResourceLocation.inventory(ModBlocks.HOLOGRAPHIC_CORE.getId());
+            event.getModels().computeIfPresent(coreModel, (id, model) -> new YaoriBakedModel(model));
             var yaoriModelId = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "yaori"));
             var original = event.getModels().get(yaoriModelId);
@@ -151,9 +197,12 @@ public final class ClientSetup {
         /** 注册轮椅自己的 AE2 终端界面（装了 AE2 才有意义）。 */
         @SubscribeEvent
         static void onRegisterMenuScreens(net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) {
-            // 样板仓：普通容器界面
+            // 样板仓与全息矩阵核心：普通容器界面
             event.register(com.dianzhong.lunyi.registry.ModMenus.PATTERN_STORE.get(),
                     com.dianzhong.lunyi.compat.ae2.PatternStoreScreen::new);
+            event.register(com.dianzhong.lunyi.registry.ModMenus.HOLOGRAPHIC_CORE.get(),
+                    HolographicCoreScreen::new);
+            event.register(com.dianzhong.lunyi.registry.ModMenus.PRISM.get(),PrismScreen::new);
 
             if (!com.dianzhong.lunyi.compat.ae2.Ae2Compat.isAvailable()) {
                 return;
@@ -172,6 +221,22 @@ public final class ClientSetup {
         private GameBus() {}
 
         @SubscribeEvent
+        static void onPrismSky(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
+            PrismSky.renderOverlay(event);
+        }
+
+        // 旧存档中的全息核心只有方块状态。仅在客户端补齐渲染所需的方块实体。
+        @SubscribeEvent
+        static void onChunkLoad(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
+            if (event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk
+                    && chunk.getLevel().isClientSide()) {
+                var core = ModBlocks.HOLOGRAPHIC_CORE.get();
+                chunk.findBlocks(state -> state.is(core), (pos, state) ->
+                        chunk.getBlockEntity(pos.immutable(), net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.IMMEDIATE));
+            }
+        }
+
+        @SubscribeEvent
         static void onClientTick(ClientTickEvent.Post event) {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player == null) {
@@ -187,6 +252,9 @@ public final class ClientSetup {
                 tryOpenMuchuRadial(minecraft);
             }
             ScepterTimeStatusCache.clientTick();
+            if (net.neoforged.fml.ModList.get().isLoaded("jei")) {
+                com.dianzhong.lunyi.compat.jei.AstralJeiSync.clientTick();
+            }
             for (int i = PENDING_CHUNK_REFRESHES.size() - 1; i >= 0; i--) {
                 DelayedRefresh entry = PENDING_CHUNK_REFRESHES.get(i);
                 if (entry.ticksLeft() <= 1) {
@@ -296,10 +364,19 @@ public final class ClientSetup {
 
         @SubscribeEvent
         static void onClientLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+            AstralGlobeRenderer.clear();
+            com.dianzhong.lunyi.block.AstralResearchData.clearClientState();
+            PrismRenderer.clear();
+            PrismSky.clear();
             ScepterStructureCache.clear();
             ScepterSpaceCache.clear();
             ScepterProjectionRenderer.clear();
+            BuilderProjection.clear();
             ScepterTimeStatusCache.clear();
+            com.dianzhong.lunyi.network.ScepterDestructionUndoInfoPayload.clearClient();
+            if (net.neoforged.fml.ModList.get().isLoaded("jei")) {
+                com.dianzhong.lunyi.compat.jei.AstralJeiSync.clear();
+            }
             PENDING_CHUNK_REFRESHES.clear();
         }
 

@@ -1,0 +1,6 @@
+{
+  "type": "ae2_lunyi:prism_impact",
+  "biomes": "#minecraft:is_overworld",
+  "spawn_overrides": {},
+  "step": "top_layer_modification"
+}

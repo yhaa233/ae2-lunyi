@@ -68,6 +68,10 @@ public final class WheelchairTermTransferHandler
         if (holder == null) {
             return helper.createInternalError();
         }
+        if (holder.value() instanceof com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe locked
+                && !locked.isUnlocked(player.level())) {
+            return helper.createUserErrorWithTooltip(Component.translatable("jei.ae2_lunyi.research_locked"));
+        }
         Map<Integer, Ingredient> guiMap = helper.getGuiSlotIndexToIngredientMap(holder);
         if (guiMap.isEmpty()) {
             return helper.createInternalError();

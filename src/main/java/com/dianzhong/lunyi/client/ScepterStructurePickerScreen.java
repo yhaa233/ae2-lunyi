@@ -88,6 +88,8 @@ public final class ScepterStructurePickerScreen extends Screen {
         this.searchBox.setValue("");
         this.searchBox.setResponder(this::rebuildFilter);
         this.addRenderableWidget(this.searchBox);
+        this.addRenderableWidget(new ScepterListScrollbar(leftColX() + LEFT_W, listTop(), listHeight(), visibleRows(),
+                () -> filtered.size(), () -> scrollOffset, value -> scrollOffset = value));
         this.setInitialFocus(this.searchBox);
         rebuildFilter("");
 
@@ -187,7 +189,7 @@ public final class ScepterStructurePickerScreen extends Screen {
         int rows = visibleRows();
         int totalCount = ScepterStructureCache.getStructures().size();
         String countText = filtered.size() + " / " + totalCount;
-        graphics.drawString(this.font, countText, lx + LEFT_W - this.font.width(countText), top + 10, 0xFFB89E70, false);
+        graphics.drawString(this.font, countText, left + PANEL_W - 12 - this.font.width(countText), top + 10, 0xFFB89E70, false);
 
         graphics.fill(lx - 1, ly - 1, lx + LEFT_W + 1, ly + lh + 1, 0xFF7A5B2C);
         graphics.fill(lx, ly, lx + LEFT_W, ly + lh, 0xDD110B04);
@@ -218,14 +220,6 @@ public final class ScepterStructurePickerScreen extends Screen {
                 graphics.drawString(this.font, trimToWidth(id, leftContentW - 14), lx + 7, ry + 11,
                         isSelected ? 0xFFFFD66B : 0xFF9C845E, false);
             }
-        }
-        if (filtered.size() > rows) {
-            int barX = lx + LEFT_W - 6;
-            graphics.fill(barX, ly + 1, barX + 4, ly + lh - 1, 0x88241809);
-            int thumbH = Math.max(16, lh * rows / filtered.size());
-            int maxScroll = Math.max(1, filtered.size() - rows);
-            int thumbY = ly + 1 + (lh - 2 - thumbH) * scrollOffset / maxScroll;
-            graphics.fill(barX, thumbY, barX + 4, thumbY + thumbH, 0xFFDCA842);
         }
 
         // 右侧：当前已选结构展示栏（单选）

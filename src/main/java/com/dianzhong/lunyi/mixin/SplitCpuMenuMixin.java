@@ -6,7 +6,7 @@ import appeng.menu.AEBaseMenu;
 import appeng.menu.me.crafting.CraftingCPUMenu;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
-import com.dianzhong.lunyi.compat.ae2.WheelchairCpu;
+import com.dianzhong.lunyi.compat.ae2.FastCraftJob;
 import java.util.List;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(CraftingCPUMenu.class)
 public abstract class SplitCpuMenuMixin extends AEBaseMenu {
-    @Unique private WheelchairCpu ae2lunyi$selected;
+    @Unique private FastCraftJob ae2lunyi$selected;
     @Unique private long ae2lunyi$lastProgress;
 
     protected SplitCpuMenuMixin(MenuType<?> type, int id, Inventory inventory, Object host) {
@@ -30,7 +30,7 @@ public abstract class SplitCpuMenuMixin extends AEBaseMenu {
         if (ae2lunyi$selected != null && cpu == null && isServerSide()) {
             sendPacketToClient(new CraftingStatusPacket(containerId, CraftingStatus.EMPTY));
         }
-        ae2lunyi$selected = cpu instanceof WheelchairCpu split ? split : null;
+        ae2lunyi$selected = cpu instanceof FastCraftJob split ? split : null;
         ae2lunyi$lastProgress = -1;
     }
 

@@ -139,6 +139,373 @@ public final class Ae2Compat {
             logOnce("remove grid node", t);
         }
     }
+    /** 注册 AE2 相关的方块能力（例如全息矩阵核心的网格节点宿主）。 */
+    public static void registerCapabilities(IEventBus modEventBus) {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            HolographicCoreAeNode.registerCapabilities(modEventBus);
+            PrismAeNode.registerCapabilities(modEventBus);
+        } catch (Throwable t) {
+            logOnce("register AE2 capabilities", t);
+        }
+    }
+
+    public static com.dianzhong.lunyi.block.PrismCharge.Network prismNetwork(
+            com.dianzhong.lunyi.block.PrismCoreBlock.Core core) {
+        return isAvailable() ? new PrismAeNode(core) : null;
+    }
+
+    /** 为全息矩阵核心创建 AE2 网格节点桥对象（未装 AE2 时返回 null）。 */
+    @org.jetbrains.annotations.Nullable
+    public static Object createHolographicCoreNode(com.dianzhong.lunyi.block.HolographicCoreBlock.Core core) {
+        if (!isAvailable()) {
+            return null;
+        }
+        try {
+            return new HolographicCoreAeNode(core);
+        } catch (Throwable t) {
+            logOnce("create holographic core AE2 node", t);
+            return null;
+        }
+    }
+
+    public static void scheduleHolographicCoreNodeInit(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.scheduleInit();
+            }
+        } catch (Throwable t) {
+            logOnce("schedule holographic core AE2 node init", t);
+        }
+    }
+
+    public static void destroyHolographicCoreNode(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.destroy();
+            }
+        } catch (Throwable t) {
+            logOnce("destroy holographic core AE2 node", t);
+        }
+    }
+
+    public static void breakHolographicCoreSplitJobs(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.breakSplitJobs();
+            }
+        } catch (Throwable t) {
+            logOnce("break holographic core split crafting jobs", t);
+        }
+    }
+
+    public static void onHolographicCoreIntegratedChanged(@org.jetbrains.annotations.Nullable Object bridge,
+                                                          boolean integrated) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.onIntegratedChanged(integrated);
+            }
+        } catch (Throwable t) {
+            logOnce("sync holographic core AE2 formation state", t);
+        }
+    }
+
+    public static void requestAstralPatternsUpdate(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.requestPatternsUpdate();
+            }
+        } catch (Throwable t) {
+            logOnce("refresh astral pattern provider", t);
+        }
+    }
+
+    public static void setHolographicCoreOwner(@org.jetbrains.annotations.Nullable Object bridge, Player player) {
+        if (!isAvailable() || bridge == null || player == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.setOwner(player);
+            }
+        } catch (Throwable t) {
+            logOnce("set holographic core AE2 owner", t);
+        }
+    }
+
+    public static void saveHolographicCoreNode(@org.jetbrains.annotations.Nullable Object bridge,
+                                               net.minecraft.nbt.CompoundTag tag) {
+        saveHolographicCoreNode(bridge, tag, null);
+    }
+
+    public static void saveHolographicCoreNode(@org.jetbrains.annotations.Nullable Object bridge,
+                                               net.minecraft.nbt.CompoundTag tag,
+                                               @org.jetbrains.annotations.Nullable net.minecraft.core.HolderLookup.Provider registries) {
+        if (!isAvailable() || bridge == null || tag == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.saveToNbt(tag, registries);
+            }
+        } catch (Throwable t) {
+            logOnce("save holographic core AE2 node", t);
+        }
+    }
+
+    public static void loadHolographicCoreNode(@org.jetbrains.annotations.Nullable Object bridge,
+                                               net.minecraft.nbt.CompoundTag tag) {
+        if (!isAvailable() || bridge == null || tag == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                node.loadFromNbt(tag);
+            }
+        } catch (Throwable t) {
+            logOnce("load holographic core AE2 node", t);
+        }
+    }
+
+    public static HolographicCoreNetworkSnapshot snapshotHolographicCore(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable()) {
+            return HolographicCoreNetworkSnapshot.ae2Unavailable();
+        }
+        if (bridge == null) {
+            return HolographicCoreNetworkSnapshot.disconnected();
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                return node.snapshot();
+            }
+        } catch (Throwable t) {
+            logOnce("snapshot holographic core AE2 network", t);
+        }
+        return HolographicCoreNetworkSnapshot.disconnected();
+    }
+
+    /** 为星渊仪投影中枢创建内部 AE2 网络广播桥（未装 AE2 时返回 null）。 */
+    @org.jetbrains.annotations.Nullable
+    public static Object createAstralGlobeBridge(com.dianzhong.lunyi.block.AstralProjectorBlock.Projector projector) {
+        if (!isAvailable()) {
+            return null;
+        }
+        try {
+            return new AstralGlobeAeBridge(projector);
+        } catch (Throwable t) {
+            logOnce("create astral globe AE2 bridge", t);
+            return null;
+        }
+    }
+
+    /** 多方块成型后，将星渊仪内所有全息矩阵核心同步到同一张 AE2 网络。 */
+    public static void syncAstralGlobeNetwork(@org.jetbrains.annotations.Nullable Object bridge,
+                                              net.minecraft.world.level.Level level,
+                                              java.util.List<net.minecraft.core.BlockPos> corePositions) {
+        if (!isAvailable() || bridge == null || level == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof AstralGlobeAeBridge aeBridge) {
+                aeBridge.sync(level, corePositions);
+            }
+        } catch (Throwable t) {
+            logOnce("sync astral globe AE2 network", t);
+        }
+    }
+
+    /** 多方块解体、移除或区块卸载时，断开星渊仪内部的 AE2 虚拟广播连线。 */
+    public static void disconnectAstralGlobeNetwork(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return;
+        }
+        try {
+            if (bridge instanceof AstralGlobeAeBridge aeBridge) {
+                aeBridge.disconnectAll();
+            }
+        } catch (Throwable t) {
+            logOnce("disconnect astral globe AE2 network", t);
+        }
+    }
+
+    /** 判断该全息矩阵核心当前是否已成型、联网且供电在线。 */
+    public static boolean isHolographicCoreOnline(@org.jetbrains.annotations.Nullable Object bridge) {
+        if (!isAvailable() || bridge == null) {
+            return false;
+        }
+        try {
+            return bridge instanceof HolographicCoreAeNode node && node.isOnlineAndPowered();
+        } catch (Throwable t) {
+            logOnce("check holographic core online", t);
+            return false;
+        }
+    }
+
+    /** 将物品写入全息矩阵核心接入的 ME 网络，返回实际存入数量。 */
+    public static long insertItemToCoreNetwork(@org.jetbrains.annotations.Nullable Object bridge,
+                                               ItemStack template,
+                                               long amount) {
+        return insertItemToCoreNetwork(bridge, template, amount, false);
+    }
+
+    /** 将物品写入或模拟写入全息矩阵核心接入的 ME 网络，返回存入数量。 */
+    public static long insertItemToCoreNetwork(@org.jetbrains.annotations.Nullable Object bridge,
+                                               ItemStack template,
+                                               long amount,
+                                               boolean simulate) {
+        if (!isAvailable() || bridge == null || template.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                return node.insertItemToNetwork(template, amount, simulate);
+            }
+        } catch (Throwable t) {
+            logOnce("insert item to holographic core AE2 network", t);
+        }
+        return 0L;
+    }
+
+    /** 将流体写入全息矩阵核心接入的 ME 网络，返回实际存入数量（mB）。 */
+    public static long insertFluidToCoreNetwork(@org.jetbrains.annotations.Nullable Object bridge,
+                                                net.neoforged.neoforge.fluids.FluidStack template,
+                                                long amount) {
+        if (!isAvailable() || bridge == null || template == null || template.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                return node.insertFluidToNetwork(template, amount);
+            }
+        } catch (Throwable t) {
+            logOnce("insert fluid to holographic core AE2 network", t);
+        }
+        return 0L;
+    }
+
+    /** 从全息矩阵核心接入的 ME 网络提取指定物品（用于研究材料与空笼子）。 */
+    public static long extractItemFromCoreNetwork(@org.jetbrains.annotations.Nullable Object bridge,
+                                                  net.minecraft.world.item.Item item,
+                                                  long amount) {
+        if (!isAvailable() || bridge == null || item == null || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            if (bridge instanceof HolographicCoreAeNode node) {
+                return node.extractItemFromNetwork(item, amount);
+            }
+        } catch (Throwable t) {
+            logOnce("extract item from holographic core AE2 network", t);
+        }
+        return 0L;
+    }
+
+    /** 一键扫描并校验网络中所有样板容器，把通过校验且不重复的样板迁入星渊仪样板仓。 */
+    public static MigrationResult migrateAstralPatterns(net.minecraft.world.level.Level level,
+                                                        com.dianzhong.lunyi.block.HolographicCoreBlock.Core core,
+                                                        com.dianzhong.lunyi.block.AstralProjectorBlock.Projector projector) {
+        if (!isAvailable() || level == null || core == null || projector == null) {
+            return new MigrationResult(false, 0, 0, 0, 0);
+        }
+        try {
+            return AstralPatternMigrator.migrate(level, core, projector);
+        } catch (Throwable t) {
+            logOnce("migrate astral network patterns", t);
+            return new MigrationResult(false, 0, 0, 0, 0);
+        }
+    }
+
+    /** 研究解锁或配方条件变化后刷新严格样板校验缓存。 */
+    public static void invalidateRecipeValidation() {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.recipesReloaded();
+        } catch (Throwable t) {
+            logOnce("invalidate recipe validation cache", t);
+        }
+    }
+
+    /** 校验样板是否通过严格/多方块配方验证并返回去重指纹（不通过返回 null）。 */
+    @org.jetbrains.annotations.Nullable
+    public static String validateAstralPattern(net.minecraft.world.level.Level level, ItemStack stack) {
+        if (!isAvailable() || level == null || stack.isEmpty()) {
+            return null;
+        }
+        try {
+            return AstralPatternMigrator.validateAndFingerprint(level, stack);
+        } catch (Throwable t) {
+            logOnce("validate astral pattern", t);
+            return null;
+        }
+    }
+
+    /** 构造样板的可搜索文本（输出名 + 输出ID + 输入名 + 输入ID）。 */
+    public static String patternSearchText(net.minecraft.world.level.Level level, ItemStack stack) {
+        if (!isAvailable()) {
+            return stack.getHoverName().getString().toLowerCase(java.util.Locale.ROOT);
+        }
+        try {
+            return AstralPatternMigrator.searchableText(level, stack);
+        } catch (Throwable t) {
+            logOnce("extract pattern search text", t);
+            return stack.getHoverName().getString().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    public record MigrationResult(
+            boolean networkConnected,
+            int migrated,
+            int skippedDuplicate,
+            int skippedInvalid,
+            int scannedContainers) {}
+
+    /** 全息矩阵核心的 AE2 网络实时状态快照（不依赖任何 AE2 类型，供菜单与界面安全使用）。 */
+    public record HolographicCoreNetworkSnapshot(
+            int status,
+            int connectedSidesMask,
+            int connectionCount,
+            int gridNodeCount,
+            int energyPercent,
+            int cpuCount) {
+        public static final int STATUS_AE2_UNAVAILABLE = 0;
+        public static final int STATUS_DISCONNECTED = 1;
+        public static final int STATUS_BOOTING = 2;
+        public static final int STATUS_NO_POWER = 3;
+        public static final int STATUS_ONLINE = 4;
+        public static final int STATUS_UNFORMED = 5;
+
+        public static HolographicCoreNetworkSnapshot ae2Unavailable() {
+            return new HolographicCoreNetworkSnapshot(STATUS_AE2_UNAVAILABLE, 0, 0, 0, -1, 0);
+        }
+
+        public static HolographicCoreNetworkSnapshot disconnected() {
+            return new HolographicCoreNetworkSnapshot(STATUS_DISCONNECTED, 0, 0, 0, -1, 0);
+        }
+
+        public static HolographicCoreNetworkSnapshot unformed() {
+            return new HolographicCoreNetworkSnapshot(STATUS_UNFORMED, 0, 0, 0, -1, 0);
+        }
+    }
+
     /** 注册菜单类型，必须在 mod 构造阶段调用（要赶在注册事件之前）。 */
     public static void registerMenuType(IEventBus modEventBus) {
         if (!isAvailable()) {
@@ -168,7 +535,19 @@ public final class Ae2Compat {
         }
     }
 
-    /** 尝试把「世界权柄」绑定到 AE2 原版无线访问点方块。 */
+    @org.jetbrains.annotations.Nullable
+    public static com.dianzhong.lunyi.item.BuilderMaterials.Stock builderStock(
+            net.minecraft.server.level.ServerPlayer player, net.minecraft.core.GlobalPos link) {
+        if (!isAvailable()) return null;
+        try {
+            return Ae2ScepterLink.builderStock(player,link);
+        } catch (RuntimeException | LinkageError ex) {
+            logOnce("connect builder storage", ex);
+            return null;
+        }
+    }
+
+    /** 将权杖或搭建器绑定到 AE2 无线访问点。 */
     public static boolean tryBindWirelessAccessPoint(net.minecraft.world.level.Level level,
                                                      net.minecraft.core.BlockPos pos,
                                                      ItemStack scepter) {
@@ -211,6 +590,42 @@ public final class Ae2Compat {
         } catch (Throwable t) {
             logOnce("batch insert drops to AE2 network", t);
             return 0L;
+        }
+    }
+
+    /** 原子化批量从「世界权柄」绑定的 AE2 终端扣除物品（用于破坏权能回溯挖掘）。 */
+    public record ItemRequirement(ItemStack template, long amount) {}
+
+    public record LinkedExtractResult(
+            int status,
+            @org.jetbrains.annotations.Nullable ItemStack missingItem,
+            long missingAmount) {
+        public static final int OK = 0;
+        public static final int UNBOUND = 1;
+        public static final int OFFLINE = 2;
+        public static final int INSUFFICIENT = 3;
+
+        public static LinkedExtractResult success() { return new LinkedExtractResult(OK, null, 0L); }
+        public static LinkedExtractResult unbound() { return new LinkedExtractResult(UNBOUND, null, 0L); }
+        public static LinkedExtractResult offline() { return new LinkedExtractResult(OFFLINE, null, 0L); }
+        public static LinkedExtractResult insufficient(ItemStack item, long missing) {
+            return new LinkedExtractResult(INSUFFICIENT, item, missing);
+        }
+        public boolean ok() { return status == OK; }
+    }
+
+    public static LinkedExtractResult extractBatchFromLinkedNetwork(
+            net.minecraft.server.level.ServerPlayer player,
+            ItemStack scepter,
+            java.util.List<ItemRequirement> requirements) {
+        if (!isAvailable() || player == null || scepter.isEmpty()) {
+            return LinkedExtractResult.offline();
+        }
+        try {
+            return Ae2ScepterLink.extractBatchFromLinkedNetwork(player, scepter, requirements);
+        } catch (Throwable t) {
+            logOnce("batch extract items from AE2 network", t);
+            return LinkedExtractResult.offline();
         }
     }
 

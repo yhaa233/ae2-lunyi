@@ -26,6 +26,8 @@ public record ScepterDestructionActionPayload(
     public static final int ACTION_SET_POS1 = 0;
     public static final int ACTION_EXPAND = 1;
     public static final int ACTION_SET_POS2 = 2;
+    public static final int ACTION_REQUEST_UNDO_INFO = 3;
+    public static final int ACTION_ROLLBACK = 4;
 
     public static final Type<ScepterDestructionActionPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "scepter_destruction_action"));
@@ -61,6 +63,14 @@ public record ScepterDestructionActionPayload(
 
     public static ScepterDestructionActionPayload expand(boolean offhand, Direction facing, int delta) {
         return new ScepterDestructionActionPayload(ACTION_EXPAND, offhand, BlockPos.ZERO, facing.get3DDataValue(), delta);
+    }
+
+    public static ScepterDestructionActionPayload requestUndoInfo(boolean offhand) {
+        return new ScepterDestructionActionPayload(ACTION_REQUEST_UNDO_INFO, offhand, BlockPos.ZERO, 0, 0);
+    }
+
+    public static ScepterDestructionActionPayload rollback(boolean offhand) {
+        return new ScepterDestructionActionPayload(ACTION_ROLLBACK, offhand, BlockPos.ZERO, 0, 0);
     }
 
     public Direction facing() {

@@ -1,0 +1,27 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "DDD",
+    "DOD",
+    "DDD"
+  ],
+  "key": {
+    "D": {
+      "item": "ae2:dense_energy_cell"
+    },
+    "O": {
+      "item": "ae2_lunyi:orbital_casing"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:orbital_core",
+    "count": 1
+  }
+}

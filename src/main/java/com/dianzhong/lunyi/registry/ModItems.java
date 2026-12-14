@@ -3,6 +3,8 @@ package com.dianzhong.lunyi.registry;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.item.GoldenScepterItem;
 import com.dianzhong.lunyi.item.InfiniteStorageCellItem;
+import com.dianzhong.lunyi.item.MultiblockBuilderItem;
+import com.dianzhong.lunyi.item.MysteryCoreItem;
 import com.dianzhong.lunyi.item.MuchuPickaxe;
 import com.dianzhong.lunyi.item.YaoriSword;
 
@@ -26,6 +28,12 @@ public final class ModItems {
     public static final DeferredItem<MuchuPickaxe> MUCHU = ITEMS.register("muchu", MuchuPickaxe::new);
     public static final DeferredItem<GoldenScepterItem> GOLDEN_SCEPTER =
             ITEMS.register("golden_scepter", GoldenScepterItem::new);
+    public static final DeferredItem<MultiblockBuilderItem> MULTIBLOCK_BUILDER =
+            ITEMS.register("multiblock_builder", () -> new MultiblockBuilderItem());
+    public static final DeferredItem<MultiblockBuilderItem> PRISM_BUILDER =
+            ITEMS.register("prism_builder", () -> new MultiblockBuilderItem(true));
+    public static final DeferredItem<Item> SPACE_FRAGMENT = ITEMS.registerSimpleItem("space_fragment");
+    public static final DeferredItem<MysteryCoreItem> MYSTERY_CORE = ITEMS.register("mystery_core", MysteryCoreItem::new);
     public static final DeferredItem<Item> VOID_PHASE_O =
             ITEMS.registerSimpleItem("void_phase_o", new Item.Properties().stacksTo(1)
                     .component(DataComponents.LORE, new ItemLore(List.of(

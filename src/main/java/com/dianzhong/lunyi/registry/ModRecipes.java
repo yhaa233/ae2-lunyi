@@ -2,6 +2,7 @@ package com.dianzhong.lunyi.registry;
 
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.recipe.ConfigurableShapedRecipe;
+import com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe;
 
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -49,4 +50,7 @@ public final class ModRecipes {
                     return this.streamCodec;
                 }
             });
+
+    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<ResearchLockedShapedRecipe>> RESEARCH_SHAPED_SERIALIZER =
+            SERIALIZERS.register("research_shaped", ResearchLockedShapedRecipe.Serializer::new);
 }

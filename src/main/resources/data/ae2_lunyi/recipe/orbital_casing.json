@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GCG",
+    "CIC",
+    "GCG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "C": {
+      "item": "minecraft:coal"
+    },
+    "I": {
+      "item": "ae2_lunyi:industrial_casing"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:orbital_casing",
+    "count": 1
+  }
+}

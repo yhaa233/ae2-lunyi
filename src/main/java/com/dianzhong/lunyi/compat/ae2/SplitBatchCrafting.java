@@ -186,7 +186,8 @@ public final class SplitBatchCrafting {
 
     private static boolean hasLocalProvider(CraftingService service, IPatternDetails pattern) {
         for (var provider : service.getProviders(pattern)) {
-            if (provider instanceof CoreCraftingProvider || provider instanceof WheelchairProvider) {
+            if (provider instanceof CoreCraftingProvider || provider instanceof WheelchairProvider
+                    || provider instanceof AstralCraftingProvider) {
                 var node = ((IActionHost) provider).getActionableNode();
                 if (node != null && node.isActive() && !provider.isBusy()) return true;
             }

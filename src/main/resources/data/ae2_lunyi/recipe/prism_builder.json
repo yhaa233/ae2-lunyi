@@ -1,0 +1,34 @@
+{
+  "type": "ae2_lunyi:research_shaped",
+  "research": "stargate_warp",
+  "category": "equipment",
+  "pattern": [
+    "GAG",
+    "RCO",
+    "GSG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:purple_stained_glass"
+    },
+    "A": {
+      "item": "ae2_lunyi:prism_abyss"
+    },
+    "S": {
+      "item": "ae2_lunyi:prism_star"
+    },
+    "R": {
+      "item": "ae2_lunyi:prism_rose"
+    },
+    "O": {
+      "item": "ae2_lunyi:prism_opal"
+    },
+    "C": {
+      "item": "ae2_lunyi:prism_core"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:prism_builder",
+    "count": 1
+  }
+}

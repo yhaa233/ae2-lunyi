@@ -7,6 +7,7 @@ build/
 # 开发环境运行目录（含存档、日志、大量模组）
 run/
 runs/
+logs/
 
 # IDE
 .idea/
@@ -23,3 +24,22 @@ patch-jar.ps1
 hang.txt
 libs/
 out/
+
+# 参考图、可重新生成的 Blender 工程和中间渲染帧
+/art/prism_ascent/references/
+/art/astral_globe/*.blend*
+/art/astral_globe/*.png
+!/art/astral_globe/formed.png
+/art/prism_ascent/*.mp4
+/art/prism_ascent/*.png
+!/art/prism_ascent/formed.png
+!/art/prism_ascent/jump.png
+!/art/prism_ascent/preview.png
+/art/prism_sea/*.png
+!/art/prism_sea/impact.png
+!/art/prism_sea/islands.png
+!/art/prism_sea/courtyard.png
+!/art/prism_sea/mystery_core.png
+!/art/prism_sea/space_fragment.png
+/art/*/*.nbt
+__pycache__/

@@ -1,6 +1,34 @@
 {
   "replace": false,
   "values": [
-    "ae2_lunyi:wheelchair_cpu"
+    "ae2_lunyi:wheelchair_cpu",
+    "ae2_lunyi:astral_projector",
+    "ae2_lunyi:prism_core",
+    "ae2_lunyi:prism_part",
+    "ae2_lunyi:prism_rose",
+    "ae2_lunyi:prism_apricot",
+    "ae2_lunyi:prism_butter",
+    "ae2_lunyi:prism_mint",
+    "ae2_lunyi:prism_sky",
+    "ae2_lunyi:prism_iris",
+    "ae2_lunyi:prism_orchid",
+    "ae2_lunyi:prism_opal",
+    "ae2_lunyi:prism_periwinkle",
+    "ae2_lunyi:prism_dusk",
+    "ae2_lunyi:prism_abyss",
+    "ae2_lunyi:prism_star",
+    "ae2_lunyi:prism_heartwood",
+    "ae2_lunyi:prism_bloom",
+    "ae2_lunyi:prism_frost",
+    "ae2_lunyi:prism_lavender",
+    "ae2_lunyi:astral_part",
+    "ae2_lunyi:holographic_core",
+    "ae2_lunyi:industrial_casing",
+    "ae2_lunyi:reinforced_casing",
+    "ae2_lunyi:precision_assembly",
+    "ae2_lunyi:brushed_steel_panel",
+    "ae2_lunyi:orbital_vent",
+    "ae2_lunyi:orbital_core",
+    "ae2_lunyi:orbital_casing"
   ]
 }

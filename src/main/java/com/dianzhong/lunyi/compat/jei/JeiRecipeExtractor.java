@@ -49,8 +49,8 @@ public final class JeiRecipeExtractor {
                         .createRecipeCategoryLookup()
                         .limitFocus(List.of(focus))
                         .get()
-                        .findAny()
-                        .isPresent();
+                        .anyMatch(cat -> !cat.getRecipeType().equals(AstralJeiCategory.MULTIBLOCK_TYPE)
+                                && !cat.getRecipeType().equals(AstralJeiCategory.NORMAL_TYPE));
                 if (found) {
                     ae2lunyi.LOGGER.info("JEI fallback: {} matched as {}", id, typed.get().getType().getUid());
                     return true;

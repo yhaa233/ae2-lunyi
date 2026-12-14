@@ -7,9 +7,12 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * JEI 插件：只用来拿到 {@link IJeiRuntime}，不注册任何分类。
- * <p>
- * 通过它，服务端的“查不到配方”兜底逻辑可以请客户端去 JEI 里查一次。
+ * JEI 插件：
+ * <ol>
+ *   <li>注册星渊仪「多方块配方」与「普通配方」两个独立 JEI 分类及催化剂；</li>
+ *   <li>注册权柄铁砧合成配方与轮椅终端配方转移处理器；</li>
+ *   <li>保存 {@link IJeiRuntime} 供服务端兜底查询与动态配方同步使用。</li>
+ * </ol>
  */
 @JeiPlugin
 public final class JeiFallbackPlugin implements IModPlugin {
@@ -22,7 +25,92 @@ public final class JeiFallbackPlugin implements IModPlugin {
     }
 
     @Override
+    public void registerCategories(mezz.jei.api.registration.IRecipeCategoryRegistration registration) {
+        try {
+            var guiHelper = registration.getJeiHelpers().getGuiHelper();
+            var ingredientManager = registration.getJeiHelpers().getIngredientManager();
+            AstralJeiSync.setIngredientManager(ingredientManager);
+            registration.addRecipeCategories(
+                    AstralJeiCategory.multiblock(guiHelper, ingredientManager),
+                    AstralJeiCategory.normal(guiHelper, ingredientManager),
+                    new PrismCacheJeiCategory(guiHelper),
+                    new MultiblockStructureJeiCategory(guiHelper));
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register Astral Globe categories", t);
+        }
+    }
+
+    @Override
+    public void registerRecipeCatalysts(mezz.jei.api.registration.IRecipeCatalystRegistration registration) {
+        try {
+            if (com.dianzhong.lunyi.registry.ModBlocks.ASTRAL_PROJECTOR_ITEM.isBound()) {
+                var projector = new net.minecraft.world.item.ItemStack(
+                        com.dianzhong.lunyi.registry.ModBlocks.ASTRAL_PROJECTOR_ITEM.get());
+                registration.addRecipeCatalyst(projector,
+                        AstralJeiCategory.MULTIBLOCK_TYPE,
+                        AstralJeiCategory.NORMAL_TYPE,
+                        MultiblockStructureJeiCategory.TYPE);
+            }
+            if (com.dianzhong.lunyi.registry.ModBlocks.HOLOGRAPHIC_CORE_ITEM.isBound()) {
+                var core = new net.minecraft.world.item.ItemStack(
+                        com.dianzhong.lunyi.registry.ModBlocks.HOLOGRAPHIC_CORE_ITEM.get());
+                registration.addRecipeCatalyst(core,
+                        AstralJeiCategory.MULTIBLOCK_TYPE,
+                        AstralJeiCategory.NORMAL_TYPE,
+                        MultiblockStructureJeiCategory.TYPE);
+            }
+            if (com.dianzhong.lunyi.registry.ModItems.MULTIBLOCK_BUILDER.isBound()) {
+                registration.addRecipeCatalyst(
+                        new net.minecraft.world.item.ItemStack(com.dianzhong.lunyi.registry.ModItems.MULTIBLOCK_BUILDER.get()),
+                        MultiblockStructureJeiCategory.TYPE);
+            }
+            if (com.dianzhong.lunyi.registry.ModBlocks.PRISM_CORE_ITEM.isBound()) {
+                var prismCore = new net.minecraft.world.item.ItemStack(
+                        com.dianzhong.lunyi.registry.ModBlocks.PRISM_CORE_ITEM.get());
+                registration.addRecipeCatalyst(prismCore,
+                        PrismCacheJeiCategory.TYPE,
+                        MultiblockStructureJeiCategory.TYPE);
+            }
+            registration.addRecipeCatalyst(
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.CHEST),
+                    PrismCacheJeiCategory.TYPE);
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register Astral Globe catalysts", t);
+        }
+    }
+
+    @Override
     public void registerRecipes(mezz.jei.api.registration.IRecipeRegistration registration) {
+        try {
+            AstralJeiSync.setIngredientManager(registration.getIngredientManager());
+            var multiblockRecipes = AstralJeiSync.initialRecipes(true);
+            if (!multiblockRecipes.isEmpty()) {
+                registration.addRecipes(AstralJeiCategory.MULTIBLOCK_TYPE, multiblockRecipes);
+            }
+            var normalRecipes = AstralJeiSync.initialRecipes(false);
+            if (!normalRecipes.isEmpty()) {
+                registration.addRecipes(AstralJeiCategory.NORMAL_TYPE, normalRecipes);
+            }
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register initial Astral Globe recipes", t);
+        }
+        try {
+            var cacheRecipes = PrismCacheJeiCategory.buildRecipes();
+            if (!cacheRecipes.isEmpty()) {
+                registration.addRecipes(PrismCacheJeiCategory.TYPE, cacheRecipes);
+            }
+            var multiblockStructures = MultiblockStructureJeiCategory.buildRecipes();
+            if (!multiblockStructures.isEmpty()) {
+                registration.addRecipes(MultiblockStructureJeiCategory.TYPE, multiblockStructures);
+                for (var st : multiblockStructures) {
+                    if (st.prism()) {
+                        AstralJeiSync.setPrismMultiblockRecipe(st);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register Prism Cache / Multiblock recipes", t);
+        }
         try {
             if (com.dianzhong.lunyi.registry.ModItems.YAORI.isBound()
                     && com.dianzhong.lunyi.registry.ModItems.MUCHU.isBound()
@@ -62,10 +150,12 @@ public final class JeiFallbackPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
         JeiRuntimeHolder.set(jeiRuntime);
+        AstralJeiSync.onRuntimeAvailable(jeiRuntime);
     }
 
     @Override
     public void onRuntimeUnavailable() {
         JeiRuntimeHolder.set(null);
+        AstralJeiSync.onRuntimeUnavailable();
     }
 }

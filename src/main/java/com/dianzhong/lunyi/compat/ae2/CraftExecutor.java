@@ -42,6 +42,7 @@ public final class CraftExecutor {
         RECENTLY_BLOCKED.clear();
         RecipeValidator.clearCache();
         WheelchairCpu.clearPools();
+        AstralCpu.clearPools();
     }
 
     // -----------------------------------------------------------------------
@@ -94,6 +95,13 @@ public final class CraftExecutor {
     public static SubmitOutcome execute(IGrid grid, @Nullable GenericStack output, @Nullable ServerPlayer requester,
                                         long planBytes, PatternIndex index,
                                         @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
+        return execute(grid, output, requester, planBytes, index, machine, false);
+    }
+
+    public static SubmitOutcome execute(IGrid grid, @Nullable GenericStack output, @Nullable ServerPlayer requester,
+                                        long planBytes, PatternIndex index,
+                                        @Nullable appeng.api.networking.crafting.ICraftingRequester machine,
+                                        boolean useAstralCpu) {
         if (output == null) return new SubmitOutcome.NotOurs();
 
         AEKey targetKey = output.what();
@@ -149,7 +157,9 @@ public final class CraftExecutor {
             return new SubmitOutcome.PlanFailed(plan);
         }
 
-        WheelchairCpu job = WheelchairCpu.pool(grid).reserve(output, planBytes);
+        FastCraftJob job = useAstralCpu
+                ? AstralCpu.pool(grid).reserve(output, planBytes)
+                : WheelchairCpu.pool(grid).reserve(output, planBytes);
         if (job == null) return new SubmitOutcome.InsufficientStorage();
         boolean queued = false;
         try {
@@ -162,7 +172,7 @@ public final class CraftExecutor {
     }
 
     private static SubmitOutcome extractAndQueue(IGrid grid, CraftPlan plan, MEStorage storage,
-                                                  IActionSource source, WheelchairCpu job,
+                                                  IActionSource source, FastCraftJob job,
                                                   @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
         Map<AEKey, Long> toExtract = plan.baseNeeds();
         Map<AEKey, Long> extracted = new LinkedHashMap<>();
@@ -200,6 +210,8 @@ public final class CraftExecutor {
 
     @Nullable
     private static Level levelOf(IGrid grid) {
+        Level astralLevel = HolographicCoreAeNode.levelOfAstralCore(grid);
+        if (astralLevel != null) return astralLevel;
         for (WheelchairCpuBlockEntity core : grid.getMachines(WheelchairCpuBlockEntity.class)) {
             if (core.getLevel() != null) return core.getLevel();
         }

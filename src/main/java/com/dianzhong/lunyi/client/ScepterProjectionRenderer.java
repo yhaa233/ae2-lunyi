@@ -199,20 +199,29 @@ public final class ScepterProjectionRenderer {
             return;
         }
         BlockPos origin = SpacePocketStorage.releaseOrigin(hit.getBlockPos(), hit.getDirection());
+        boolean invalid = mc.level.isOutsideBuildHeight(origin.getY())
+                || mc.level.isOutsideBuildHeight(origin.getY() + bounds.maxY());
+        boolean space = selection.authority() == CreationAuthority.SPACE;
+        drawProjection(event, mesh, origin, bounds, invalid ? 1 : space ? 0.94f : 1,
+                invalid ? 0.24f : space ? 0.62f : 0.88f, invalid ? 0.26f : space ? 1 : 0.43f, null);
+    }
+
+    static void drawProjection(RenderLevelStageEvent event, SpaceProjectionMesh mesh, BlockPos origin,
+                               BoundingBox bounds, float red, float green, float blue, @Nullable BlockPos conflict) {
         var camera = event.getCamera().getPosition();
         var poses = event.getPoseStack();
         poses.pushPose();
         poses.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
-        var buffers = mc.renderBuffers().bufferSource();
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         try {
             mesh.render(event, origin);
-            boolean invalid = mc.level.isOutsideBuildHeight(origin.getY())
-                    || mc.level.isOutsideBuildHeight(origin.getY() + bounds.maxY());
-            boolean space = selection.authority() == CreationAuthority.SPACE;
-            float red = invalid ? 1 : space ? 0.94f : 1;
-            float green = invalid ? 0.24f : space ? 0.62f : 0.88f;
-            float blue = invalid ? 0.26f : space ? 1 : 0.43f;
             renderBox(poses, buffers.getBuffer(OCCLUDED_LINES), bounds, red, green, blue, 0.24f);
+            if (conflict != null) {
+                var local = conflict.subtract(origin);
+                var marker = BoundingBox.fromCorners(local, local);
+                renderBox(poses, buffers.getBuffer(OCCLUDED_LINES), marker, 1, 0.05F, 0.05F, 1);
+                renderBox(poses, buffers.getBuffer(RenderType.lines()), marker, 1, 0.05F, 0.05F, 1);
+            }
             buffers.endBatch(OCCLUDED_LINES);
             renderBox(poses, buffers.getBuffer(RenderType.lines()), bounds, red, green, blue, 1);
             renderBox(poses, buffers.getBuffer(RenderType.lines()), BoundingBox.fromCorners(BlockPos.ZERO, BlockPos.ZERO),

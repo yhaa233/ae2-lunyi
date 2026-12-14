@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "CCC",
+    "BBB",
+    "CCC"
+  ],
+  "key": {
+    "C": {
+      "item": "ae2_lunyi:industrial_casing"
+    },
+    "B": {
+      "item": "minecraft:iron_bars"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:orbital_vent",
+    "count": 1
+  }
+}

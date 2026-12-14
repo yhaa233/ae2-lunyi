@@ -219,6 +219,12 @@ public final class ScepterEffectPickerScreen extends Screen {
         this.searchBox.setValue("");
         this.searchBox.setResponder(this::rebuildFilter);
         this.addRenderableWidget(this.searchBox);
+        this.addRenderableWidget(new ScepterListScrollbar(leftColX() + LEFT_W, listTop(), listHeight(), visibleRows(),
+                () -> isEnchantTab() ? filteredEnchants.size() : filteredPotions.size(),
+                () -> leftScroll, value -> leftScroll = value));
+        this.addRenderableWidget(new ScepterListScrollbar(rightColX() + RIGHT_W, listTop(), listHeight(), visibleRows(),
+                () -> isEnchantTab() ? selectedEnchants.size() : selectedEffects.size(),
+                () -> rightScroll, value -> rightScroll = value));
         this.setInitialFocus(this.searchBox);
         rebuildFilter("");
     }
@@ -498,7 +504,6 @@ public final class ScepterEffectPickerScreen extends Screen {
                 String maxStr = "原版 " + entry.vanillaMaxLevel;
                 graphics.drawString(this.font, maxStr, rightEdge - this.font.width(maxStr), ry + 6, 0xFFC59BFF, false);
             }
-            drawScrollbar(graphics, lx + LEFT_W - 6, ly, lh, filteredEnchants.size(), rows, leftScroll);
         } else {
             for (int i = 0; i < rows; i++) {
                 int idx = leftScroll + i;
@@ -531,7 +536,6 @@ public final class ScepterEffectPickerScreen extends Screen {
                 }
                 graphics.drawString(this.font, catLabel, rightEdge - this.font.width(catLabel), ry + 6, catColor, false);
             }
-            drawScrollbar(graphics, lx + LEFT_W - 6, ly, lh, filteredPotions.size(), rows, leftScroll);
         }
 
         // 右侧：已选栏位
@@ -575,7 +579,6 @@ public final class ScepterEffectPickerScreen extends Screen {
                 graphics.drawString(this.font, "×", rx + rightContentW - 10, ry + 6,
                         hoverClose ? 0xFFFF6E6E : 0xFFCFA866, false);
             }
-            drawScrollbar(graphics, rx + RIGHT_W - 6, ly, lh, selectedEnchants.size(), rows, rightScroll);
         } else {
             for (int i = 0; i < rows; i++) {
                 int idx = rightScroll + i;
@@ -603,7 +606,6 @@ public final class ScepterEffectPickerScreen extends Screen {
                 graphics.drawString(this.font, "×", rx + rightContentW - 10, ry + 6,
                         hoverClose ? 0xFFFF6E6E : 0xFFCFA866, false);
             }
-            drawScrollbar(graphics, rx + RIGHT_W - 6, ly, lh, selectedEffects.size(), rows, rightScroll);
         }
 
         // 底部等级滑动条 + 快捷预设（药水页签额外显示时长档位，附魔页签显示无限制副手附魔说明）
@@ -677,16 +679,6 @@ public final class ScepterEffectPickerScreen extends Screen {
             case HARMFUL -> Component.translatable("gui.ae2_lunyi.scepter.cat.harmful");
             case NEUTRAL -> Component.translatable("gui.ae2_lunyi.scepter.cat.neutral");
         };
-    }
-
-    private static void drawScrollbar(GuiGraphics graphics, int barX, int top, int height,
-                                      int total, int visible, int offset) {
-        if (total <= visible) return;
-        graphics.fill(barX, top + 1, barX + 4, top + height - 1, 0x88241809);
-        int thumbH = Math.max(16, height * visible / total);
-        int maxScroll = Math.max(1, total - visible);
-        int thumbY = top + 1 + (height - 2 - thumbH) * offset / maxScroll;
-        graphics.fill(barX, thumbY, barX + 4, thumbY + thumbH, 0xFFDCA842);
     }
 
     private void drawSmallButton(GuiGraphics graphics, int x, int y, int w, int h, Component label,

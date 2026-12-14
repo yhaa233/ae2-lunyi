@@ -20,14 +20,23 @@
     "WheelchairClusterMixin",
     "SplitCpuMenuMixin",
     "PatternAccessMenuMixin",
+    "PatternAccessTrackerAccess",
     "CraftingServiceMixin",
     "CraftingSubmitMixin",
     "TooltipsMixin",
     "VariantCounterMixin",
     "InventorySaveMixin",
-    "FriendlyByteBufNbtMixin"
+    "FriendlyByteBufNbtMixin",
+    "Ae2ctPlanSummaryCompatMixin",
+    "CraftConfirmLongAmountMixin",
+    "Ae2ltBigConfirmCompatMixin"
   ],
-  "client": ["PatternSearchMixin", "WcwtEntryAccess", "WcwtSearchMixin"],
+  "client": [
+    "PatternSearchMixin",
+    "WcwtEntryAccess",
+    "WcwtSearchMixin",
+    "CraftAmountLongScreenMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   },

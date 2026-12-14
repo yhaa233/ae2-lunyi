@@ -272,4 +272,135 @@ class SplitCpuTest {
         assertEquals(0L, inventory.list.get(mid));
         assertTrue(finished[0]);
     }
+
+    @Test
+    void astralCoreRunsSubstitutionPlanWithoutWheelchairCpuAndBatchesAstralProvider() throws Exception {
+        IGrid grid = mock(IGrid.class);
+        IStorageService storage = mock(IStorageService.class);
+        MEStorage inventory = mock(MEStorage.class);
+        IEnergyService energy = mock(IEnergyService.class);
+        when(grid.getStorageService()).thenReturn(storage);
+        when(storage.getInventory()).thenReturn(inventory);
+        when(energy.extractAEPower(anyDouble(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var service = spy(new CraftingService(grid, storage, energy));
+        when(grid.getCraftingService()).thenReturn(service);
+
+        var level = mock(net.minecraft.world.level.Level.class);
+        var registries = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(
+                net.minecraft.core.registries.BuiltInRegistries.REGISTRY);
+        when(level.registryAccess()).thenReturn(registries);
+
+        var astralNode = mock(IGridNode.class);
+        when(astralNode.isActive()).thenReturn(true);
+        when(astralNode.getGrid()).thenReturn(grid);
+
+        var astralCore = mock(HolographicCoreAeNode.class);
+        var astralJobs = new SplitCraftingJobs(astralCore);
+        when(astralCore.isIntegrated()).thenReturn(true);
+        when(astralCore.isPrimaryCore()).thenReturn(true);
+        when(astralCore.pos()).thenReturn(BlockPos.ZERO);
+        when(astralCore.level()).thenReturn(level);
+        when(astralCore.unlimitedCapacity()).thenReturn(true);
+        when(astralCore.coProcessors()).thenReturn(Integer.MAX_VALUE);
+        when(astralCore.jobName(anyLong())).thenAnswer(inv ->
+                net.minecraft.network.chat.Component.translatable("gui.ae2_lunyi.astral_job", (Long) inv.getArgument(0)));
+        when(astralCore.getActionableNode()).thenReturn(astralNode);
+        when(astralCore.splitJobs()).thenReturn(astralJobs);
+
+        when(grid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(java.util.Set.of());
+        when(grid.getActiveMachines(WheelchairCpuBlockEntity.class)).thenReturn(java.util.Set.of());
+        when(grid.getMachines(WheelchairProvider.class)).thenReturn(java.util.Set.of());
+        when(grid.getMachines(HolographicCoreAeNode.class)).thenReturn(java.util.Set.of(astralCore));
+        when(grid.getActiveMachines(HolographicCoreAeNode.class)).thenReturn(java.util.Set.of(astralCore));
+
+        // Simulate a farmland-style crafting pattern with substitution (possibleInputs.length > 1)
+        // and a reusable tool remainder, provided by AstralCraftingProvider.
+        AEKey ironHoe = AEItemKey.of(Items.IRON_HOE);
+        AEKey diamondHoe = AEItemKey.of(Items.DIAMOND_HOE);
+        AEKey dirt = AEItemKey.of(Items.DIRT);
+        AEKey farmland = AEItemKey.of(Items.FARMLAND);
+
+        IPatternDetails pattern = mock(IPatternDetails.class);
+        IPatternDetails.IInput hoeInput = mock(IPatternDetails.IInput.class);
+        when(hoeInput.getPossibleInputs()).thenReturn(new GenericStack[]{
+                new GenericStack(ironHoe, 1),
+                new GenericStack(diamondHoe, 1)
+        });
+        when(hoeInput.getMultiplier()).thenReturn(1L);
+        when(hoeInput.isValid(eq(ironHoe), any())).thenReturn(true);
+        when(hoeInput.isValid(eq(diamondHoe), any())).thenReturn(true);
+        when(hoeInput.getRemainingKey(diamondHoe)).thenReturn(diamondHoe);
+
+        IPatternDetails.IInput dirtInput = mock(IPatternDetails.IInput.class);
+        when(dirtInput.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(dirt, 1)});
+        when(dirtInput.getMultiplier()).thenReturn(1L);
+        when(dirtInput.isValid(eq(dirt), any())).thenReturn(true);
+
+        when(pattern.getInputs()).thenReturn(new IPatternDetails.IInput[]{hoeInput, dirtInput});
+        when(pattern.getOutputs()).thenReturn(List.of(new GenericStack(farmland, 1)));
+
+        var astralProvider = mock(AstralCraftingProvider.class);
+        when(astralProvider.getActionableNode()).thenReturn(astralNode);
+        when(astralProvider.isBusy()).thenReturn(false);
+        doReturn(List.of(astralProvider)).when(service).getProviders(pattern);
+
+        var usedItems = new KeyCounter();
+        usedItems.add(diamondHoe, 1L);
+        usedItems.add(dirt, 20L);
+        when(inventory.extract(eq(diamondHoe), eq(1L), any(), any())).thenReturn(1L);
+        when(inventory.extract(eq(dirt), eq(20L), any(), any())).thenReturn(20L);
+        when(inventory.insert(any(), anyLong(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
+
+        var plan = new appeng.crafting.CraftingPlan(
+                new GenericStack(farmland, 20L), 256L, false, false,
+                usedItems, new KeyCounter(), new KeyCounter(), Map.of(pattern, 20L));
+
+        var requester = mock(appeng.api.networking.crafting.ICraftingRequester.class);
+        when(requester.insertCraftedItems(any(), eq(farmland), anyLong(), any()))
+                .thenAnswer(inv -> inv.getArgument(2));
+
+        // 1. Auto-selected CPU (target == null) must route to Astral split CPU instead of NO_CPU_FOUND
+        var autoResult = service.submitJob(plan, requester, null, true, appeng.api.networking.security.IActionSource.empty());
+        assertTrue(autoResult.successful(), "Expected Astral split CPU to accept substitution plan, got: " + autoResult.errorCode());
+
+        // 2. Explicit AstralCpu selection must also succeed
+        var astralAvailable = AstralCpu.pool(grid).available();
+        var explicitResult = service.submitJob(plan, requester, astralAvailable, true, appeng.api.networking.security.IActionSource.empty());
+        assertTrue(explicitResult.successful(), "Expected explicit AstralCpu to accept substitution plan, got: " + explicitResult.errorCode());
+
+        var refresh = CraftingService.class.getDeclaredMethod("updateCPUClusters");
+        refresh.setAccessible(true);
+        refresh.invoke(service);
+
+        List<CraftingCPUCluster> spawned = new ArrayList<>();
+        astralJobs.forEach(spawned::add);
+        assertEquals(2, spawned.size());
+        for (var cluster : spawned) {
+            assertTrue(cluster.isActive());
+            assertEquals(Integer.MAX_VALUE, cluster.getCoProcessors());
+            assertSame(level, cluster.getLevel());
+            assertDoesNotThrow(cluster::markDirty);
+            assertDoesNotThrow(cluster::breakCluster);
+        }
+
+        // 3. Tick the Astral split jobs: SplitBatchCrafting should recognize AstralCraftingProvider and complete in 1 tick
+        try (var validation = mockStatic(com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.class)) {
+            validation.when(() -> com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.check(level, pattern))
+                    .thenReturn(com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.Check.OK);
+            for (var cluster : spawned) {
+                cluster.craftingLogic.tickCraftingLogic(energy, service);
+                assertFalse(cluster.isBusy(), "Astral split job should batch-complete reusable-hoe farmland crafts");
+            }
+        }
+        assertTrue(autoResult.link().isDone());
+        assertTrue(explicitResult.link().isDone());
+
+        // Idle split jobs must be hidden from getCpus() even before prune() when no WheelchairCpu exists
+        assertEquals(java.util.Set.of(astralAvailable), service.getCpus());
+        astralJobs.prune();
+        var afterPrune = new ArrayList<CraftingCPUCluster>();
+        astralJobs.forEach(afterPrune::add);
+        assertTrue(afterPrune.isEmpty());
+    }
 }

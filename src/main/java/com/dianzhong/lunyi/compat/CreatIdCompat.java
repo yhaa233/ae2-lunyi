@@ -23,6 +23,7 @@ public final class CreatIdCompat {
     private static Method slotsMethod;
     private static Method outputsMethod;
     private static Method outputAmountsMethod;
+    private static Method exportAllMethod;
 
     private CreatIdCompat() {
     }
@@ -44,6 +45,11 @@ public final class CreatIdCompat {
             slotsMethod = index.getMethod("slotsOf", String.class);
             outputsMethod = index.getMethod("outputsOf", String.class);
             outputAmountsMethod = index.getMethod("outputAmountsOf", String.class);
+            try {
+                exportAllMethod = index.getMethod("exportAll");
+            } catch (NoSuchMethodException ignored) {
+                exportAllMethod = null;
+            }
             available = true;
             ae2lunyi.LOGGER.info("creat-id detected: recipe index will be used for pattern validation");
         } catch (Throwable t) {
@@ -62,6 +68,20 @@ public final class CreatIdCompat {
             return ready instanceof Boolean b && b;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** 批量导出全部索引配方：[id, type, slots(分号分隔), outputs(逗号分隔), "1"|"0"(是否多方块)]。 */
+    @SuppressWarnings("unchecked")
+    public static List<String[]> exportAll() {
+        if (!usable() || exportAllMethod == null) {
+            return Collections.emptyList();
+        }
+        try {
+            Object result = exportAllMethod.invoke(null);
+            return result instanceof List<?> list ? (List<String[]>) list : Collections.emptyList();
+        } catch (Throwable t) {
+            return Collections.emptyList();
         }
     }
 

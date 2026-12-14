@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** One available CPU per network, plus one CPU for each order awaiting delivery. */
-public final class WheelchairCpu implements ICraftingCPU {
+public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
     private static final Map<IGrid, Pool> POOLS = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static Pool pool(IGrid grid) {
@@ -89,7 +89,8 @@ public final class WheelchairCpu implements ICraftingCPU {
     private CraftingLink cpuLink;
     private long requesterRemaining;
 
-    CraftingLink connectRequester(CraftingService service,
+    @Override
+    public CraftingLink connectRequester(CraftingService service,
                                                   ICraftingRequester requester) {
         var uuid = UUID.randomUUID();
         cpuLink = new CraftingLink(
@@ -102,12 +103,14 @@ public final class WheelchairCpu implements ICraftingCPU {
         return link;
     }
 
-    long requestedPortion(AEKey key, long amount) {
+    @Override
+    public long requestedPortion(AEKey key, long amount) {
         return cpuLink != null && !cpuLink.isCanceled() && key.equals(output.what())
                 ? Math.min(requesterRemaining, amount) : 0;
     }
 
-    long sendToRequester(AEKey key, long amount) {
+    @Override
+    public long sendToRequester(AEKey key, long amount) {
         long accepted = cpuLink.insert(key, amount, Actionable.MODULATE);
         requesterRemaining -= accepted;
         return accepted;
@@ -120,11 +123,13 @@ public final class WheelchairCpu implements ICraftingCPU {
         this.id = id;
     }
 
-    void awaiting(int keys) {
+    @Override
+    public void awaiting(int keys) {
         pendingKeys = keys;
     }
 
-    void onDelivery(AEKey key, long inserted, boolean finished) {
+    @Override
+    public void onDelivery(AEKey key, long inserted, boolean finished) {
         if (cpuLink != null && requesterRemaining == 0 && !cpuLink.isDone() && !cpuLink.isCanceled()) cpuLink.markDone();
         if (output.what().equals(key)) delivered += Math.min(inserted, output.amount() - delivered);
         if (finished && --pendingKeys == 0) pool.release(this);

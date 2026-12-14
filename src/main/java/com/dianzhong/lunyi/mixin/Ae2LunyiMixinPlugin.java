@@ -36,9 +36,22 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")) {
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftConfirmLongAmountMixin")) {
             LoadingModList mods = FMLLoader.getLoadingModList();
             return mods != null && mods.getModFileById("ae2") != null;
+        }
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.Ae2ctPlanSummaryCompatMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null && mods.getModFileById("ae2") != null && mods.getModFileById("ae2ct") != null;
+        }
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.Ae2ltBigConfirmCompatMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null && mods.getModFileById("ae2") != null && mods.getModFileById("ae2lt") != null;
+        }
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftAmountLongScreenMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null && mods.getModFileById("ae2") != null && mods.getModFileById("ae2lt") == null;
         }
         if (!WCWT_MIXINS.contains(mixinClassName)) {
             return true;

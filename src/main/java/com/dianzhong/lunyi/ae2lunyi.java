@@ -3,8 +3,10 @@ package com.dianzhong.lunyi;
 import org.slf4j.Logger;
 
 import com.dianzhong.lunyi.entity.WheelchairEntity;
+import com.dianzhong.lunyi.registry.ModBlocks;
 import com.dianzhong.lunyi.registry.ModEntities;
 import com.dianzhong.lunyi.registry.ModItems;
+import com.dianzhong.lunyi.world.PrismRealm;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -64,7 +66,13 @@ public class ae2lunyi {
             .icon(() -> ModItems.WHEELCHAIR_SPAWN_EGG.get().getDefaultInstance())
             .displayItems((parameters, output) -> {
                 output.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());
-                output.accept(com.dianzhong.lunyi.registry.ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+                output.accept(ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+                output.accept(ModItems.MULTIBLOCK_BUILDER.get());
+                output.accept(ModItems.PRISM_BUILDER.get());
+                output.accept(ModItems.SPACE_FRAGMENT.get());
+                output.accept(ModItems.MYSTERY_CORE.get());
+                ModBlocks.MACHINE_PARTS.forEach(part -> output.accept(part.get()));
+                PrismRealm.ITEMS.values().forEach(item -> output.accept(item.get()));
                 output.accept(ModItems.YAORI.get());
                 output.accept(ModItems.MUCHU.get());
                 output.accept(ModItems.GOLDEN_SCEPTER.get());
@@ -83,6 +91,8 @@ public class ae2lunyi {
                 (net.neoforged.neoforge.event.RegisterCommandsEvent event) ->
                         event.getDispatcher().register(
                                 net.minecraft.commands.Commands.literal("ae2lunyi")
+                                        .then(net.minecraft.commands.Commands.literal("prism")
+                                                .executes(context -> com.dianzhong.lunyi.world.PrismTravel.command(context.getSource())))
                                         .then(net.minecraft.commands.Commands.literal("jei")
                                                 .then(net.minecraft.commands.Commands.argument("item",
                                                                 net.minecraft.commands.arguments.ResourceLocationArgument.id())
@@ -122,6 +132,7 @@ public class ae2lunyi {
                             message -> LOGGER.warn("Wheelchair core: {}", message));
                     com.dianzhong.lunyi.item.DestructionExcavator.tick(event.getServer());
                     com.dianzhong.lunyi.item.TimeAuthorityManager.tick(event.getServer());
+                    com.dianzhong.lunyi.network.AstralJeiRecipesPayload.tickPending(event.getServer());
                 });
         // 服务器关闭时清空待交付队列
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
@@ -130,11 +141,25 @@ public class ae2lunyi {
                     if (event.getPlayer() == null) {
                         com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.recipesReloaded();
                         com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
+                        com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
                         for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
                             appeng.api.networking.crafting.ICraftingProvider.requestUpdate(core.getMainNode());
                         }
+                        for (var projector : com.dianzhong.lunyi.block.AstralProjectorBlock.Projector.activeProjectors()) {
+                            projector.refreshAePatternProvider();
+                        }
                         for (var chair : com.dianzhong.lunyi.entity.WheelchairEntity.activeWheelchairs()) {
                             com.dianzhong.lunyi.compat.ae2.Ae2Compat.refreshNearbyCores(chair);
+                        }
+                        com.dianzhong.lunyi.network.AstralJeiRecipesPayload.invalidateCache();
+                        if (com.dianzhong.lunyi.compat.CreatIdCompat.usable()) {
+                            var exported = com.dianzhong.lunyi.compat.CreatIdCompat.exportAll();
+                            event.getRelevantPlayers().forEach(sp -> {
+                                if (sp.getServer() != null
+                                        && !sp.getServer().isSingleplayerOwner(sp.getGameProfile())) {
+                                    com.dianzhong.lunyi.network.AstralJeiRecipesPayload.enqueueForPlayer(sp, exported);
+                                }
+                            });
                         }
                     }
                 });
@@ -150,6 +175,8 @@ public class ae2lunyi {
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
                     com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
                     com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
+                    com.dianzhong.lunyi.network.AstralJeiRecipesPayload.clearServerState();
+                    com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
                 });
 
         // 玩家加入时修复历史上缺少 id 的生成蛋，避免一保存就崩
@@ -157,8 +184,17 @@ public class ae2lunyi {
                 (net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
                     if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
                         com.dianzhong.lunyi.compat.EggRepair.repair(player);
+                        com.dianzhong.lunyi.block.AstralResearchData.syncToPlayer(player);
+                        com.dianzhong.lunyi.item.DestructionExcavator.syncUndoInfo(player);
                         // 每次进入游戏后，把之前没答案的 JEI 查询重发一次
                         com.dianzhong.lunyi.compat.jei.JeiFallback.reaskAll();
+                        // 多人联机远程客户端同步星渊仪 JEI 配方列表（GZIP 压缩 + 按 tick 限速分片）
+                        if (player.getServer() != null
+                                && !player.getServer().isSingleplayerOwner(player.getGameProfile())
+                                && com.dianzhong.lunyi.compat.CreatIdCompat.usable()) {
+                            com.dianzhong.lunyi.network.AstralJeiRecipesPayload.enqueueForPlayer(
+                                    player, com.dianzhong.lunyi.compat.CreatIdCompat.exportAll());
+                        }
                     }
                 });
         modEventBus.addListener(this::commonSetup);
@@ -169,6 +205,9 @@ public class ae2lunyi {
         }
 
         // Register the Deferred Register to the mod event bus so blocks get registered
+        PrismRealm.register(modEventBus);
+        com.dianzhong.lunyi.world.PrismImpactStructure.register(modEventBus);
+        modEventBus.addListener(com.dianzhong.lunyi.block.PrismChunks::register);
         BLOCKS.register(modEventBus);
         // Register the Deferred Register to the mod event bus so items get registered
         ITEMS.register(modEventBus);
@@ -179,13 +218,14 @@ public class ae2lunyi {
         ModItems.ITEMS.register(modEventBus);
         // 生物的属性必须在 mod 总线上补登记，否则生成时会崩
         modEventBus.addListener(this::registerEntityAttributes);
-        // 装了 AE2 的话，注册我们自己的终端菜单类型（要赶在注册事件之前）
+        // 装了 AE2 的话，注册我们自己的终端菜单类型与方块能力（要赶在注册事件之前）
         com.dianzhong.lunyi.compat.ae2.Ae2Compat.registerMenuType(modEventBus);
+        com.dianzhong.lunyi.compat.ae2.Ae2Compat.registerCapabilities(modEventBus);
         // 样板仓（普通容器界面，不依赖 AE2）
         com.dianzhong.lunyi.registry.ModMenus.MENUS.register(modEventBus);
-        // 轮椅合成核心方块
-        com.dianzhong.lunyi.registry.ModBlocks.BLOCKS.register(modEventBus);
-        com.dianzhong.lunyi.registry.ModBlocks.BLOCK_ENTITIES.register(modEventBus);
+        ModBlocks.BLOCKS.register(modEventBus);
+        ModBlocks.BLOCK_ENTITIES.register(modEventBus);
+        ModBlocks.ATTACHMENTS.register(modEventBus);
         com.dianzhong.lunyi.registry.ModRecipes.SERIALIZERS.register(modEventBus);
 
         // Register ourselves for server and other game events we are interested in.
@@ -222,6 +262,8 @@ public class ae2lunyi {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(ModItems.MUCHU);
             event.accept(ModItems.GOLDEN_SCEPTER);
+            event.accept(ModItems.MULTIBLOCK_BUILDER);
+            event.accept(ModItems.PRISM_BUILDER);
         }
         // 刷怪蛋放进"刷怪蛋"页签
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
@@ -229,7 +271,10 @@ public class ae2lunyi {
         }
         // 轮椅合成核心方块
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
-            event.accept(com.dianzhong.lunyi.registry.ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+            event.accept(ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+        }
+        if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
+            ModBlocks.MACHINE_PARTS.forEach(part -> event.accept(part.get()));
         }
     }
 

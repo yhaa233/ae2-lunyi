@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " B ",
+    "BCB",
+    " B "
+  ],
+  "key": {
+    "B": {
+      "item": "minecraft:iron_block"
+    },
+    "C": {
+      "item": "ae2_lunyi:industrial_casing"
+    }
+  },
+  "result": {
+    "id": "ae2_lunyi:reinforced_casing",
+    "count": 1
+  }
+}

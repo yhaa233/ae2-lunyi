@@ -1,0 +1,10 @@
+{
+  "type": "ae2_lunyi:prism_sea",
+  "generator": {
+    "type": "ae2_lunyi:prism_sea",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "ae2_lunyi:prism_sea"
+    }
+  }
+}
