@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:enter_prism_sea",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:infinite_storage_cell"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.infinite_storage_cell.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.infinite_storage_cell.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_infinite_storage_cell": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:infinite_storage_cell"
+          }
+        ]
+      }
+    }
+  }
+}

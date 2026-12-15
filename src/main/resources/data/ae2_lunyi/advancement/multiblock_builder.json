@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:holographic_core",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:multiblock_builder"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.multiblock_builder.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.multiblock_builder.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_multiblock_builder": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:multiblock_builder"
+          }
+        ]
+      }
+    }
+  }
+}

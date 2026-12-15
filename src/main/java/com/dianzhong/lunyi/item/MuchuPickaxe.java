@@ -196,7 +196,7 @@ public final class MuchuPickaxe extends PickaxeItem {
     }
 
     public MuchuPickaxe() {
-        super(Tiers.NETHERITE, new Item.Properties()
+        super(SupremeMining.SUPREME_TIER, new Item.Properties()
                 .stacksTo(1)
                 .fireResistant()
                 .rarity(Rarity.EPIC)
@@ -205,7 +205,7 @@ public final class MuchuPickaxe extends PickaxeItem {
     }
 
     private static ItemAttributeModifiers createMuchuAttributes() {
-        var base = createAttributes(Tiers.NETHERITE, 1.0F, -2.8F);
+        var base = createAttributes(SupremeMining.SUPREME_TIER, 1.0F, -2.8F);
         var builder = ItemAttributeModifiers.builder();
         for (var entry : base.modifiers()) {
             builder.add(entry.attribute(), entry.modifier(), entry.slot());
@@ -290,38 +290,18 @@ public final class MuchuPickaxe extends PickaxeItem {
 
     @Override
     public float getDestroySpeed(ItemStack stack, BlockState state) {
+        if (state.isAir()) return 1.0F;
         float base = super.getDestroySpeed(stack, state);
-        if (state.is(Blocks.REINFORCED_DEEPSLATE)) {
-            return Math.max(base, Tiers.NETHERITE.getSpeed());
-        }
         Settings s = readSettings(stack);
-        if (s.isShearsActive()) {
-            if (state.is(Blocks.COBWEB) || state.is(BlockTags.LEAVES)) {
-                return Math.max(base, 15.0F);
-            }
-            if (state.is(BlockTags.WOOL) || isShearableBlock(state)) {
-                return Math.max(base, Tiers.NETHERITE.getSpeed());
-            }
+        if (s.isShearsActive() && (state.is(Blocks.COBWEB) || state.is(BlockTags.LEAVES))) {
+            base = Math.max(base, 15.0F);
         }
-        if ((s.isAxeActive() && state.is(BlockTags.MINEABLE_WITH_AXE))
-                || (s.isShovelActive() && state.is(BlockTags.MINEABLE_WITH_SHOVEL))
-                || (s.isHoeActive() && state.is(BlockTags.MINEABLE_WITH_HOE))) {
-            return Math.max(base, Tiers.NETHERITE.getSpeed());
-        }
-        return base;
+        return SupremeMining.computeDestroySpeed(base, state);
     }
 
     @Override
     public boolean isCorrectToolForDrops(ItemStack stack, BlockState state) {
-        if (isSpecialUnbreakableDrop(state)) return true;
-        Settings s = readSettings(stack);
-        if ((s.isAxeActive() && state.is(BlockTags.MINEABLE_WITH_AXE))
-                || (s.isShovelActive() && state.is(BlockTags.MINEABLE_WITH_SHOVEL))
-                || (s.isHoeActive() && state.is(BlockTags.MINEABLE_WITH_HOE))
-                || (s.isShearsActive() && (state.is(BlockTags.WOOL) || isShearableBlock(state)))) {
-            return true;
-        }
-        return super.isCorrectToolForDrops(stack, state);
+        return !state.isAir();
     }
 
     @Override
@@ -504,6 +484,8 @@ public final class MuchuPickaxe extends PickaxeItem {
         level.levelEvent(2001, pos, Block.getId(state));
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         Block.popResource(level, pos, new ItemStack(state.getBlock()));
+        VeinMining.chainSpecialInstantBreak(player, level, pos, state,
+                drop -> Block.popResource(level, pos, drop));
         event.setCanceled(true);
     }
 
@@ -536,6 +518,8 @@ public final class MuchuPickaxe extends PickaxeItem {
         level.levelEvent(2001, pos, Block.getId(state));
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         Block.popResource(level, pos, drop);
+        VeinMining.chainForceMineWithNbt(player, level, pos, state,
+                chainedDrop -> Block.popResource(level, pos, chainedDrop));
         return true;
     }
 

@@ -21,8 +21,12 @@ import java.util.function.Supplier;
  * 前七项是本机设置，后面各项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
-    private static final int CLIENT_ROW_COUNT = 7;
+    private static final int CLIENT_ROW_COUNT = 9;
+    private static final int VEIN_MINE_SIZE_ROW_INDEX = 8;
     private static final int CPU_THREADS_ROW_INDEX = CLIENT_ROW_COUNT;
+    private static final int[] VEIN_MINE_SIZE_PRESETS = {
+            1, 8, 16, 32, 48, 64, 96, 128, 192, 256, 512, 1024, 2048
+    };
     private static final long[] CPU_THREAD_PRESETS = {
             16L, 64L, 256L, 1024L, 4096L, 65536L,
             1_000_000L, 1_000_000_000L, 1_000_000_000_000L, 1_000_000_000_000_000L,
@@ -80,6 +84,11 @@ public final class WheelchairConfigScreen extends Screen {
         rows.add(new Row(() -> Component.literal("权柄模式切换（按住）"),
                 () -> Component.literal(captureOrValue(6, ClientSettings.scepterModeKey)),
                 () -> startCapture(6), true));
+        rows.add(new Row(() -> Component.literal("连锁挖掘按键（按住）"),
+                () -> Component.literal(captureOrValue(7, ClientSettings.veinMineKey)),
+                () -> startCapture(7), true));
+        rows.add(new Row(() -> Component.literal("连锁挖掘大小"),
+                this::veinMineSizeText, () -> { }, true));
 
         rows.add(new Row(() -> Component.literal("CPU 并发上限"),
                 this::cpuThreadsText, () -> { }, true));
@@ -108,6 +117,39 @@ public final class WheelchairConfigScreen extends Screen {
 
     private Component speedText() {
         return Component.literal(String.format("%.2f", ClientSettings.flightSpeed));
+    }
+
+    private Component veinMineSizeText() {
+        return Component.literal(String.valueOf(ClientSettings.veinMineSize));
+    }
+
+    static int stepVeinMineSize(int current, boolean decrease, boolean fineStep) {
+        int clamped = ClientSettings.clampVeinMineSize(current);
+        if (fineStep) {
+            return ClientSettings.clampVeinMineSize(clamped + (decrease ? -1 : 1));
+        }
+        if (decrease) {
+            for (int i = VEIN_MINE_SIZE_PRESETS.length - 1; i >= 0; i--) {
+                if (VEIN_MINE_SIZE_PRESETS[i] < clamped) {
+                    return VEIN_MINE_SIZE_PRESETS[i];
+                }
+            }
+            return ClientSettings.MIN_VEIN_MINE_SIZE;
+        }
+        for (int preset : VEIN_MINE_SIZE_PRESETS) {
+            if (preset > clamped) {
+                return preset;
+            }
+        }
+        return ClientSettings.MAX_VEIN_MINE_SIZE;
+    }
+
+    private void clickVeinMineSize(boolean leftHalf) {
+        int next = stepVeinMineSize(ClientSettings.veinMineSize, leftHalf, Screen.hasShiftDown());
+        if (next != ClientSettings.veinMineSize) {
+            ClientSettings.veinMineSize = next;
+            ClientSettings.save();
+        }
     }
 
     private Component cpuThreadsText() {
@@ -236,7 +278,7 @@ public final class WheelchairConfigScreen extends Screen {
 
             Component value = row.value().get();
             int color = editable ? VALUE_COLOR : DISABLED_COLOR;
-            if (i == 0 || i == CPU_THREADS_ROW_INDEX) {
+            if (i == 0 || i == VEIN_MINE_SIZE_ROW_INDEX || i == CPU_THREADS_ROW_INDEX) {
                 // 步进行：把 "<  数值  >" 作为一个整体居中放在右半区
                 drawSpeedGroup(graphics, y, value, color, editable ? LABEL_COLOR : DISABLED_COLOR);
             } else {
@@ -269,6 +311,10 @@ public final class WheelchairConfigScreen extends Screen {
         }
         if (index == 0) {
             clickSpeed(mouseX < speedGroupCenterX());
+            return true;
+        }
+        if (index == VEIN_MINE_SIZE_ROW_INDEX) {
+            clickVeinMineSize(mouseX < speedGroupCenterX());
             return true;
         }
         if (index == CPU_THREADS_ROW_INDEX) {
@@ -349,6 +395,10 @@ public final class WheelchairConfigScreen extends Screen {
                 }
                 case 6 -> {
                     ClientSettings.scepterModeKey = keyCode;
+                    capturing = -1;
+                }
+                case 7 -> {
+                    ClientSettings.veinMineKey = keyCode;
                     capturing = -1;
                 }
                 default -> capturing = -1;

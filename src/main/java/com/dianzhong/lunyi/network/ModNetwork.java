@@ -358,6 +358,13 @@ public final class ModNetwork {
                                 }
                             }
                         })
+                .playToServer(VeinMineStatePayload.TYPE, VeinMineStatePayload.STREAM_CODEC,
+                        (payload, context) -> {
+                            if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                com.dianzhong.lunyi.item.VeinMining.setPlayerState(
+                                        sp.getUUID(), payload.active(), payload.maxBlocks());
+                            }
+                        })
                 .playToServer(DismountPayload.TYPE, DismountPayload.STREAM_CODEC,
                         (payload, context) -> {
                             Player player = context.player();

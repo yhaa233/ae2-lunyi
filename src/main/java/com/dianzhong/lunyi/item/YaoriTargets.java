@@ -9,6 +9,7 @@ import java.util.UUID;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.animal.Fox;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 
 final class YaoriTargets {
@@ -62,6 +64,21 @@ final class YaoriTargets {
             }
         }
         return false;
+    }
+
+    /**
+     * 判断目标是否为友好生物（非敌对生物）：实现 {@link Enemy} 或生物分类为 {@link MobCategory#MONSTER}
+     * 的实体视为敌对生物（返回 {@code false}）；其余村民、动物、蜜蜂、傀儡、水生生物等均视为友好生物。
+     */
+    static boolean isFriendly(LivingEntity target) {
+        if (target == null) return false;
+        if (target instanceof Enemy) return false;
+        return target.getType().getCategory() != MobCategory.MONSTER;
+    }
+
+    /** 判断目标在「世界权柄」日蚀斩中是否应被跳过。 */
+    static boolean isExcluded(LivingEntity target, boolean killFriendlyMobs) {
+        return isProtected(target) || (!killFriendlyMobs && isFriendly(target));
     }
 
     private YaoriTargets() {}

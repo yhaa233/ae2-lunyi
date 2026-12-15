@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.item;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
 import com.dianzhong.lunyi.item.GoldenScepterItem.SpaceSettings;
 import com.dianzhong.lunyi.network.ScepterChunkRefreshPayload;
 import com.dianzhong.lunyi.network.ScepterPreviewPayload;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -303,7 +305,9 @@ public final class SpacePocketStorage {
                                         if (be instanceof Container c) {
                                             c.clearContent();
                                         }
-                                        chunk.removeBlockEntity(cursor.immutable());
+                                        BlockPos immPos = cursor.immutable();
+                                        Ae2Compat.removeWirelessLink(level, immPos);
+                                        chunk.removeBlockEntity(immPos);
                                     }
                                 }
 
@@ -615,6 +619,7 @@ public final class SpacePocketStorage {
 
         // 2. 完整恢复所有方块实体 NBT（自动重写新坐标 x/y/z）
         ListTag beList = dataTag.getList("block_entities", Tag.TAG_COMPOUND);
+        List<BlockPos> restoredBePositions = new ArrayList<>(beList.size());
         for (int i = 0; i < beList.size(); i++) {
             CompoundTag entry = beList.getCompound(i);
             int rx = entry.getInt("rx");
@@ -633,6 +638,7 @@ public final class SpacePocketStorage {
                 if (be != null) {
                     level.setBlockEntity(be);
                     be.setChanged();
+                    restoredBePositions.add(targetPos);
                 }
             } catch (Throwable t) {
                 ae2lunyi.LOGGER.warn("Failed to restore BlockEntity at {} from space snapshot {}", targetPos, id, t);
@@ -651,6 +657,16 @@ public final class SpacePocketStorage {
             }
         }
         broadcastChunkRefresh(level, minCx, maxCx, minCz, maxCz, minY, maxY);
+
+        // 3.5 若权柄开启了 AE 自动连接（创世模式同样生效），自动为释放出的 AE 方块建立无频道远程连线
+        GlobalPos autoConnectTarget = GoldenScepterItem.getAutoConnectTarget(player, scepter);
+        if (autoConnectTarget != null && !restoredBePositions.isEmpty()) {
+            for (BlockPos targetPos : restoredBePositions) {
+                if (Ae2Compat.isPotentialAeBlock(level, targetPos)) {
+                    Ae2Compat.queueAutoConnectBlockSilent(level, targetPos, autoConnectTarget);
+                }
+            }
+        }
 
         // 4. 完整恢复所有被静止收纳的实体（自动平移坐标与防止 UUID 冲突）
         ListTag entityList = dataTag.getList("entities", Tag.TAG_COMPOUND);

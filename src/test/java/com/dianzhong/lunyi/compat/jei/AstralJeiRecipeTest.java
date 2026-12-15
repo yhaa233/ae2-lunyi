@@ -163,5 +163,34 @@ class AstralJeiRecipeTest {
                 AstralJeiCategory.knownSourceKey("mekanismgenerators:fusion"));
         assertEquals("jei.ae2_lunyi.astral.source.ae2_inscriber",
                 AstralJeiCategory.knownSourceKey("ae2:inscriber"));
+        assertEquals("jei.ae2_lunyi.astral.source.ae2cs_crystal_growth",
+                AstralJeiCategory.knownSourceKey("ae2cs:crystal_growth"));
+    }
+
+    @Test
+    void appendsAe2csGrowthRecipesWithoutDuplicatesAndBuildsCatalysisJei() {
+        AstralJeiRecipe existing = new AstralJeiRecipe(
+                "ae2cs:crystal_growth/certus_quartz_seed",
+                "ae2cs:crystal_growth",
+                List.of(new AstralJeiRecipe.SlotEntry(List.of("ae2cs:certus_quartz_seed"), 1L)),
+                List.of(new AstralJeiRecipe.OutputEntry("ae2cs:pure_certus_quartz_crystal", 1L)),
+                false);
+        AstralJeiRecipe extraNew = new AstralJeiRecipe(
+                "ae2cs:crystal_growth/fluix_crystal_seed",
+                "ae2cs:crystal_growth",
+                List.of(new AstralJeiRecipe.SlotEntry(List.of("ae2cs:fluix_crystal_seed"), 1L)),
+                List.of(new AstralJeiRecipe.OutputEntry("ae2cs:pure_fluix_crystal", 1L)),
+                false);
+
+        List<AstralJeiRecipe> merged = AstralJeiSync.appendExtraRecipes(List.of(existing), List.of(existing, extraNew));
+        assertEquals(2, merged.size());
+        assertEquals("ae2cs:crystal_growth/certus_quartz_seed", merged.get(0).id());
+        assertEquals("ae2cs:crystal_growth/fluix_crystal_seed", merged.get(1).id());
+
+        // 原版紫水晶块默认可用，确保水晶催化 JEI 列表非空且包含紫水晶块 → 紫水晶碎片
+        var catalysisRecipes = AstralCatalysisJeiCategory.buildRecipes(null);
+        assertTrue(catalysisRecipes.stream().anyMatch(r ->
+                "minecraft:amethyst_block".equals(r.blockItemId())
+                        && "minecraft:amethyst_shard".equals(r.crystalItemId())));
     }
 }

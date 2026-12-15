@@ -2,6 +2,8 @@ package com.dianzhong.lunyi.block;
 
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
 import com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge;
+import com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge;
+import com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge;
 import com.dianzhong.lunyi.compat.seeds.MysticalAgricultureBridge;
 import com.dianzhong.lunyi.network.AstralBiologyActionPayload;
 import com.dianzhong.lunyi.network.AstralBiologySyncPayload;
@@ -58,6 +60,13 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int SUBTAB_BEES = 0;
     public static final int SUBTAB_SEEDS = 1;
     public static final int SUBTAB_STARGATE = 2;
+    public static final int SUBTAB_CATALYSIS = 3;
+    public static final int SUBTAB_EXTRACTION = 4;
+
+    public static final int CORE_SLOT_BEES = 0;
+    public static final int CORE_SLOT_SEEDS = 1;
+    public static final int CORE_SLOT_CATALYSIS = 2;
+    public static final int CORE_SLOT_EXTRACTION = 3;
 
     public static final int BTN_TAB_OVERVIEW = 0;
     public static final int BTN_TAB_PATTERNS = 1;
@@ -72,6 +81,10 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int BTN_RESEARCH_BEES = 22;
     public static final int BTN_RESEARCH_SEEDS = 23;
     public static final int BTN_RESEARCH_STARGATE = 24;
+    public static final int BTN_BIO_CATALYSIS = 25;
+    public static final int BTN_BIO_EXTRACTION = 26;
+    public static final int BTN_RESEARCH_CRYSTAL = 27;
+    public static final int BTN_RESEARCH_EXTRACTION = 28;
     public static final int BTN_DISMANTLE = 30;
 
     public static final int VAULT_COLS = 9;
@@ -87,11 +100,15 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int BEE_INPUT_Y = 51;
     public static final int SEED_INPUT_X = 14;
     public static final int SEED_INPUT_Y = 51;
+    public static final int CATALYSIS_INPUT_X = 14;
+    public static final int CATALYSIS_INPUT_Y = 51;
     public static final int FLOWER_COLS = 9;
     public static final int FLOWER_ROWS = 2;
     public static final int FLOWER_PAGE_SIZE = FLOWER_COLS * FLOWER_ROWS;
     public static final int FLOWER_X = 14;
     public static final int FLOWER_Y = 84;
+    public static final int EXTRACT_X = 14;
+    public static final int EXTRACT_Y = 84;
 
     private static final int PLAYER_SLOT_START = PAGE_SIZE;
     private static final int PLAYER_SLOT_END = PAGE_SIZE + 36;
@@ -102,6 +119,11 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int MYSTERY_X = 35, MYSTERY_Y = 51;
     public static final int BEE_CORE_SLOT = SEED_INPUT_SLOT_INDEX + 1;
     public static final int SEED_CORE_SLOT = BEE_CORE_SLOT + 1;
+    public static final int CATALYSIS_INPUT_SLOT_INDEX = SEED_CORE_SLOT + 1;
+    public static final int CATALYSIS_CORE_SLOT = CATALYSIS_INPUT_SLOT_INDEX + 1;
+    public static final int EXTRACTION_CORE_SLOT = CATALYSIS_CORE_SLOT + 1;
+    public static final int EXTRACTION_SLOT_START = EXTRACTION_CORE_SLOT + 1;
+    public static final int EXTRACTION_SLOT_END = EXTRACTION_SLOT_START + AstralExtractionData.CATALYST_SLOTS;
 
     public static final int DATA_STATUS = 0;
     public static final int DATA_SIDE_MASK = 1;
@@ -121,7 +143,11 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int DATA_MA_LOADED = 15;
     public static final int DATA_BIO_SUBTAB = 16;
     public static final int DATA_RESEARCH_SUBTAB = 17;
-    public static final int DATA_COUNT = 18;
+    public static final int DATA_CRYSTAL_LOADED = 18;
+    public static final int DATA_IF_LOADED = 19;
+    public static final int DATA_AE2LT_LOADED = 20;
+    public static final int DATA_IFEU_LOADED = 21;
+    public static final int DATA_COUNT = 22;
 
     private final ContainerLevelAccess access;
     private final BlockPos corePos;
@@ -132,17 +158,22 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     private final AstralProjectorBlock.Projector serverProjector;
     @Nullable
     private final ServerPlayer viewer;
+    @Nullable
+    private final Level menuLevel;
     private final ContainerData data;
     private final VaultView vaultView;
     private final BeeInputContainer beeInputContainer;
     private final FlowerView flowerView;
     private final SeedInputContainer seedInputContainer;
+    private final CatalysisInputContainer catalysisInputContainer;
     private String searchQuery = "";
     private int lastSyncedPatternVersion = -1;
     private int lastSyncedFlowerRevision = -1;
     private int lastSyncedBeehiveRevision = -1;
     private int lastSyncedSeedVaultRevision = -1;
-    private int lastBeeYield, lastSeedYield;
+    private int lastSyncedCatalysisRevision = -1;
+    private int lastSyncedExtractionRevision = -1;
+    private int lastBeeYield, lastSeedYield, lastCatalysisYield, lastExtractionYield;
     private int lastSyncedStargateRevision = -1;
     private AstralBiologySyncPayload biologyState;
 
@@ -154,10 +185,18 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         SimpleContainerData d = new SimpleContainerData(DATA_COUNT);
         boolean pb = ProductiveBeesHiveBridge.isLoaded();
         boolean ma = MysticalAgricultureBridge.isLoaded();
+        boolean crystal = CrystalCatalysisBridge.isAvailable();
+        boolean indf = IndustrialForegoingBridge.isLoaded();
+        boolean ae2lt = CrystalCatalysisBridge.isAe2ltLoaded();
+        boolean ifeu = IndustrialForegoingBridge.isIfeuLoaded();
         d.set(DATA_PB_LOADED, pb ? 1 : 0);
         d.set(DATA_MA_LOADED, ma ? 1 : 0);
-        int defaultBioSub = !pb && ma ? SUBTAB_SEEDS : SUBTAB_BEES;
-        int defaultResearchSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : SUBTAB_STARGATE);
+        d.set(DATA_CRYSTAL_LOADED, crystal ? 1 : 0);
+        d.set(DATA_IF_LOADED, indf ? 1 : 0);
+        d.set(DATA_AE2LT_LOADED, ae2lt ? 1 : 0);
+        d.set(DATA_IFEU_LOADED, ifeu ? 1 : 0);
+        int defaultBioSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : (crystal ? SUBTAB_CATALYSIS : SUBTAB_EXTRACTION));
+        int defaultResearchSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : (crystal ? SUBTAB_CATALYSIS : (indf ? SUBTAB_EXTRACTION : SUBTAB_STARGATE)));
         d.set(DATA_BIO_SUBTAB, defaultBioSub);
         d.set(DATA_RESEARCH_SUBTAB, defaultResearchSub);
         d.set(DATA_TOTAL_PAGES, 1);
@@ -188,6 +227,9 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.serverCore = serverCore;
         this.serverProjector = serverCore == null ? null : serverCore.findProjector();
         this.viewer = playerInventory != null && playerInventory.player instanceof ServerPlayer sp ? sp : null;
+        this.menuLevel = serverCore != null && serverCore.getLevel() != null
+                ? serverCore.getLevel()
+                : (playerInventory != null && playerInventory.player != null ? playerInventory.player.level() : null);
         this.access = serverCore != null && serverCore.getLevel() != null
                 ? ContainerLevelAccess.create(serverCore.getLevel(), this.corePos)
                 : ContainerLevelAccess.NULL;
@@ -196,6 +238,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.beeInputContainer = new BeeInputContainer();
         this.flowerView = new FlowerView();
         this.seedInputContainer = new SeedInputContainer();
+        this.catalysisInputContainer = new CatalysisInputContainer();
         this.biologyState = AstralBiologySyncPayload.empty(containerId);
 
         // 0..35：星渊仪样板仓当前页（9×4）
@@ -227,9 +270,24 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
         // 91：神秘农业种子投入槽
         this.addSlot(new SeedInputSlot(this.seedInputContainer, 0, SEED_INPUT_X, SEED_INPUT_Y));
-        var cores = serverProjector == null ? new SimpleContainer(2) : serverProjector.mysteryCores;
-        this.addSlot(new MysterySlot(cores,SUBTAB_BEES));
-        this.addSlot(new MysterySlot(cores,SUBTAB_SEEDS));
+        var cores = serverProjector == null ? new SimpleContainer(4) : serverProjector.mysteryCores;
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_BEES));
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_SEEDS));
+        // 94：水晶催化投入槽
+        this.addSlot(new CatalysisInputSlot(this.catalysisInputContainer, 0, CATALYSIS_INPUT_X, CATALYSIS_INPUT_Y));
+        // 95..96：催化与提取模块的迷核槽
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_CATALYSIS));
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_EXTRACTION));
+        // 97..114：工业先锋提取催化槽（9×2）
+        var extractCatalysts = serverProjector == null
+                ? new SimpleContainer(AstralExtractionData.CATALYST_SLOTS)
+                : serverProjector.getExtraction().catalysts();
+        for (int row = 0; row < AstralExtractionData.CATALYST_ROWS; row++) {
+            for (int col = 0; col < AstralExtractionData.CATALYST_COLS; col++) {
+                this.addSlot(new ExtractionCatalystSlot(extractCatalysts, col + row * AstralExtractionData.CATALYST_COLS,
+                        EXTRACT_X + col * 18, EXTRACT_Y + row * 18));
+            }
+        }
 
         if (this.data.get(DATA_TOTAL_PAGES) <= 0) {
             this.data.set(DATA_TOTAL_PAGES, 1);
@@ -257,6 +315,10 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.data.set(DATA_CPU_COUNT, snap.cpuCount());
         this.data.set(DATA_PB_LOADED, ProductiveBeesHiveBridge.isLoaded() ? 1 : 0);
         this.data.set(DATA_MA_LOADED, MysticalAgricultureBridge.isLoaded() ? 1 : 0);
+        this.data.set(DATA_CRYSTAL_LOADED, CrystalCatalysisBridge.isAvailable() ? 1 : 0);
+        this.data.set(DATA_IF_LOADED, IndustrialForegoingBridge.isLoaded() ? 1 : 0);
+        this.data.set(DATA_AE2LT_LOADED, CrystalCatalysisBridge.isAe2ltLoaded() ? 1 : 0);
+        this.data.set(DATA_IFEU_LOADED, IndustrialForegoingBridge.isIfeuLoaded() ? 1 : 0);
 
         if (this.serverProjector != null) {
             int ver = this.serverProjector.getPatternVersion();
@@ -264,10 +326,17 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 this.lastSyncedPatternVersion = ver;
                 this.reloadVaultPage();
             }
-            int beeYield = serverProjector.beeYield(), seedYield = serverProjector.seedYield();
-            boolean needBioSync = beeYield != lastBeeYield || seedYield != lastSeedYield;
+            boolean ae2ltLoaded = isAe2ltLoaded();
+            int beeYield = serverProjector.beeYield();
+            int seedYield = serverProjector.seedYield();
+            int catYield = serverProjector.catalysisYield(ae2ltLoaded);
+            int extYield = serverProjector.extractionYield();
+            boolean needBioSync = beeYield != lastBeeYield || seedYield != lastSeedYield
+                    || catYield != lastCatalysisYield || extYield != lastExtractionYield;
             lastBeeYield = beeYield;
             lastSeedYield = seedYield;
+            lastCatalysisYield = catYield;
+            lastExtractionYield = extYield;
             if (isProductiveBeesAvailable()) {
                 AstralBeehiveData hive = this.serverProjector.getBeehive();
                 if (hive.flowerRevision() != this.lastSyncedFlowerRevision) {
@@ -283,6 +352,20 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 AstralSeedVaultData vault = this.serverProjector.getSeedVault();
                 if (vault.revision() != this.lastSyncedSeedVaultRevision) {
                     this.lastSyncedSeedVaultRevision = vault.revision();
+                    needBioSync = true;
+                }
+            }
+            if (isCrystalCatalysisAvailable()) {
+                AstralCatalysisData cat = this.serverProjector.getCatalysis();
+                if (cat.revision() != this.lastSyncedCatalysisRevision) {
+                    this.lastSyncedCatalysisRevision = cat.revision();
+                    needBioSync = true;
+                }
+            }
+            if (isIndustrialForegoingAvailable()) {
+                AstralExtractionData ext = this.serverProjector.getExtraction();
+                if (ext.revision() != this.lastSyncedExtractionRevision) {
+                    this.lastSyncedExtractionRevision = ext.revision();
                     needBioSync = true;
                 }
             }
@@ -310,6 +393,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         super.removed(player);
         this.clearContainer(player, this.beeInputContainer);
         this.clearContainer(player, this.seedInputContainer);
+        this.clearContainer(player, this.catalysisInputContainer);
     }
 
     @Override
@@ -377,6 +461,28 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 }
                 return true;
             }
+            case BTN_BIO_CATALYSIS -> {
+                if (!isCrystalCatalysisAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_CATALYSIS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_BIO_EXTRACTION -> {
+                if (!isIndustrialForegoingAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_EXTRACTION);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
             case BTN_RESEARCH_BEES -> {
                 if (!isProductiveBeesAvailable()) {
                     return false;
@@ -393,6 +499,28 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     return false;
                 }
                 this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_SEEDS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_CRYSTAL -> {
+                if (!isCrystalCatalysisAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_CATALYSIS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_EXTRACTION -> {
+                if (!isIndustrialForegoingAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_EXTRACTION);
                 if (!player.level().isClientSide()) {
                     this.sendBiologySyncToViewer();
                     this.broadcastChanges();
@@ -631,6 +759,31 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             }
             case AstralBiologyActionPayload.ACTION_CONTRIBUTE_STARGATE_RESEARCH -> {
                 contributeStargateResearch(player, payload.researchId(), payload.shift());
+            }
+            case AstralBiologyActionPayload.ACTION_IMPORT_INV_CRYSTALS -> {
+                if (isCrystalCatalysisAvailable()) {
+                    importInventoryCrystals(player);
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_WITHDRAW_CRYSTAL -> {
+                if (isCrystalCatalysisAvailable()) {
+                    withdrawCrystal(player, payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_REMOVE_CRYSTAL -> {
+                if (isCrystalCatalysisAvailable()) {
+                    removeCrystalEntry(payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_CRYSTAL_RESEARCH -> {
+                if (isCrystalCatalysisAvailable()) {
+                    contributeCrystalResearch(player, payload.researchId(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_EXTRACTION_RESEARCH -> {
+                if (isIndustrialForegoingAvailable()) {
+                    contributeExtractionResearch(player, payload.shift());
+                }
             }
             default -> {}
         }
@@ -1130,6 +1283,201 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
     }
 
+    private int absorbCrystalStack(@Nullable Level level, ItemStack stack) {
+        if (this.serverProjector == null || stack.isEmpty()) {
+            return 0;
+        }
+        CrystalCatalysisBridge.ParsedCrystalBlock parsed = CrystalCatalysisBridge.parseCrystalBlock(level, stack);
+        if (parsed == null) {
+            return 0;
+        }
+        return this.serverProjector.getCatalysis().addCrystal(
+                parsed.blockItemId(), parsed.crystalItemId(), parsed.displayName(), stack.getCount());
+    }
+
+    private void importInventoryCrystals(Player player) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        int imported = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !CrystalCatalysisBridge.isAcceptableCrystalBlock(player.level(), stack)) {
+                continue;
+            }
+            int accepted = absorbCrystalStack(player.level(), stack);
+            if (accepted <= 0) {
+                continue;
+            }
+            imported += accepted;
+            if (accepted >= stack.getCount()) {
+                inv.setItem(i, ItemStack.EMPTY);
+            } else {
+                stack.shrink(accepted);
+            }
+        }
+        if (imported > 0) {
+            this.serverProjector.catalysisChanged();
+            this.lastSyncedCatalysisRevision = this.serverProjector.getCatalysis().revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.crystals_imported", imported)
+                .withStyle(imported > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    private void withdrawCrystal(Player player, String blockItemId, boolean shift) {
+        if (this.serverProjector == null || blockItemId == null || blockItemId.isEmpty()) {
+            return;
+        }
+        AstralCatalysisData cat = this.serverProjector.getCatalysis();
+        AstralCatalysisData.CrystalEntry entry = cat.getCrystal(blockItemId);
+        if (entry == null) {
+            return;
+        }
+        int want = Math.min(shift ? 64 : 1, entry.count);
+        ItemStack out = CrystalCatalysisBridge.createBlockStack(blockItemId, want);
+        if (out.isEmpty()) {
+            return;
+        }
+        cat.removeCrystal(blockItemId, out.getCount());
+        if (!player.getInventory().add(out)) {
+            player.drop(out, false);
+        }
+        this.serverProjector.catalysisChanged();
+        this.lastSyncedCatalysisRevision = cat.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void removeCrystalEntry(String blockItemId, boolean shift) {
+        if (this.serverProjector == null || blockItemId == null || blockItemId.isEmpty()) {
+            return;
+        }
+        AstralCatalysisData cat = this.serverProjector.getCatalysis();
+        int removed = cat.removeCrystal(blockItemId, shift ? 0 : 1);
+        if (removed > 0) {
+            this.serverProjector.catalysisChanged();
+            this.lastSyncedCatalysisRevision = cat.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void contributeCrystalResearch(Player player, int researchId, boolean shift) {
+        if (this.serverProjector == null || researchId < 0 || researchId >= AstralCatalysisData.RESEARCH_COUNT) {
+            return;
+        }
+        if (researchId == AstralCatalysisData.RESEARCH_COLLAPSE_MATRIX && !isAe2ltLoaded()) {
+            return;
+        }
+        AstralCatalysisData cat = this.serverProjector.getCatalysis();
+        if (!cat.isPrerequisiteMet(researchId)) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.crystal_research_locked")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        int remaining = cat.researchRemaining(researchId);
+        if (remaining <= 0) {
+            return;
+        }
+        String itemIdStr = AstralCatalysisData.researchItemId(researchId);
+        ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = gatherResearchItems(player, targetItem, needed);
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = cat.addResearchProgress(researchId, gathered);
+        this.serverProjector.catalysisChanged();
+        this.lastSyncedCatalysisRevision = cat.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = cat.researchRemaining(researchId) <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
+    private void contributeExtractionResearch(Player player, boolean shift) {
+        if (this.serverProjector == null || !isIndustrialForegoingAvailable()) {
+            return;
+        }
+        AstralExtractionData ext = this.serverProjector.getExtraction();
+        int remaining = ext.laserDrillRemaining();
+        if (remaining <= 0) {
+            return;
+        }
+        ResourceLocation itemRl = ResourceLocation.tryParse(AstralExtractionData.ITEM_LASER_DRILL);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = gatherResearchItems(player, targetItem, needed);
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = ext.addLaserDrillProgress(gathered);
+        this.serverProjector.extractionChanged();
+        this.lastSyncedExtractionRevision = ext.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = ext.laserDrillRemaining() <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
+    private int gatherResearchItems(Player player, Item targetItem, int needed) {
+        int gathered = 0;
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize() && gathered < needed; i++) {
+            ItemStack st = inv.getItem(i);
+            if (!st.isEmpty() && st.is(targetItem)) {
+                int take = Math.min(needed - gathered, st.getCount());
+                st.shrink(take);
+                gathered += take;
+            }
+        }
+        if (gathered < needed) {
+            Object meBridge = resolveOnlineCoreBridge(player.level());
+            if (meBridge != null) {
+                long extracted = Ae2Compat.extractItemFromCoreNetwork(
+                        meBridge, targetItem, needed - gathered);
+                gathered += (int) Math.min(needed - gathered, Math.max(0L, extracted));
+            }
+        }
+        return gathered;
+    }
+
     private void sendBiologySyncToViewer() {
         if (this.viewer == null || this.viewer.connection == null
                 || this.serverProjector == null || this.serverCore == null || this.serverCore.getLevel() == null) {
@@ -1200,6 +1548,40 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             stargateUnlocked = research.isStargateUnlocked();
         }
 
+        boolean ae2ltLoaded = isAe2ltLoaded();
+        int catalysisInterval = AstralCatalysisData.BASE_INTERVAL_TICKS;
+        int catalysisYieldMult = 1;
+        int[] crystalResearchProgress = new int[AstralCatalysisData.RESEARCH_COUNT];
+        long totalCrystalBlocks = 0L;
+        List<AstralBiologySyncPayload.CrystalRow> crystalRows = List.of();
+        if (isCrystalCatalysisAvailable()) {
+            AstralCatalysisData cat = this.serverProjector.getCatalysis();
+            catalysisInterval = cat.intervalTicks(ae2ltLoaded);
+            catalysisYieldMult = this.serverProjector.catalysisYield(ae2ltLoaded);
+            crystalResearchProgress = cat.researchProgressSnapshot();
+            totalCrystalBlocks = cat.totalCrystalBlocks();
+            List<AstralCatalysisData.CrystalEntry> entries = cat.crystals();
+            List<AstralBiologySyncPayload.CrystalRow> rows = new ArrayList<>(entries.size());
+            for (AstralCatalysisData.CrystalEntry entry : entries) {
+                rows.add(new AstralBiologySyncPayload.CrystalRow(
+                        entry.blockItemId, entry.crystalItemId, entry.displayName, entry.count));
+            }
+            crystalRows = rows;
+        }
+
+        boolean ifeuLoaded = isIfeuLoaded();
+        int extractionInterval = AstralExtractionData.BASE_INTERVAL_TICKS;
+        int extractionYieldMult = 1;
+        int extractionLaserProgress = 0;
+        int extractionActiveMask = 0;
+        if (isIndustrialForegoingAvailable()) {
+            AstralExtractionData ext = this.serverProjector.getExtraction();
+            extractionInterval = ext.intervalTicks();
+            extractionYieldMult = this.serverProjector.extractionYield();
+            extractionLaserProgress = ext.laserDrillProgress();
+            extractionActiveMask = IndustrialForegoingBridge.evaluateActiveMask(ext.catalysts(), ifeuLoaded);
+        }
+
         AstralBiologySyncPayload payload = new AstralBiologySyncPayload(
                 this.containerId,
                 beeInterval,
@@ -1218,7 +1600,18 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 totalSeeds,
                 seedRows,
                 stargateProgress,
-                stargateUnlocked);
+                stargateUnlocked,
+                catalysisInterval,
+                catalysisYieldMult,
+                crystalResearchProgress,
+                ae2ltLoaded,
+                totalCrystalBlocks,
+                crystalRows,
+                extractionInterval,
+                extractionYieldMult,
+                extractionLaserProgress,
+                extractionActiveMask,
+                ifeuLoaded);
         this.biologyState = payload;
         PacketDistributor.sendToPlayer(this.viewer, payload);
     }
@@ -1383,20 +1776,53 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         return this.data.get(DATA_MA_LOADED) != 0;
     }
 
+    public boolean isCrystalCatalysisAvailable() {
+        return this.data.get(DATA_CRYSTAL_LOADED) != 0;
+    }
+
+    public boolean isIndustrialForegoingAvailable() {
+        return this.data.get(DATA_IF_LOADED) != 0;
+    }
+
+    public boolean isAe2ltLoaded() {
+        return this.data.get(DATA_AE2LT_LOADED) != 0;
+    }
+
+    public boolean isIfeuLoaded() {
+        return this.data.get(DATA_IFEU_LOADED) != 0;
+    }
+
     public boolean isAnyBiologyModAvailable() {
-        return isProductiveBeesAvailable() || isMysticalAgricultureAvailable();
+        return isProductiveBeesAvailable()
+                || isMysticalAgricultureAvailable()
+                || isCrystalCatalysisAvailable()
+                || isIndustrialForegoingAvailable();
     }
 
     public int bioSubTab() {
-        boolean pb = isProductiveBeesAvailable();
-        boolean ma = isMysticalAgricultureAvailable();
-        if (pb && !ma) {
+        int raw = this.data.get(DATA_BIO_SUBTAB);
+        if (raw == SUBTAB_BEES && isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (!pb && ma) {
+        if (raw == SUBTAB_SEEDS && isMysticalAgricultureAvailable()) {
             return SUBTAB_SEEDS;
         }
-        return this.data.get(DATA_BIO_SUBTAB) == SUBTAB_SEEDS ? SUBTAB_SEEDS : SUBTAB_BEES;
+        if (raw == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable()) {
+            return SUBTAB_CATALYSIS;
+        }
+        if (raw == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable()) {
+            return SUBTAB_EXTRACTION;
+        }
+        if (isProductiveBeesAvailable()) {
+            return SUBTAB_BEES;
+        }
+        if (isMysticalAgricultureAvailable()) {
+            return SUBTAB_SEEDS;
+        }
+        if (isCrystalCatalysisAvailable()) {
+            return SUBTAB_CATALYSIS;
+        }
+        return SUBTAB_EXTRACTION;
     }
 
     public int researchSubTab() {
@@ -1404,19 +1830,29 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (raw == SUBTAB_STARGATE) {
             return SUBTAB_STARGATE;
         }
-        boolean pb = isProductiveBeesAvailable();
-        boolean ma = isMysticalAgricultureAvailable();
-        if (raw == SUBTAB_SEEDS && ma) {
-            return SUBTAB_SEEDS;
-        }
-        if (raw == SUBTAB_BEES && pb) {
+        if (raw == SUBTAB_BEES && isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (pb) {
+        if (raw == SUBTAB_SEEDS && isMysticalAgricultureAvailable()) {
+            return SUBTAB_SEEDS;
+        }
+        if (raw == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable()) {
+            return SUBTAB_CATALYSIS;
+        }
+        if (raw == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable()) {
+            return SUBTAB_EXTRACTION;
+        }
+        if (isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (ma) {
+        if (isMysticalAgricultureAvailable()) {
             return SUBTAB_SEEDS;
+        }
+        if (isCrystalCatalysisAvailable()) {
+            return SUBTAB_CATALYSIS;
+        }
+        if (isIndustrialForegoingAvailable()) {
+            return SUBTAB_EXTRACTION;
         }
         return SUBTAB_STARGATE;
     }
@@ -1437,6 +1873,14 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         return isBiologyTabActive() && bioSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
     }
 
+    public boolean isCatalysisSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable();
+    }
+
+    public boolean isExtractionSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable();
+    }
+
     public boolean isAnyResearchTabActive() {
         return activeTab() == TAB_RESEARCH && isIntegrated();
     }
@@ -1447,6 +1891,14 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
     public boolean isSeedResearchTabActive() {
         return isAnyResearchTabActive() && researchSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
+    }
+
+    public boolean isCrystalResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable();
+    }
+
+    public boolean isExtractionResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable();
     }
 
     public boolean isStargateResearchTabActive() {
@@ -1471,7 +1923,9 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
         if (isBiologyTabActive() && index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END
                 && stack.is(ModItems.MYSTERY_CORE.get())) {
-            int target = isBeeHiveSubTabActive() ? BEE_CORE_SLOT : SEED_CORE_SLOT;
+            int target = isBeeHiveSubTabActive() ? BEE_CORE_SLOT
+                    : (isSeedVaultSubTabActive() ? SEED_CORE_SLOT
+                    : (isCatalysisSubTabActive() ? CATALYSIS_CORE_SLOT : EXTRACTION_CORE_SLOT));
             if (moveItemStackTo(stack,target,target+1,false)) {
                 if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
                 else slot.setChanged();
@@ -1596,6 +2050,77 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                         this.broadcastChanges();
                     }
                     return ItemStack.EMPTY;
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isCatalysisSubTabActive()) {
+            if (index == CATALYSIS_INPUT_SLOT_INDEX) {
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                slot.set(ItemStack.EMPTY);
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (CrystalCatalysisBridge.isAcceptableCrystalBlock(player.level(), stack)) {
+                    if (!player.level().isClientSide()) {
+                        int accepted = absorbCrystalStack(player.level(), stack);
+                        if (accepted > 0) {
+                            if (accepted >= stack.getCount()) {
+                                slot.set(ItemStack.EMPTY);
+                            } else {
+                                stack.shrink(accepted);
+                                slot.setChanged();
+                            }
+                            if (this.serverProjector != null) {
+                                this.serverProjector.catalysisChanged();
+                                this.lastSyncedCatalysisRevision = this.serverProjector.getCatalysis().revision();
+                                this.sendBiologySyncToViewer();
+                            }
+                            this.broadcastChanges();
+                        }
+                    }
+                    return ItemStack.EMPTY;
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isExtractionSubTabActive()) {
+            if (index >= EXTRACTION_SLOT_START && index < EXTRACTION_SLOT_END) {
+                if (!this.moveItemStackTo(stack, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                if (stack.isEmpty()) {
+                    slot.set(ItemStack.EMPTY);
+                } else {
+                    slot.setChanged();
+                }
+                if (!player.level().isClientSide() && this.serverProjector != null) {
+                    this.serverProjector.extractionChanged();
+                    this.lastSyncedExtractionRevision = this.serverProjector.getExtraction().revision();
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (!stack.is(ModItems.MYSTERY_CORE.get())
+                        && this.moveItemStackTo(stack, EXTRACTION_SLOT_START, EXTRACTION_SLOT_END, false)) {
+                    if (stack.isEmpty()) {
+                        slot.set(ItemStack.EMPTY);
+                    } else {
+                        slot.setChanged();
+                    }
+                    if (!player.level().isClientSide() && this.serverProjector != null) {
+                        this.serverProjector.extractionChanged();
+                        this.lastSyncedExtractionRevision = this.serverProjector.getExtraction().revision();
+                        this.sendBiologySyncToViewer();
+                        this.broadcastChanges();
+                    }
                 }
             }
             return ItemStack.EMPTY;
@@ -1815,8 +2340,16 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
 
         @Override public boolean isActive() {
-            return (serverCore == null || serverProjector != null && !serverProjector.isRemoved())
-                    && (getContainerSlot() == SUBTAB_BEES ? isBeeHiveSubTabActive() : isSeedVaultSubTabActive());
+            if (serverCore != null && (serverProjector == null || serverProjector.isRemoved())) {
+                return false;
+            }
+            return switch (getContainerSlot()) {
+                case CORE_SLOT_BEES -> isBeeHiveSubTabActive();
+                case CORE_SLOT_SEEDS -> isSeedVaultSubTabActive();
+                case CORE_SLOT_CATALYSIS -> isCatalysisSubTabActive();
+                case CORE_SLOT_EXTRACTION -> isExtractionSubTabActive();
+                default -> false;
+            };
         }
 
         @Override public boolean mayPlace(ItemStack stack) {
@@ -1877,6 +2410,69 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         @Override
         public boolean mayPlace(ItemStack stack) {
             return isSeedVaultSubTabActive() && MysticalAgricultureBridge.isAcceptableSeed(stack);
+        }
+    }
+
+    private final class CatalysisInputContainer extends SimpleContainer {
+        CatalysisInputContainer() {
+            super(1);
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isCatalysisSubTabActive() && CrystalCatalysisBridge.isAcceptableCrystalBlock(menuLevel, stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (!stack.isEmpty() && serverProjector != null && serverCore != null
+                    && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
+                int accepted = absorbCrystalStack(serverCore.getLevel(), stack);
+                if (accepted > 0) {
+                    ItemStack leftover = accepted >= stack.getCount()
+                            ? ItemStack.EMPTY
+                            : stack.copyWithCount(stack.getCount() - accepted);
+                    super.setItem(slot, leftover);
+                    serverProjector.catalysisChanged();
+                    lastSyncedCatalysisRevision = serverProjector.getCatalysis().revision();
+                    sendBiologySyncToViewer();
+                    broadcastChanges();
+                    return;
+                }
+            }
+            super.setItem(slot, stack);
+        }
+    }
+
+    private final class CatalysisInputSlot extends Slot {
+        CatalysisInputSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isCatalysisSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isCatalysisSubTabActive() && CrystalCatalysisBridge.isAcceptableCrystalBlock(menuLevel, stack);
+        }
+    }
+
+    private final class ExtractionCatalystSlot extends Slot {
+        ExtractionCatalystSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isExtractionSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isExtractionSubTabActive() && !stack.isEmpty() && !stack.is(ModItems.MYSTERY_CORE.get());
         }
     }
 

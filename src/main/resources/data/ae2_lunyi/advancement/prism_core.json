@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:multiblock_builder",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:prism_core"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.prism_core.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.prism_core.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_prism_core": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:prism_core"
+          }
+        ]
+      }
+    }
+  }
+}

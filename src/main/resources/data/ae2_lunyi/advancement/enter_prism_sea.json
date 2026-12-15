@@ -1,0 +1,26 @@
+{
+  "parent": "ae2_lunyi:prism_builder",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:prism_bloom"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.enter_prism_sea.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.enter_prism_sea.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "entered_prism_sea": {
+      "trigger": "minecraft:changed_dimension",
+      "conditions": {
+        "to": "ae2_lunyi:prism_sea"
+      }
+    }
+  }
+}

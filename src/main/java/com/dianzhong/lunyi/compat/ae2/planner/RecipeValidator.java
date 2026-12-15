@@ -193,6 +193,14 @@ public final class RecipeValidator {
             return matched(centrifugeMatch, wanted, verbose);
         }
 
+        var ae2csGrowthMatch = Ae2csGrowthPatterns.match(details);
+        if (ae2csGrowthMatch != null) {
+            if (ae2csGrowthMatch.verdict() == Check.OK && ae2csGrowthMatch.recipeId() != null) {
+                return matched(ae2csGrowthMatch.recipeId(), wanted, verbose);
+            }
+            return new Verdict(ae2csGrowthMatch.verdict());
+        }
+
         var patternIds = patternInputIds(details);
         var patternSlots = patternInputSlots(details);
         var manager = level.getRecipeManager();
@@ -352,27 +360,53 @@ public final class RecipeValidator {
             var ingredients = craftingRecipe.getIngredients().stream()
                     .filter(ing -> !ing.isEmpty())
                     .toList();
-            if (ingredients.size() != patternInputs.size()) {
-                return false;
+            List<Ingredient> requiredIngredients = new ArrayList<>(ingredients.size());
+            List<Ingredient> optionalCatalysts = new ArrayList<>();
+            for (Ingredient ingredient : ingredients) {
+                if (isSelfReturningCatalystIngredient(ingredient)) {
+                    optionalCatalysts.add(ingredient);
+                } else {
+                    requiredIngredients.add(ingredient);
+                }
             }
             List<ItemStack> pool = new ArrayList<>(patternInputs);
-            boolean ok = true;
-            for (Ingredient ingredient : ingredients) {
-                int found = -1;
-                for (int i = 0; i < pool.size(); i++) {
-                    if (ingredient.test(pool.get(i))) {
-                        found = i;
-                        break;
-                    }
-                }
+            Map<String, Long> remainderCaps = new java.util.HashMap<>();
+            for (Ingredient ingredient : requiredIngredients) {
+                int found = findMatchingStack(pool, ingredient);
                 if (found < 0) {
-                    ok = false;
-                    break;
+                    return false;
                 }
-                pool.remove(found);
+                recordCraftingRemainder(pool.remove(found), remainderCaps);
             }
-            return ok && outputsCovered(recipeOutputIds(level, recipe), patternOutputIds)
-                    && !overclaims(recipeOutputAmount(level, recipe, wanted), outputs);
+            for (Ingredient catalyst : optionalCatalysts) {
+                int found = findMatchingStack(pool, catalyst);
+                if (found >= 0) {
+                    recordCraftingRemainder(pool.remove(found), remainderCaps);
+                }
+            }
+            if (!pool.isEmpty()) {
+                return false;
+            }
+            Set<String> primaryRecipeOuts = recipeOutputIds(level, recipe);
+            Set<String> allowedOutputs = new HashSet<>(primaryRecipeOuts);
+            allowedOutputs.addAll(remainderCaps.keySet());
+            if (!outputsCovered(allowedOutputs, patternOutputIds)
+                    || overclaims(recipeOutputAmount(level, recipe, wanted), outputs)) {
+                return false;
+            }
+            Map<String, Long> claimedRemainders = new java.util.HashMap<>();
+            for (GenericStack out : outputs) {
+                String outId = String.valueOf(out.what().getId());
+                if (!primaryRecipeOuts.contains(outId)) {
+                    claimedRemainders.merge(outId, out.amount(), Long::sum);
+                }
+            }
+            for (var entry : claimedRemainders.entrySet()) {
+                if (entry.getValue() > remainderCaps.getOrDefault(entry.getKey(), 0L)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         // EnderIO soul binding: getIngredients() reports [input, barrier, input] because the
@@ -795,19 +829,90 @@ public final class RecipeValidator {
     }
 
     /** Every recipe slot must be covered by a pattern slot with an intersecting id and enough amount. */
-    /** 只参与、不会被消耗的催化剂：校验时不算必需材料。 */
+    /** 只参与、不会被消耗的催化剂：校验时不算必需材料（含动态检测自返还容器物品）。 */
     private static final java.util.Set<String> CATALYSTS = java.util.Set.of(
             "mysticalagriculture:infusion_crystal",
             "mysticalagriculture:master_infusion_crystal",
-            "mysticalagriculture:awakened_supremium_essence_crystal");
+            "mysticalagriculture:awakened_supremium_essence_crystal",
+            "projecte:philosophers_stone");
 
-    private static boolean allCatalyst(String ids) {
-        for (String id : ids.split("\\|")) {
-            if (!CATALYSTS.contains(id.trim())) {
+    private static int findMatchingStack(List<ItemStack> pool, Ingredient ingredient) {
+        for (int i = 0; i < pool.size(); i++) {
+            if (ingredient.test(pool.get(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void recordCraftingRemainder(ItemStack stack, Map<String, Long> remainderCaps) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        if (stack.hasCraftingRemainingItem()) {
+            ItemStack rem = stack.getCraftingRemainingItem();
+            if (!rem.isEmpty()) {
+                var remKey = BuiltInRegistries.ITEM.getKey(rem.getItem());
+                if (remKey != null) {
+                    remainderCaps.merge(remKey.toString(), (long) Math.max(1, rem.getCount()), Long::sum);
+                }
+            }
+            return;
+        }
+        var selfKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (selfKey != null && CATALYSTS.contains(selfKey.toString())) {
+            remainderCaps.merge(selfKey.toString(), (long) Math.max(1, stack.getCount()), Long::sum);
+        }
+    }
+
+    static boolean isSelfReturningCatalyst(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (key != null && CATALYSTS.contains(key.toString())) {
+            return true;
+        }
+        if (!stack.hasCraftingRemainingItem()) {
+            return false;
+        }
+        ItemStack rem = stack.getCraftingRemainingItem();
+        return !rem.isEmpty() && rem.is(stack.getItem());
+    }
+
+    private static boolean isSelfReturningCatalystIngredient(Ingredient ingredient) {
+        ItemStack[] items = ingredient.getItems();
+        if (items.length == 0) {
+            return false;
+        }
+        for (ItemStack item : items) {
+            if (!isSelfReturningCatalyst(item)) {
                 return false;
             }
         }
         return true;
+    }
+
+    static boolean allCatalyst(String ids) {
+        boolean any = false;
+        for (String id : ids.split("\\|")) {
+            String trimmed = id.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            any = true;
+            if (CATALYSTS.contains(trimmed)) {
+                continue;
+            }
+            ResourceLocation rl = ResourceLocation.tryParse(trimmed);
+            if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
+                return false;
+            }
+            if (!isSelfReturningCatalyst(BuiltInRegistries.ITEM.get(rl).getDefaultInstance())) {
+                return false;
+            }
+        }
+        return any;
     }
     private static boolean slotMatch(List<String> recipeSlots, List<String> patternSlots) {
         return slotMatchScaled(recipeSlots, patternSlots, 1L);

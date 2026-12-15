@@ -83,4 +83,37 @@ class PrismAeNodeTest {
         assertEquals(30864,PrismAeNode.draw(grid,123456),1e-6);
         assertEquals(123456,PrismAeNode.draw(grid,123456),1e-6);
     }
+
+    @Test void directCoreNodeConnectsOnlineWithoutWirelessBuilderLink() throws Exception {
+        var core = mock(com.dianzhong.lunyi.block.PrismCoreBlock.Core.class);
+        var world = mock(ServerLevel.class);
+        var server = mock(MinecraftServer.class);
+        when(core.getLevel()).thenReturn(world);
+        when(world.getServer()).thenReturn(server);
+
+        var aeNode = new PrismAeNode(core);
+        var managed = mock(appeng.api.networking.IManagedGridNode.class);
+        var gridNode = mock(appeng.api.networking.IGridNode.class);
+        var grid = mock(IGrid.class, RETURNS_DEEP_STUBS);
+        var conn = mock(appeng.api.networking.IGridConnection.class);
+
+        when(managed.isActive()).thenReturn(true);
+        when(managed.getNode()).thenReturn(gridNode);
+        when(managed.getGrid()).thenReturn(grid);
+        when(gridNode.getConnections()).thenReturn(java.util.List.of(conn));
+        when(grid.getEnergyService().isNetworkPowered()).thenReturn(true);
+
+        var coreNodeField = PrismAeNode.class.getDeclaredField("coreNode");
+        coreNodeField.setAccessible(true);
+        coreNodeField.set(aeNode, managed);
+
+        // 主方块直接联网时，即使未用搭建器绑定无线访问点也在线
+        assertSame(gridNode, aeNode.getGridNode(net.minecraft.core.Direction.NORTH));
+        assertTrue(aeNode.online(null));
+
+        // 即使此前绑定过失效/未加载的无线访问点，也能自动回退使用主方块直连网络
+        var offlineLink = GlobalPos.of(Level.END, new BlockPos(1, 2, 3));
+        when(server.getLevel(Level.END)).thenReturn(null);
+        assertTrue(aeNode.online(offlineLink));
+    }
 }

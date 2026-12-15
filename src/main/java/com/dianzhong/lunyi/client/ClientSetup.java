@@ -236,11 +236,26 @@ public final class ClientSetup {
             }
         }
 
+        private static boolean lastVeinMineActive = false;
+        private static int lastVeinMineSize = -1;
+
         @SubscribeEvent
         static void onClientTick(ClientTickEvent.Post event) {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player == null) {
                 return;
+            }
+            boolean veinActive = minecraft.screen == null
+                    && minecraft.isWindowActive()
+                    && ClientSettings.isVeinMineKeyDown(minecraft.getWindow().getWindow());
+            int veinSize = ClientSettings.veinMineSize;
+            if (veinActive != lastVeinMineActive || (veinActive && veinSize != lastVeinMineSize)) {
+                lastVeinMineActive = veinActive;
+                lastVeinMineSize = veinSize;
+                if (minecraft.getConnection() != null) {
+                    PacketDistributor.sendToServer(
+                            new com.dianzhong.lunyi.network.VeinMineStatePayload(veinActive, veinSize));
+                }
             }
             ScepterProjectionRenderer.tickRotate(minecraft);
             while (ModKeyMappings.DISMOUNT.consumeClick()) {
@@ -373,6 +388,9 @@ public final class ClientSetup {
             ScepterProjectionRenderer.clear();
             BuilderProjection.clear();
             ScepterTimeStatusCache.clear();
+            lastVeinMineActive = false;
+            lastVeinMineSize = -1;
+            VeinMineOverlay.clear();
             com.dianzhong.lunyi.network.ScepterDestructionUndoInfoPayload.clearClient();
             if (net.neoforged.fml.ModList.get().isLoaded("jei")) {
                 com.dianzhong.lunyi.compat.jei.AstralJeiSync.clear();

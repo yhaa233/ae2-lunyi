@@ -7,7 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-/** 星渊仪「生物」（无限蜂箱 / 神秘种子库）与「研究」页的客户端 → 服务端操作包。 */
+/** 星渊仪「生物」（无限蜂箱 / 神秘种子库 / 水晶催化 / 工业提取）与「研究」页的客户端 → 服务端操作包。 */
 public record AstralBiologyActionPayload(
         int action,
         int researchId,
@@ -24,6 +24,11 @@ public record AstralBiologyActionPayload(
     public static final int ACTION_REMOVE_SEED = 8;
     public static final int ACTION_CONTRIBUTE_SEED_RESEARCH = 9;
     public static final int ACTION_CONTRIBUTE_STARGATE_RESEARCH = 10;
+    public static final int ACTION_IMPORT_INV_CRYSTALS = 11;
+    public static final int ACTION_WITHDRAW_CRYSTAL = 12;
+    public static final int ACTION_REMOVE_CRYSTAL = 13;
+    public static final int ACTION_CONTRIBUTE_CRYSTAL_RESEARCH = 14;
+    public static final int ACTION_CONTRIBUTE_EXTRACTION_RESEARCH = 15;
 
     public static final Type<AstralBiologyActionPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "astral_biology_action"));
@@ -74,6 +79,26 @@ public record AstralBiologyActionPayload(
 
     public static AstralBiologyActionPayload contributeStargateResearch(int reqIndex, boolean shift) {
         return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_STARGATE_RESEARCH, reqIndex, "", shift);
+    }
+
+    public static AstralBiologyActionPayload importInventoryCrystals() {
+        return new AstralBiologyActionPayload(ACTION_IMPORT_INV_CRYSTALS, 0, "", false);
+    }
+
+    public static AstralBiologyActionPayload withdrawCrystal(String blockItemId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_WITHDRAW_CRYSTAL, 0, blockItemId == null ? "" : blockItemId, shift);
+    }
+
+    public static AstralBiologyActionPayload removeCrystal(String blockItemId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_REMOVE_CRYSTAL, 0, blockItemId == null ? "" : blockItemId, shift);
+    }
+
+    public static AstralBiologyActionPayload contributeCrystalResearch(int researchId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_CRYSTAL_RESEARCH, researchId, "", shift);
+    }
+
+    public static AstralBiologyActionPayload contributeExtractionResearch(boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_EXTRACTION_RESEARCH, 0, "", shift);
     }
 
     @Override

@@ -1147,6 +1147,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
             case "ae2:charger" -> "jei.ae2_lunyi.astral.source.ae2_charger";
             case "ae2:transform" -> "jei.ae2_lunyi.astral.source.ae2_transform";
             case "ae2:entropy" -> "jei.ae2_lunyi.astral.source.ae2_entropy";
+            case "ae2cs:crystal_growth" -> "jei.ae2_lunyi.astral.source.ae2cs_crystal_growth";
             // 终极合成 / 无尽 / 等价交换
             case "extendedcrafting:shaped_table", "extendedcrafting:shapeless_table" ->
                     "jei.ae2_lunyi.astral.source.ext_table";

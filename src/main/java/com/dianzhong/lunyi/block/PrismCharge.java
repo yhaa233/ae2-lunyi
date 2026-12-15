@@ -11,11 +11,13 @@ public final class PrismCharge implements IEnergyStorage {
     public static final int RATE = 10_000_000;
     public static final int OFFLINE = 0, WAITING = 1, FE = 2, AE = 3, READY = 4, BUSY = 5;
     public interface Network {
+        default void connectCore() {}
         void connect();
         boolean online(GlobalPos wireless);
         long extractFe(long limit);
         double extractAeAsFe(double limit);
         default long insertItem(Item item, long count, boolean simulate) { return 0L; }
+        default void disconnectPorts() { destroy(); }
         void destroy();
     }
 

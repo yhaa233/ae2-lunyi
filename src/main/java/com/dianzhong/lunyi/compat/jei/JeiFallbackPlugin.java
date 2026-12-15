@@ -33,6 +33,8 @@ public final class JeiFallbackPlugin implements IModPlugin {
             registration.addRecipeCategories(
                     AstralJeiCategory.multiblock(guiHelper, ingredientManager),
                     AstralJeiCategory.normal(guiHelper, ingredientManager),
+                    new AstralCatalysisJeiCategory(guiHelper),
+                    new AstralExtractionJeiCategory(guiHelper),
                     new PrismCacheJeiCategory(guiHelper),
                     new MultiblockStructureJeiCategory(guiHelper));
         } catch (Throwable t) {
@@ -49,6 +51,8 @@ public final class JeiFallbackPlugin implements IModPlugin {
                 registration.addRecipeCatalyst(projector,
                         AstralJeiCategory.MULTIBLOCK_TYPE,
                         AstralJeiCategory.NORMAL_TYPE,
+                        AstralCatalysisJeiCategory.TYPE,
+                        AstralExtractionJeiCategory.TYPE,
                         MultiblockStructureJeiCategory.TYPE);
             }
             if (com.dianzhong.lunyi.registry.ModBlocks.HOLOGRAPHIC_CORE_ITEM.isBound()) {
@@ -57,6 +61,8 @@ public final class JeiFallbackPlugin implements IModPlugin {
                 registration.addRecipeCatalyst(core,
                         AstralJeiCategory.MULTIBLOCK_TYPE,
                         AstralJeiCategory.NORMAL_TYPE,
+                        AstralCatalysisJeiCategory.TYPE,
+                        AstralExtractionJeiCategory.TYPE,
                         MultiblockStructureJeiCategory.TYPE);
             }
             if (com.dianzhong.lunyi.registry.ModItems.MULTIBLOCK_BUILDER.isBound()) {
@@ -90,6 +96,15 @@ public final class JeiFallbackPlugin implements IModPlugin {
             var normalRecipes = AstralJeiSync.initialRecipes(false);
             if (!normalRecipes.isEmpty()) {
                 registration.addRecipes(AstralJeiCategory.NORMAL_TYPE, normalRecipes);
+            }
+            var clientLevel = net.minecraft.client.Minecraft.getInstance().level;
+            var catalysisRecipes = AstralCatalysisJeiCategory.buildRecipes(clientLevel);
+            if (!catalysisRecipes.isEmpty()) {
+                registration.addRecipes(AstralCatalysisJeiCategory.TYPE, catalysisRecipes);
+            }
+            var extractionRecipes = AstralExtractionJeiCategory.buildRecipes();
+            if (!extractionRecipes.isEmpty()) {
+                registration.addRecipes(AstralExtractionJeiCategory.TYPE, extractionRecipes);
             }
         } catch (Throwable t) {
             com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register initial Astral Globe recipes", t);

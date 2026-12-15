@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:multiblock_builder",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:space_fragment"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.space_fragment.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.space_fragment.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_space_fragment": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:space_fragment"
+          }
+        ]
+      }
+    }
+  }
+}

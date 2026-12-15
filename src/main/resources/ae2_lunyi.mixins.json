@@ -29,7 +29,10 @@
     "FriendlyByteBufNbtMixin",
     "Ae2ctPlanSummaryCompatMixin",
     "CraftConfirmLongAmountMixin",
-    "Ae2ltBigConfirmCompatMixin"
+    "Ae2ltBigConfirmCompatMixin",
+    "ScepterGridNodeChannelMixin",
+    "ScepterGridNodeStateBlockMixin",
+    "ScepterGridNodeStatePartMixin"
   ],
   "client": [
     "PatternSearchMixin",

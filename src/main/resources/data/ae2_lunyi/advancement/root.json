@@ -1,0 +1,57 @@
+{
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:wheelchair_spawn_egg"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.root.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.root.description"
+    },
+    "background": "ae2_lunyi:textures/block/prism_abyss.png",
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "has_any_item": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "ae2_lunyi:wheelchair_spawn_egg",
+              "ae2_lunyi:wheelchair_cpu",
+              "ae2_lunyi:holographic_core",
+              "ae2_lunyi:astral_projector",
+              "ae2_lunyi:multiblock_builder",
+              "ae2_lunyi:space_fragment",
+              "ae2_lunyi:prism_core",
+              "ae2_lunyi:prism_builder",
+              "ae2_lunyi:mystery_core",
+              "ae2_lunyi:infinite_storage_cell",
+              "ae2_lunyi:void_phase_o",
+              "ae2_lunyi:yaori",
+              "ae2_lunyi:muchu",
+              "ae2_lunyi:golden_scepter"
+            ]
+          }
+        ]
+      }
+    },
+    "entered_prism_sea": {
+      "trigger": "minecraft:changed_dimension",
+      "conditions": {
+        "to": "ae2_lunyi:prism_sea"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_any_item",
+      "entered_prism_sea"
+    ]
+  ]
+}

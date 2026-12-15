@@ -96,6 +96,8 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
             if (entity instanceof Projector owner && current.getValue(ACTIVE)) {
                 owner.tickBeehive(world, pos, current.getValue(FACING));
                 owner.tickSeedVault(world, pos, current.getValue(FACING));
+                owner.tickCatalysis(world, pos, current.getValue(FACING));
+                owner.tickExtraction(world, pos, current.getValue(FACING));
             }
             if (Math.floorMod(world.getGameTime() + pos.asLong(), 20) != 0) {
                 if (entity instanceof Projector owner && current.getValue(ACTIVE)
@@ -159,6 +161,24 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
                 }
             }
             projector.getBeehive().flowers().clear();
+            for (var crystal : projector.getCatalysis().crystals()) {
+                int remaining = crystal.count;
+                while (remaining > 0) {
+                    ItemStack dropStack = com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge
+                            .createBlockStack(crystal.blockItemId, remaining);
+                    if (dropStack.isEmpty()) {
+                        break;
+                    }
+                    remaining -= dropStack.getCount();
+                    var drop = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, dropStack);
+                    drop.setDefaultPickUpDelay();
+                    level.addFreshEntity(drop);
+                }
+            }
+            projector.getCatalysis().clearCrystals();
+            if (!projector.getExtraction().catalysts().isEmpty()) {
+                Containers.dropContents(level, pos, projector.getExtraction().catalysts());
+            }
         }
         return super.playerWillDestroy(level, pos, state, player);
     }
@@ -196,14 +216,19 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
         private final AstralBeehiveData beehive = new AstralBeehiveData();
         /** 本座星渊仪共享的无限神秘农业种子库与耕地研究数据。 */
         private final AstralSeedVaultData seedVault = new AstralSeedVaultData();
-        // One physical socket per biology module, shared by all eight terminals of this globe.
-        final SimpleContainer mysteryCores = new SimpleContainer(2);
+        /** 本座星渊仪共享的水晶催化仓与水晶研究数据。 */
+        private final AstralCatalysisData catalysis = new AstralCatalysisData();
+        /** 本座星渊仪共享的工业先锋流体提取仓与「先锋？先锋！」研究数据。 */
+        private final AstralExtractionData extraction = new AstralExtractionData();
+        // One physical socket per biology module (0=bees, 1=seeds, 2=catalysis, 3=extraction), shared by all eight terminals.
+        final SimpleContainer mysteryCores = new SimpleContainer(4);
         private final java.util.Map<String, Boolean> flowerMatchCache = new java.util.HashMap<>();
         private int cachedFlowerRevision = -1;
 
         public Projector(BlockPos pos, BlockState state) {
             super(ModBlocks.ASTRAL_PROJECTOR_BE.get(), pos, state);
             mysteryCores.addListener(ignored -> setChanged());
+            this.extraction.catalysts().addListener(ignored -> setChanged());
             this.aeBridge = Ae2Compat.createAstralGlobeBridge(this);
         }
 
@@ -227,12 +252,36 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
             this.setChanged();
         }
 
+        public AstralCatalysisData getCatalysis() {
+            return this.catalysis;
+        }
+
+        public void catalysisChanged() {
+            this.setChanged();
+        }
+
+        public AstralExtractionData getExtraction() {
+            return this.extraction;
+        }
+
+        public void extractionChanged() {
+            this.setChanged();
+        }
+
         int beeYield() {
-            return beehive.productivityMultiplier() * boost(HolographicCoreMenu.SUBTAB_BEES);
+            return beehive.productivityMultiplier() * boost(HolographicCoreMenu.CORE_SLOT_BEES);
         }
 
         int seedYield() {
-            return seedVault.yieldMultiplier() * boost(HolographicCoreMenu.SUBTAB_SEEDS);
+            return seedVault.yieldMultiplier() * boost(HolographicCoreMenu.CORE_SLOT_SEEDS);
+        }
+
+        int catalysisYield(boolean ae2ltLoaded) {
+            return catalysis.yieldMultiplier(ae2ltLoaded) * boost(HolographicCoreMenu.CORE_SLOT_CATALYSIS);
+        }
+
+        int extractionYield() {
+            return extraction.yieldMultiplier() * boost(HolographicCoreMenu.CORE_SLOT_EXTRACTION);
         }
 
         private int boost(int module) {
@@ -316,6 +365,54 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
                 long amount = AstralSeedVaultData.saturatingMul(entry.count, yieldMult);
                 if (amount > 0L) {
                     Ae2Compat.insertItemToCoreNetwork(bridge, essenceTemplate, amount);
+                }
+            }
+        }
+
+        void tickCatalysis(Level level, BlockPos anchor, Direction facing) {
+            boolean ae2ltLoaded = com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge.isAe2ltLoaded();
+            if (!this.catalysis.advanceTick(ae2ltLoaded)) {
+                return;
+            }
+            HolographicCoreBlock.Core onlineCore = findOnlineCore(level, anchor, facing);
+            if (onlineCore == null) {
+                return;
+            }
+            Object bridge = onlineCore.aeNodeBridge();
+            long yieldMult = catalysisYield(ae2ltLoaded);
+            for (AstralCatalysisData.CrystalEntry entry : this.catalysis.crystals()) {
+                ItemStack crystalTemplate = com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge
+                        .resolveCrystalTemplate(level, entry);
+                if (crystalTemplate.isEmpty()) {
+                    continue;
+                }
+                long amount = AstralSeedVaultData.saturatingMul(entry.count, yieldMult);
+                if (amount > 0L) {
+                    Ae2Compat.insertItemToCoreNetwork(bridge, crystalTemplate, amount);
+                }
+            }
+        }
+
+        void tickExtraction(Level level, BlockPos anchor, Direction facing) {
+            if (!com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge.isLoaded()) {
+                return;
+            }
+            if (!this.extraction.advanceTick()) {
+                return;
+            }
+            HolographicCoreBlock.Core onlineCore = findOnlineCore(level, anchor, facing);
+            if (onlineCore == null) {
+                return;
+            }
+            Object bridge = onlineCore.aeNodeBridge();
+            boolean ifeuLoaded = com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge.isIfeuLoaded();
+            long yieldMult = extractionYield();
+            var outputs = com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge
+                    .resolveActiveOutputs(this.extraction.catalysts(), ifeuLoaded);
+            for (var out : outputs) {
+                long amount = AstralSeedVaultData.saturatingMul(out.baseAmount(), yieldMult);
+                if (amount > 0L && !out.fluid().isEmpty()) {
+                    Ae2Compat.insertFluidToCoreNetwork(bridge, out.fluid(), amount);
                 }
             }
         }
@@ -405,6 +502,21 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
             for (ItemStack s : mysteryCores.getItems()) {
                 if (!s.isEmpty()) extraStacks.add(s.copy());
             }
+            for (ItemStack s : this.extraction.catalysts().getItems()) {
+                if (!s.isEmpty()) extraStacks.add(s.copy());
+            }
+            for (var crystal : this.catalysis.crystals()) {
+                int remaining = crystal.count;
+                while (remaining > 0) {
+                    ItemStack st = com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge
+                            .createBlockStack(crystal.blockItemId, remaining);
+                    if (st.isEmpty()) {
+                        break;
+                    }
+                    remaining -= st.getCount();
+                    extraStacks.add(st);
+                }
+            }
 
             // 预检 AE 存储空间（模拟写入），空间不足时不破坏任何方块
             for (var entry : bill.entrySet()) {
@@ -450,6 +562,8 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
 
             this.patterns.clear();
             this.beehive.flowers().clear();
+            this.catalysis.clearCrystals();
+            this.extraction.catalysts().clearContent();
             mysteryCores.clearContent();
             this.dismantling = true;
             this.volume.clear(world, this.worldPosition);
@@ -538,6 +652,8 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
             tag.put("astralPatterns", list);
             this.beehive.save(tag, registries);
             this.seedVault.save(tag);
+            this.catalysis.save(tag);
+            this.extraction.save(tag, registries);
             tag.put("mysteryCores",ContainerHelper.saveAllItems(new CompoundTag(),mysteryCores.getItems(),registries));
         }
 
@@ -555,6 +671,8 @@ public final class AstralProjectorBlock extends Block implements EntityBlock {
             }
             this.beehive.load(tag, registries);
             this.seedVault.load(tag);
+            this.catalysis.load(tag);
+            this.extraction.load(tag, registries);
             mysteryCores.getItems().clear();
             ContainerHelper.loadAllItems(tag.getCompound("mysteryCores"),mysteryCores.getItems(),registries);
             this.flowerMatchCache.clear();

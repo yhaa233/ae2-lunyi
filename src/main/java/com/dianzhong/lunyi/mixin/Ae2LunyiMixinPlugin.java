@@ -37,7 +37,10 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")
-                || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftConfirmLongAmountMixin")) {
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftConfirmLongAmountMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeChannelMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeStateBlockMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeStatePartMixin")) {
             LoadingModList mods = FMLLoader.getLoadingModList();
             return mods != null && mods.getModFileById("ae2") != null;
         }

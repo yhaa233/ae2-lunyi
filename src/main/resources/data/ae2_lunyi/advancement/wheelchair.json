@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:root",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:wheelchair_spawn_egg"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.wheelchair.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.wheelchair.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_wheelchair": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:wheelchair_spawn_egg"
+          }
+        ]
+      }
+    }
+  }
+}

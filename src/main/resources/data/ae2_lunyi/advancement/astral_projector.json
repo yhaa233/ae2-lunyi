@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:holographic_core",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:astral_projector"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.astral_projector.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.astral_projector.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_astral_projector": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:astral_projector"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -162,12 +162,19 @@ public final class PrismCoreBlock extends Block implements EntityBlock {
 
         public PrismCharge charge() { return charge; }
         public PrismCharge.Network network() { return network; }
+        public PrismCharge.Network ensureNetwork() {
+            if (network == null && !isRemoved()) {
+                network = Ae2Compat.prismNetwork(this);
+            }
+            return network;
+        }
         public GlobalPos wireless() { return wireless; }
         public boolean active() { return !isRemoved() && getBlockState().getValue(PHASE) == ACTIVE; }
         public boolean isAeOnline() {
             if (!(level instanceof ServerLevel) || !active()) return false;
             connect();
-            return network != null && network.online(wireless);
+            var net = ensureNetwork();
+            return net != null && net.online(wireless);
         }
         public void bind(GlobalPos target) {
             wireless = target;
@@ -176,7 +183,10 @@ public final class PrismCoreBlock extends Block implements EntityBlock {
         }
 
         private void connect() {
-            if (portsReady || level == null || level.isClientSide()) return;
+            if (level == null || level.isClientSide()) return;
+            var net = ensureNetwork();
+            if (net != null) net.connectCore();
+            if (portsReady) return;
             var me = worldPosition.below(16);
             if (!level.isLoaded(me.east(3))) return;
             for (int i = 1; i <= 2; i++) {
@@ -187,17 +197,29 @@ public final class PrismCoreBlock extends Block implements EntityBlock {
                     level.setBlock(pos,old.setValue(PrismPartBlock.PORT,i),FLAGS);
                 level.invalidateCapabilities(pos);
             }
-            network = Ae2Compat.prismNetwork(this);
-            if (network != null) network.connect();
+            if (net != null) net.connect();
             portsReady = true;
+        }
+
+        private void disconnectPorts() {
+            if (network != null) network.disconnectPorts();
+            if (portsReady && level != null) {
+                level.invalidateCapabilities(worldPosition.below(16));
+                level.invalidateCapabilities(worldPosition.below(16).east(3));
+            }
+            portsReady = false;
+            charge.disconnect();
         }
 
         private void disconnect() {
             if (network != null) network.destroy();
             network = null;
-            if (portsReady && level != null) {
-                level.invalidateCapabilities(worldPosition.below(16));
-                level.invalidateCapabilities(worldPosition.below(16).east(3));
+            if (level != null) {
+                level.invalidateCapabilities(worldPosition);
+                if (portsReady) {
+                    level.invalidateCapabilities(worldPosition.below(16));
+                    level.invalidateCapabilities(worldPosition.below(16).east(3));
+                }
             }
             portsReady = false;
             charge.disconnect();
@@ -212,6 +234,10 @@ public final class PrismCoreBlock extends Block implements EntityBlock {
         @Override public void onLoad() {
             super.onLoad();
             level.getData(ModBlocks.PRISM_CORES.get()).add(this);
+            if (!level.isClientSide()) {
+                var net = ensureNetwork();
+                if (net != null) net.connectCore();
+            }
         }
 
         private void untrack() {
@@ -426,7 +452,7 @@ public final class PrismCoreBlock extends Block implements EntityBlock {
             cursor = 0;
             if (phase == RESTORING) {
                 keepLoaded(false);
-                disconnect();
+                disconnectPorts();
                 charge.stop();
                 platforms.clear(level, worldPosition);
                 setChanged();

@@ -124,6 +124,8 @@ public class GoldenScepterItem extends PickaxeItem {
     private static final String TAG_LOOTING_LVL = "looting_lvl";
     private static final String TAG_MINING_DROP = "mining_drop";
     private static final String TAG_LOOT_DROP = "loot_drop";
+    private static final String TAG_AE_AUTO_CONNECT = "ae_auto_connect";
+    private static final String TAG_KILL_FRIENDLY = "kill_friendly_mobs";
 
     private static final String TAG_AE_LINK = "ae2_lunyi_scepter_ae_link";
     private static final String TAG_AE_DIM = "dim";
@@ -747,8 +749,57 @@ public class GoldenScepterItem extends PickaxeItem {
             boolean lootingEnabled,
             int lootingLevel,
             DropTarget miningDropTarget,
-            DropTarget lootDropTarget
+            DropTarget lootDropTarget,
+            boolean aeAutoConnect,
+            boolean killFriendlyMobs
     ) {
+        public Settings(
+                Mode mode,
+                boolean silkTouch,
+                boolean fortuneEnabled,
+                int fortuneLevel,
+                boolean efficiencyEnabled,
+                int efficiencyLevel,
+                boolean autoSmelt,
+                boolean omniTool,
+                boolean axeEnabled,
+                boolean shovelEnabled,
+                boolean hoeEnabled,
+                boolean shearsEnabled,
+                boolean lootingEnabled,
+                int lootingLevel,
+                DropTarget miningDropTarget,
+                DropTarget lootDropTarget
+        ) {
+            this(mode, silkTouch, fortuneEnabled, fortuneLevel, efficiencyEnabled, efficiencyLevel,
+                    autoSmelt, omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, true, false);
+        }
+
+        public Settings(
+                Mode mode,
+                boolean silkTouch,
+                boolean fortuneEnabled,
+                int fortuneLevel,
+                boolean efficiencyEnabled,
+                int efficiencyLevel,
+                boolean autoSmelt,
+                boolean omniTool,
+                boolean axeEnabled,
+                boolean shovelEnabled,
+                boolean hoeEnabled,
+                boolean shearsEnabled,
+                boolean lootingEnabled,
+                int lootingLevel,
+                DropTarget miningDropTarget,
+                DropTarget lootDropTarget,
+                boolean aeAutoConnect
+        ) {
+            this(mode, silkTouch, fortuneEnabled, fortuneLevel, efficiencyEnabled, efficiencyLevel,
+                    autoSmelt, omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, false);
+        }
+
         public Settings {
             mode = (mode == null) ? Mode.TOOL : mode;
             fortuneLevel = clampLevel(fortuneLevel);
@@ -764,7 +815,7 @@ public class GoldenScepterItem extends PickaxeItem {
                     false, false, MIN_LEVEL, false, MIN_LEVEL, false,
                     false, true, true, true, true,
                     Config.isYaoriLootingEnabled(), MAX_LEVEL,
-                    DropTarget.WORLD, DropTarget.WORLD);
+                    DropTarget.WORLD, DropTarget.WORLD, true, false);
         }
 
         public boolean isToolMode() {
@@ -800,49 +851,49 @@ public class GoldenScepterItem extends PickaxeItem {
             return new Settings(nextMode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withSilkTouch(boolean enabled) {
             return new Settings(mode, enabled, enabled ? false : fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withFortuneEnabled(boolean enabled) {
             return new Settings(mode, enabled ? false : silkTouch, enabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withFortuneLevel(int level) {
             return new Settings(mode, silkTouch, fortuneEnabled, clampLevel(level),
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withEfficiencyEnabled(boolean enabled) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     enabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withEfficiencyLevel(int level) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, clampLevel(level), autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withAutoSmelt(boolean enabled) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, enabled,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withOmniTool(boolean enabled) {
@@ -851,12 +902,12 @@ public class GoldenScepterItem extends PickaxeItem {
                 return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                         efficiencyEnabled, efficiencyLevel, autoSmelt,
                         true, true, true, true, true,
-                        lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                        lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
             }
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     enabled, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withAxeEnabled(boolean enabled) {
@@ -881,47 +932,61 @@ public class GoldenScepterItem extends PickaxeItem {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     nextOmni, axe, shovel, hoe, shears,
-                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withLootingEnabled(boolean enabled) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    enabled, lootingLevel, miningDropTarget, lootDropTarget);
+                    enabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withLootingLevel(int level) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, clampLevel(level), miningDropTarget, lootDropTarget);
+                    lootingEnabled, clampLevel(level), miningDropTarget, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withMiningDropTarget(DropTarget target) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, target, lootDropTarget);
+                    lootingEnabled, lootingLevel, target, lootDropTarget, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withLootDropTarget(DropTarget target) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, miningDropTarget, target);
+                    lootingEnabled, lootingLevel, miningDropTarget, target, aeAutoConnect, killFriendlyMobs);
         }
 
         public Settings withBothDropTargets(DropTarget target) {
             return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
                     efficiencyEnabled, efficiencyLevel, autoSmelt,
                     omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
-                    lootingEnabled, lootingLevel, target, target);
+                    lootingEnabled, lootingLevel, target, target, aeAutoConnect, killFriendlyMobs);
+        }
+
+        public Settings withAeAutoConnect(boolean enabled) {
+            return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
+                    efficiencyEnabled, efficiencyLevel, autoSmelt,
+                    omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, enabled, killFriendlyMobs);
+        }
+
+        public Settings withKillFriendlyMobs(boolean enabled) {
+            return new Settings(mode, silkTouch, fortuneEnabled, fortuneLevel,
+                    efficiencyEnabled, efficiencyLevel, autoSmelt,
+                    omniTool, axeEnabled, shovelEnabled, hoeEnabled, shearsEnabled,
+                    lootingEnabled, lootingLevel, miningDropTarget, lootDropTarget, aeAutoConnect, enabled);
         }
     }
 
     public GoldenScepterItem() {
-        super(Tiers.NETHERITE, new Item.Properties()
+        super(SupremeMining.SUPREME_TIER, new Item.Properties()
                 .stacksTo(1)
                 .fireResistant()
                 .rarity(Rarity.EPIC)
@@ -930,7 +995,7 @@ public class GoldenScepterItem extends PickaxeItem {
     }
 
     private static ItemAttributeModifiers createScepterAttributes() {
-        var base = createAttributes(Tiers.NETHERITE, 3.0F, -2.4F);
+        var base = createAttributes(SupremeMining.SUPREME_TIER, 3.0F, -2.4F);
         var builder = ItemAttributeModifiers.builder();
         for (var entry : base.modifiers()) {
             builder.add(entry.attribute(), entry.modifier(), entry.slot());
@@ -972,8 +1037,11 @@ public class GoldenScepterItem extends PickaxeItem {
                 : MAX_LEVEL;
         DropTarget miningDrop = DropTarget.byId(tag.getInt(TAG_MINING_DROP));
         DropTarget lootDrop = DropTarget.byId(tag.getInt(TAG_LOOT_DROP));
+        boolean aeAutoConnect = !tag.contains(TAG_AE_AUTO_CONNECT) || tag.getBoolean(TAG_AE_AUTO_CONNECT);
+        boolean killFriendlyMobs = tag.contains(TAG_KILL_FRIENDLY) && tag.getBoolean(TAG_KILL_FRIENDLY);
         return new Settings(mode, silk, fortuneOn, fortuneLvl, effOn, effLvl, smelt,
-                omni, axe, shovel, hoe, shears, lootingOn, lootingLvl, miningDrop, lootDrop);
+                omni, axe, shovel, hoe, shears, lootingOn, lootingLvl, miningDrop, lootDrop,
+                aeAutoConnect, killFriendlyMobs);
     }
 
     public static void writeSettings(ItemStack stack, Settings settings) {
@@ -995,6 +1063,8 @@ public class GoldenScepterItem extends PickaxeItem {
             tag.putInt(TAG_LOOTING_LVL, clampLevel(settings.lootingLevel()));
             tag.putInt(TAG_MINING_DROP, settings.miningDropTarget().id);
             tag.putInt(TAG_LOOT_DROP, settings.lootDropTarget().id);
+            tag.putBoolean(TAG_AE_AUTO_CONNECT, settings.aeAutoConnect());
+            tag.putBoolean(TAG_KILL_FRIENDLY, settings.killFriendlyMobs());
             root.put(TAG_ROOT, tag);
         });
     }
@@ -1270,39 +1340,18 @@ public class GoldenScepterItem extends PickaxeItem {
     @Override
     public float getDestroySpeed(ItemStack stack, BlockState state) {
         Settings s = readSettings(stack);
-        if (!s.isToolMode()) return 1.0F;
+        if (!s.isToolMode() || state.isAir()) return 1.0F;
         float base = super.getDestroySpeed(stack, state);
-        if (state.is(Blocks.REINFORCED_DEEPSLATE)) {
-            return Math.max(base, Tiers.NETHERITE.getSpeed());
+        if (s.isShearsActive() && (state.is(Blocks.COBWEB) || state.is(BlockTags.LEAVES))) {
+            base = Math.max(base, 15.0F);
         }
-        if (s.isShearsActive()) {
-            if (state.is(Blocks.COBWEB) || state.is(BlockTags.LEAVES)) {
-                return Math.max(base, 15.0F);
-            }
-            if (state.is(BlockTags.WOOL) || MuchuPickaxe.isShearableBlock(state)) {
-                return Math.max(base, Tiers.NETHERITE.getSpeed());
-            }
-        }
-        if ((s.isAxeActive() && state.is(BlockTags.MINEABLE_WITH_AXE))
-                || (s.isShovelActive() && state.is(BlockTags.MINEABLE_WITH_SHOVEL))
-                || (s.isHoeActive() && state.is(BlockTags.MINEABLE_WITH_HOE))) {
-            return Math.max(base, Tiers.NETHERITE.getSpeed());
-        }
-        return base;
+        return SupremeMining.computeDestroySpeed(base, state);
     }
 
     @Override
     public boolean isCorrectToolForDrops(ItemStack stack, BlockState state) {
         Settings s = readSettings(stack);
-        if (!s.isToolMode()) return false;
-        if (MuchuPickaxe.isSpecialUnbreakableDrop(state)) return true;
-        if ((s.isAxeActive() && state.is(BlockTags.MINEABLE_WITH_AXE))
-                || (s.isShovelActive() && state.is(BlockTags.MINEABLE_WITH_SHOVEL))
-                || (s.isHoeActive() && state.is(BlockTags.MINEABLE_WITH_HOE))
-                || (s.isShearsActive() && (state.is(BlockTags.WOOL) || MuchuPickaxe.isShearableBlock(state)))) {
-            return true;
-        }
-        return super.isCorrectToolForDrops(stack, state);
+        return s.isToolMode() && !state.isAir();
     }
 
     @Override
@@ -1327,8 +1376,13 @@ public class GoldenScepterItem extends PickaxeItem {
         Player player = context.getPlayer();
         ItemStack held = context.getItemInHand();
         Settings s = readSettings(held);
+        CreationSettings creationSettings = s.isToolMode() ? null : readCreationSettings(held);
         boolean allowAeBind = s.isToolMode()
-                || readCreationSettings(held).activeAuthority() == CreationAuthority.DESTRUCTION;
+                || creationSettings.activeAuthority() == CreationAuthority.DESTRUCTION
+                || (creationSettings.activeAuthority() == CreationAuthority.SPACE
+                        && readSpaceSettings(held).selectedSnapshotId().isEmpty())
+                || creationSettings.activeAuthority() == CreationAuthority.LIFE
+                || creationSettings.activeAuthority() == CreationAuthority.CREATION;
         if (allowAeBind && player != null && player.isShiftKeyDown()
                 && Ae2Compat.tryBindWirelessAccessPoint(context.getLevel(), context.getClickedPos(), held)) {
             if (!context.getLevel().isClientSide()) {
@@ -1348,34 +1402,51 @@ public class GoldenScepterItem extends PickaxeItem {
         if (!s.isToolMode()) {
             return handleCreationUseOn(context, held);
         }
+        // 工具模式下无论自动连接开关如何，Shift+右键均支持对指向方块手动建立无频道远程连接；
+        // 若指向非 AE 方块且开启全能工具（如潜行右键草方块压土径），优先放行全能工具交互
+        if (player != null && player.isShiftKeyDown()) {
+            if (!Ae2Compat.isPotentialAeBlock(context.getLevel(), context.getClickedPos()) && s.activeOmniCount() > 0) {
+                InteractionResult omni = tryOmniUseOn(context, s, true);
+                if (omni.consumesAction()) return omni;
+            }
+            if (player instanceof ServerPlayer sp) {
+                handleManualAeConnect(sp, held, sp.serverLevel(), context.getClickedPos(), context.getClickedFace());
+            }
+            return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
+        }
         if (s.activeOmniCount() > 0) {
-            if (s.isShearsActive()) {
-                InteractionResult shears = Items.SHEARS.useOn(context);
-                if (shears.consumesAction()) return shears;
+            InteractionResult omni = tryOmniUseOn(context, s, false);
+            if (omni.consumesAction()) return omni;
+        }
+        return InteractionResult.PASS;
+    }
+
+    private static InteractionResult tryOmniUseOn(UseOnContext context, Settings s, boolean sneaking) {
+        if (s.isShearsActive()) {
+            InteractionResult shears = Items.SHEARS.useOn(context);
+            if (shears.consumesAction()) return shears;
+        }
+        if (s.isAxeActive()) {
+            InteractionResult axe = Items.NETHERITE_AXE.useOn(context);
+            if (axe.consumesAction()) return axe;
+        }
+        if (sneaking) {
+            if (s.isShovelActive()) {
+                InteractionResult shovel = Items.NETHERITE_SHOVEL.useOn(context);
+                if (shovel.consumesAction()) return shovel;
             }
-            if (s.isAxeActive()) {
-                InteractionResult axe = Items.NETHERITE_AXE.useOn(context);
-                if (axe.consumesAction()) return axe;
+            if (s.isHoeActive()) {
+                InteractionResult hoe = Items.NETHERITE_HOE.useOn(context);
+                if (hoe.consumesAction()) return hoe;
             }
-            boolean sneaking = player != null && player.isShiftKeyDown();
-            if (sneaking) {
-                if (s.isShovelActive()) {
-                    InteractionResult shovel = Items.NETHERITE_SHOVEL.useOn(context);
-                    if (shovel.consumesAction()) return shovel;
-                }
-                if (s.isHoeActive()) {
-                    InteractionResult hoe = Items.NETHERITE_HOE.useOn(context);
-                    if (hoe.consumesAction()) return hoe;
-                }
-            } else {
-                if (s.isHoeActive()) {
-                    InteractionResult hoe = Items.NETHERITE_HOE.useOn(context);
-                    if (hoe.consumesAction()) return hoe;
-                }
-                if (s.isShovelActive()) {
-                    InteractionResult shovel = Items.NETHERITE_SHOVEL.useOn(context);
-                    if (shovel.consumesAction()) return shovel;
-                }
+        } else {
+            if (s.isHoeActive()) {
+                InteractionResult hoe = Items.NETHERITE_HOE.useOn(context);
+                if (hoe.consumesAction()) return hoe;
+            }
+            if (s.isShovelActive()) {
+                InteractionResult shovel = Items.NETHERITE_SHOVEL.useOn(context);
+                if (shovel.consumesAction()) return shovel;
             }
         }
         return InteractionResult.PASS;
@@ -1391,7 +1462,7 @@ public class GoldenScepterItem extends PickaxeItem {
             InteractionResult res = Items.SHEARS.interactLivingEntity(stack, player, target, hand);
             if (res.consumesAction()) return res;
         }
-        return castEclipseSlash(player);
+        return castEclipseSlash(player, stack);
     }
 
     @Override
@@ -1401,7 +1472,7 @@ public class GoldenScepterItem extends PickaxeItem {
         if (!s.isToolMode()) {
             return new InteractionResultHolder<>(handleCreationUseAir(stack, player, hand), stack);
         }
-        return new InteractionResultHolder<>(castEclipseSlash(player), stack);
+        return new InteractionResultHolder<>(castEclipseSlash(player, stack), stack);
     }
 
     // ------------------------------------------------------------------
@@ -2206,16 +2277,18 @@ public class GoldenScepterItem extends PickaxeItem {
         }
     }
 
-    private static InteractionResult castEclipseSlash(Player player) {
+    private static InteractionResult castEclipseSlash(Player player, ItemStack stack) {
         if (player.isSpectator()) return InteractionResult.PASS;
         if (player instanceof ServerPlayer caster && ModItems.GOLDEN_SCEPTER.isBound()
                 && !caster.getCooldowns().isOnCooldown(ModItems.GOLDEN_SCEPTER.get())) {
             ServerLevel level = caster.serverLevel();
             caster.getCooldowns().addCooldown(ModItems.GOLDEN_SCEPTER.get(), 12);
+            boolean killFriendly = readSettings(stack).killFriendlyMobs();
             var source = level.damageSources().playerAttack(caster);
             var targets = level.getEntitiesOfClass(LivingEntity.class, caster.getBoundingBox().inflate(SLASH_RADIUS),
                     target -> caster.distanceToSqr(target) <= SLASH_RADIUS * SLASH_RADIUS);
             for (LivingEntity target : targets) {
+                if (YaoriTargets.isExcluded(target, killFriendly)) continue;
                 YaoriSword.execute(target, source, caster);
             }
             level.playSound(null, caster.blockPosition(), SoundEvents.TRIDENT_THUNDER.value(), SoundSource.PLAYERS, 1.0F, 1.5F);
@@ -2341,9 +2414,19 @@ public class GoldenScepterItem extends PickaxeItem {
                         linked.dimension().location().getPath(),
                         linked.pos().getX(), linked.pos().getY(), linked.pos().getZ())
                         .withStyle(ChatFormatting.GREEN));
+                lines.add(Component.translatable(
+                        s.aeAutoConnect()
+                                ? "item.ae2_lunyi.scepter.ae_auto_connect_on"
+                                : "item.ae2_lunyi.scepter.ae_auto_connect_off")
+                        .withStyle(s.aeAutoConnect() ? ChatFormatting.AQUA : ChatFormatting.YELLOW));
             } else {
                 lines.add(Component.translatable("item.ae2_lunyi.scepter.ae_unlinked").withStyle(ChatFormatting.DARK_GRAY));
             }
+            lines.add(Component.translatable(
+                    s.killFriendlyMobs()
+                            ? "item.ae2_lunyi.scepter.kill_friendly_on"
+                            : "item.ae2_lunyi.scepter.kill_friendly_off")
+                    .withStyle(s.killFriendlyMobs() ? ChatFormatting.RED : ChatFormatting.GREEN));
             lines.add(Component.translatable("item.ae2_lunyi.yaori.damage").withStyle(ChatFormatting.GOLD));
             lines.add(Component.translatable("item.ae2_lunyi.muchu.reach").withStyle(ChatFormatting.BLUE));
             lines.add(Component.translatable("item.ae2_lunyi.yaori.use", SLASH_RADIUS).withStyle(ChatFormatting.GRAY));
@@ -2406,6 +2489,20 @@ public class GoldenScepterItem extends PickaxeItem {
                 lines.add(Component.translatable("item.ae2_lunyi.scepter.space_box",
                         ss.selectionSpanX(), ss.selectionSpanY(), ss.selectionSpanZ(), ss.selectionVolume())
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+            GlobalPos linked = getAeLinkPos(stack);
+            if (linked != null) {
+                lines.add(Component.translatable("item.ae2_lunyi.scepter.ae_linked",
+                        linked.dimension().location().getPath(),
+                        linked.pos().getX(), linked.pos().getY(), linked.pos().getZ())
+                        .withStyle(ChatFormatting.GREEN));
+                lines.add(Component.translatable(
+                        s.aeAutoConnect()
+                                ? "item.ae2_lunyi.scepter.ae_auto_connect_on"
+                                : "item.ae2_lunyi.scepter.ae_auto_connect_off")
+                        .withStyle(s.aeAutoConnect() ? ChatFormatting.AQUA : ChatFormatting.YELLOW));
+            } else {
+                lines.add(Component.translatable("item.ae2_lunyi.scepter.ae_unlinked").withStyle(ChatFormatting.DARK_GRAY));
             }
             lines.add(Component.translatable("item.ae2_lunyi.scepter.creation_radial_tip",
                     Component.keybind("key.ae2_lunyi.muchu_radial").withStyle(ChatFormatting.WHITE))
@@ -2581,6 +2678,123 @@ public class GoldenScepterItem extends PickaxeItem {
         return ItemStack.EMPTY;
     }
 
+    /**
+     * 获取当前应生效的 AE 自动连接目标（无论权柄处于工具模式还是创世模式均生效）。
+     * 优先检查传入的权柄物品，其次扫描玩家副手、主手与物品栏。
+     */
+    @Nullable
+    public static GlobalPos getAutoConnectTarget(@Nullable Player player, @Nullable ItemStack preferredScepter) {
+        if (!ModItems.GOLDEN_SCEPTER.isBound()) return null;
+        Item item = ModItems.GOLDEN_SCEPTER.get();
+        if (preferredScepter != null && isAutoConnectReady(preferredScepter, item)) {
+            return getAeLinkPos(preferredScepter);
+        }
+        ItemStack found = findAutoConnectScepter(player);
+        return found.isEmpty() ? null : getAeLinkPos(found);
+    }
+
+    /** 在玩家副手、主手与物品栏中查找第一把已绑定 ME 无线访问点且开启了「AE 自动连接」的世界权柄（工具/创世模式通用）。 */
+    public static ItemStack findAutoConnectScepter(Player player) {
+        if (player == null || !ModItems.GOLDEN_SCEPTER.isBound()) return ItemStack.EMPTY;
+        Item item = ModItems.GOLDEN_SCEPTER.get();
+        ItemStack off = player.getOffhandItem();
+        if (isAutoConnectReady(off, item)) return off;
+        ItemStack main = player.getMainHandItem();
+        if (isAutoConnectReady(main, item)) return main;
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.items.size(); i++) {
+            ItemStack candidate = inv.items.get(i);
+            if (isAutoConnectReady(candidate, item)) {
+                return candidate;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static boolean isAutoConnectReady(ItemStack stack, Item scepterItem) {
+        return !stack.isEmpty()
+                && stack.is(scepterItem)
+                && getAeLinkPos(stack) != null
+                && readSettings(stack).aeAutoConnect();
+    }
+
+    private static void handleManualAeConnect(ServerPlayer player,
+                                              ItemStack scepter,
+                                              ServerLevel level,
+                                              BlockPos pos,
+                                              Direction face) {
+        GlobalPos linked = getAeLinkPos(scepter);
+        if (linked == null) {
+            player.displayClientMessage(
+                    Component.translatable("message.ae2_lunyi.scepter.ae_connect_unbound")
+                            .withStyle(ChatFormatting.YELLOW),
+                    true);
+            return;
+        }
+        Ae2Compat.ManualConnectResult result = Ae2Compat.manualConnectBlock(player, level, pos, face, linked);
+        Component blockName = level.getBlockState(pos).getBlock().getName();
+        switch (result) {
+            case CONNECTED -> {
+                level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.75F, 1.35F);
+                player.displayClientMessage(
+                        Component.translatable("message.ae2_lunyi.scepter.ae_connected", blockName)
+                                .withStyle(ChatFormatting.GOLD),
+                        true);
+            }
+            case ALREADY_CONNECTED -> {
+                level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4F, 1.25F);
+                player.displayClientMessage(
+                        Component.translatable("message.ae2_lunyi.scepter.ae_already_connected", blockName)
+                                .withStyle(ChatFormatting.AQUA),
+                        true);
+            }
+            case LINK_OFFLINE -> player.displayClientMessage(
+                    Component.translatable("message.ae2_lunyi.scepter.ae_link_offline")
+                            .withStyle(ChatFormatting.RED),
+                    true);
+            case CONTROLLER_CONFLICT -> player.displayClientMessage(
+                    Component.translatable("message.ae2_lunyi.scepter.ae_controller_conflict")
+                            .withStyle(ChatFormatting.RED),
+                    true);
+            case NOT_AE_BLOCK, SELF_LINK, AE2_UNAVAILABLE -> player.displayClientMessage(
+                    Component.translatable("message.ae2_lunyi.scepter.ae_cannot_connect")
+                            .withStyle(ChatFormatting.RED),
+                    true);
+        }
+    }
+
+    /** 玩家携带已绑定且开启自动连接的世界权柄放置方块时，自动为支持 AE 的方块建立无频道远程连线。 */
+    @SubscribeEvent(priority = EventPriority.LOW)
+    static void onBlockPlacedAutoConnect(BlockEvent.EntityPlaceEvent event) {
+        if (event.isCanceled() || !ModItems.GOLDEN_SCEPTER.isBound()) return;
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.isFakePlayer()) return;
+
+        ItemStack scepter = findAutoConnectScepter(player);
+        if (scepter.isEmpty()) return;
+        GlobalPos linked = getAeLinkPos(scepter);
+        if (linked == null) return;
+        Ae2Compat.queueAutoConnectBlock(player, level, event.getPos(), linked);
+    }
+
+    /** 兼容将 AE2 线缆部件（如总线、终端、样板供应器面板）附加到现有线缆时的自动远程连接。 */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    static void onPartPlacedAutoConnect(PlayerInteractEvent.RightClickBlock event) {
+        if (event.isCanceled() || !ModItems.GOLDEN_SCEPTER.isBound()) return;
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.isFakePlayer()) return;
+        if (!Ae2Compat.isAePartItem(event.getItemStack())) return;
+
+        ItemStack scepter = findAutoConnectScepter(player);
+        if (scepter.isEmpty()) return;
+        GlobalPos linked = getAeLinkPos(scepter);
+        if (linked == null) return;
+        Ae2Compat.queueAutoConnectBlock(player, level, event.getPos(), linked);
+        if (event.getFace() != null) {
+            Ae2Compat.queueAutoConnectBlock(player, level, event.getPos().relative(event.getFace()), linked);
+        }
+    }
+
     @SubscribeEvent
     static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
         if (event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START) return;
@@ -2605,6 +2819,12 @@ public class GoldenScepterItem extends PickaxeItem {
         if (!drop.isEmpty()) {
             Block.popResource(level, pos, drop);
         }
+        VeinMining.chainSpecialInstantBreak(player, level, pos, state, chainedStack -> {
+            ItemStack rem = routeSingleStack(player, stack, chainedStack, s.miningDropTarget());
+            if (!rem.isEmpty()) {
+                Block.popResource(level, pos, rem);
+            }
+        });
         event.setCanceled(true);
     }
 
@@ -2641,6 +2861,12 @@ public class GoldenScepterItem extends PickaxeItem {
         if (!rem.isEmpty()) {
             Block.popResource(level, pos, rem);
         }
+        VeinMining.chainForceMineWithNbt(player, level, pos, state, chainedDrop -> {
+            ItemStack chainedRem = routeSingleStack(player, tool, chainedDrop, s.miningDropTarget());
+            if (!chainedRem.isEmpty()) {
+                Block.popResource(level, pos, chainedRem);
+            }
+        });
         return true;
     }
 

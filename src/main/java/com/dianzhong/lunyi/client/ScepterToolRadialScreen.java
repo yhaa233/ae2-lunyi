@@ -24,22 +24,24 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 「世界权柄 · 工具模式」全金色 7 扇区融合轮盘：
+ * 「世界权柄 · 工具模式」全金色 9 扇区融合轮盘：
  * <ul>
- *   <li>精准采集 / 时运 (1~255) / 效率 (1~255) / 抢夺 (1~255) / 掉落收集（挖掘与战利品分别选默认·背包·AE）/ 自动熔炼 / 全能工具（斧·铲·锄·剪逐项开关）。</li>
+ *   <li>精准采集 / 时运 (1~255) / 效率 (1~255) / 抢夺 (1~255) / 击杀友好生物 / 掉落收集（挖掘与战利品分别选默认·背包·AE）/ AE 自动连接 / 自动熔炼 / 全能工具（斧·铲·锄·剪逐项开关）。</li>
  * </ul>
  */
 public final class ScepterToolRadialScreen extends Screen {
-    private static final int SECTOR_COUNT = 7;
+    private static final int SECTOR_COUNT = 9;
     private static final float SECTOR_ANGLE = 360.0f / SECTOR_COUNT;
 
-    private static final int SECTOR_SILK = 0;       // 正上 (-90°)
-    private static final int SECTOR_FORTUNE = 1;    // 右上
-    private static final int SECTOR_EFFICIENCY = 2; // 右
-    private static final int SECTOR_LOOTING = 3;    // 右下
-    private static final int SECTOR_DROPS = 4;      // 左下（掉落收集：挖掘/战利品分开）
-    private static final int SECTOR_SMELT = 5;      // 左
-    private static final int SECTOR_OMNI = 6;       // 左上
+    private static final int SECTOR_SILK = 0;          // 正上 (-90°)
+    private static final int SECTOR_FORTUNE = 1;       // 右上
+    private static final int SECTOR_EFFICIENCY = 2;    // 右
+    private static final int SECTOR_LOOTING = 3;       // 右下
+    private static final int SECTOR_KILL_FRIENDLY = 4; // 右下偏下（日蚀斩是否击杀友好生物）
+    private static final int SECTOR_DROPS = 5;         // 左下偏下（掉落收集：挖掘/战利品分开）
+    private static final int SECTOR_AE_LINK = 6;       // 左下（AE 无线自动连接开关）
+    private static final int SECTOR_SMELT = 7;         // 左
+    private static final int SECTOR_OMNI = 8;          // 左上
 
     private static final float INNER_RADIUS = 38.0f;
     private static final float OUTER_RADIUS = 114.0f;
@@ -51,7 +53,9 @@ public final class ScepterToolRadialScreen extends Screen {
     private static final ItemStack ICON_FORTUNE = new ItemStack(Items.DIAMOND);
     private static final ItemStack ICON_EFFICIENCY = new ItemStack(Items.GOLDEN_PICKAXE);
     private static final ItemStack ICON_LOOTING = new ItemStack(Items.NETHERITE_SWORD);
+    private static final ItemStack ICON_KILL_FRIENDLY = new ItemStack(Items.POPPY);
     private static final ItemStack ICON_DROPS = new ItemStack(Items.ENDER_CHEST);
+    private static final ItemStack ICON_AE_LINK = new ItemStack(Items.END_CRYSTAL);
     private static final ItemStack ICON_SMELT = new ItemStack(Items.BLAZE_POWDER);
     private static final ItemStack ICON_OMNI = new ItemStack(Items.SHEARS);
 
@@ -71,6 +75,8 @@ public final class ScepterToolRadialScreen extends Screen {
     private static final int DROP_BTN_WIDTH = 128;
     private static final int DROP_BTN_HEIGHT = 26;
     private static final int DROP_BTN_GAP = 10;
+    private static final int AE_BTN_WIDTH = 200;
+    private static final int AE_BTN_HEIGHT = 22;
 
     private final InteractionHand hand;
     private final long openedAtMs = System.currentTimeMillis();
@@ -154,7 +160,9 @@ public final class ScepterToolRadialScreen extends Screen {
 
     private boolean isDetailSector(int sector) {
         return sector == SECTOR_FORTUNE || sector == SECTOR_EFFICIENCY
-                || sector == SECTOR_LOOTING || sector == SECTOR_DROPS || sector == SECTOR_OMNI;
+                || sector == SECTOR_LOOTING || sector == SECTOR_KILL_FRIENDLY
+                || sector == SECTOR_DROPS || sector == SECTOR_AE_LINK
+                || sector == SECTOR_OMNI;
     }
 
     private boolean isLevelSector(int sector) {
@@ -167,7 +175,9 @@ public final class ScepterToolRadialScreen extends Screen {
             case SECTOR_FORTUNE -> settings.fortuneEnabled();
             case SECTOR_EFFICIENCY -> settings.efficiencyEnabled();
             case SECTOR_LOOTING -> settings.lootingEnabled();
+            case SECTOR_KILL_FRIENDLY -> settings.killFriendlyMobs();
             case SECTOR_DROPS -> settings.hasAnyDropRouting();
+            case SECTOR_AE_LINK -> settings.aeAutoConnect();
             case SECTOR_SMELT -> settings.autoSmelt();
             case SECTOR_OMNI -> settings.activeOmniCount() > 0;
             default -> false;
@@ -189,9 +199,17 @@ public final class ScepterToolRadialScreen extends Screen {
                 activeDetailSector = SECTOR_LOOTING;
                 yield settings.withLootingEnabled(!settings.lootingEnabled());
             }
+            case SECTOR_KILL_FRIENDLY -> {
+                activeDetailSector = SECTOR_KILL_FRIENDLY;
+                yield settings.withKillFriendlyMobs(!settings.killFriendlyMobs());
+            }
             case SECTOR_DROPS -> {
                 activeDetailSector = SECTOR_DROPS;
                 yield cycleCombinedDropTarget(settings);
+            }
+            case SECTOR_AE_LINK -> {
+                activeDetailSector = SECTOR_AE_LINK;
+                yield settings.withAeAutoConnect(!settings.aeAutoConnect());
             }
             case SECTOR_SMELT -> settings.withAutoSmelt(!settings.autoSmelt());
             case SECTOR_OMNI -> {
@@ -331,7 +349,7 @@ public final class ScepterToolRadialScreen extends Screen {
         drawRingSector(pose, cx, cy, INNER_RADIUS - 2.0f, INNER_RADIUS + 0.8f, 0.0f, 360.0f, 0xFFFFCE58);
         graphics.renderItem(stack, cx - 8, cy - 8);
 
-        // 七个扇区内容
+        // 九个扇区内容
         drawSectorContent(graphics, cx, cy, SECTOR_SILK, ICON_SILK,
                 Component.translatable("gui.ae2_lunyi.muchu.silk_touch"),
                 statusText(settings.silkTouch()), settings.silkTouch());
@@ -344,9 +362,15 @@ public final class ScepterToolRadialScreen extends Screen {
         drawSectorContent(graphics, cx, cy, SECTOR_LOOTING, ICON_LOOTING,
                 Component.translatable("enchantment.minecraft.looting"),
                 levelStatusText(settings.lootingEnabled(), settings.lootingLevel()), settings.lootingEnabled());
+        drawSectorContent(graphics, cx, cy, SECTOR_KILL_FRIENDLY, ICON_KILL_FRIENDLY,
+                Component.translatable("gui.ae2_lunyi.scepter.kill_friendly"),
+                statusText(settings.killFriendlyMobs()), settings.killFriendlyMobs());
         drawSectorContent(graphics, cx, cy, SECTOR_DROPS, ICON_DROPS,
                 Component.translatable("gui.ae2_lunyi.scepter.drops"),
                 dropSummaryStatus(), settings.hasAnyDropRouting());
+        drawSectorContent(graphics, cx, cy, SECTOR_AE_LINK, ICON_AE_LINK,
+                Component.translatable("gui.ae2_lunyi.scepter.ae_auto_connect"),
+                statusText(settings.aeAutoConnect()), settings.aeAutoConnect());
         drawSectorContent(graphics, cx, cy, SECTOR_SMELT, ICON_SMELT,
                 Component.translatable("gui.ae2_lunyi.muchu.auto_smelt"),
                 statusText(settings.autoSmelt()), settings.autoSmelt());
@@ -360,6 +384,10 @@ public final class ScepterToolRadialScreen extends Screen {
 
         if (activeDetailSector == SECTOR_DROPS) {
             renderDropSubControls(graphics, stack, mouseX, mouseY);
+        } else if (activeDetailSector == SECTOR_KILL_FRIENDLY) {
+            renderKillFriendlySubControls(graphics, mouseX, mouseY);
+        } else if (activeDetailSector == SECTOR_AE_LINK) {
+            renderAeLinkSubControls(graphics, stack, mouseX, mouseY);
         } else if (activeDetailSector == SECTOR_OMNI) {
             renderOmniSubControls(graphics, mouseX, mouseY);
         } else {
@@ -367,7 +395,7 @@ public final class ScepterToolRadialScreen extends Screen {
         }
 
         graphics.drawCenteredString(this.font, Component.translatable("gui.ae2_lunyi.scepter.tool_hint"),
-                cx, presetBarTop() + 28, 0xFFD2BA8E);
+                cx, presetBarTop() + 30, 0xFFD2BA8E);
     }
 
     private Component dropSummaryStatus() {
@@ -385,7 +413,7 @@ public final class ScepterToolRadialScreen extends Screen {
     private void drawSectorContent(GuiGraphics graphics, int cx, int cy, int sector, ItemStack icon,
                                    Component label, Component status, boolean enabled) {
         double midRad = Math.toRadians(-90.0 + sector * SECTOR_ANGLE);
-        double r = (INNER_RADIUS + OUTER_RADIUS) * 0.54;
+        double r = (INNER_RADIUS + OUTER_RADIUS) * 0.56;
         int sx = cx + (int) Math.round(Math.cos(midRad) * r);
         int sy = cy + (int) Math.round(Math.sin(midRad) * r);
 
@@ -420,6 +448,71 @@ public final class ScepterToolRadialScreen extends Screen {
                 : Component.translatable("gui.ae2_lunyi.scepter.ae_status_unbound");
         graphics.drawCenteredString(this.font, aeStatus, centerX(), by + DROP_BTN_HEIGHT + 6,
                 linked != null ? 0xFFFFDF73 : 0xFFC4A672);
+    }
+
+    /** 底部友好生物击杀面板：切换日蚀斩是否击杀友好生物。 */
+    private void renderKillFriendlySubControls(GuiGraphics graphics, int mouseX, int mouseY) {
+        int top = sliderTop();
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.scepter.kill_friendly_detail"),
+                centerX(), top - 12, 0xFFFFE28A);
+
+        int bx = centerX() - AE_BTN_WIDTH / 2;
+        int by = top;
+        boolean hover = mouseX >= bx && mouseX < bx + AE_BTN_WIDTH
+                && mouseY >= by && mouseY < by + AE_BTN_HEIGHT;
+        boolean on = settings.killFriendlyMobs();
+        int bg = on ? (hover ? 0xEA68400F : 0xDE482B09) : (hover ? 0xDC34220C : 0xCC1B1208);
+        int border = on ? (hover ? 0xFFFFEC8E : 0xFFFFBF42) : (hover ? 0xFFD8AF58 : 0xFF6B5028);
+
+        graphics.fill(bx - 1, by - 1, bx + AE_BTN_WIDTH + 1, by + AE_BTN_HEIGHT + 1, border);
+        graphics.fill(bx, by, bx + AE_BTN_WIDTH, by + AE_BTN_HEIGHT, bg);
+        graphics.renderItem(ICON_KILL_FRIENDLY, bx + 5, by + 3);
+        Component btnText = Component.translatable("gui.ae2_lunyi.scepter.kill_friendly_btn", statusText(on));
+        graphics.drawCenteredString(this.font, btnText, bx + AE_BTN_WIDTH / 2 + 8, by + 7,
+                on ? 0xFFFFF8DF : 0xFFD0BE98);
+
+        Component tip = Component.translatable(on
+                ? "gui.ae2_lunyi.scepter.kill_friendly_tip_on"
+                : "gui.ae2_lunyi.scepter.kill_friendly_tip_off");
+        graphics.drawCenteredString(this.font, tip, centerX(), by + AE_BTN_HEIGHT + 7, 0xFFD2BA8E);
+    }
+
+    /** 底部 AE 无线远程连接面板：切换自动连接开关，并展示无线访问点绑定状态与手动连接提示。 */
+    private void renderAeLinkSubControls(GuiGraphics graphics, ItemStack stack, int mouseX, int mouseY) {
+        int top = sliderTop();
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.scepter.ae_link_detail"),
+                centerX(), top - 12, 0xFFFFE28A);
+
+        int bx = centerX() - AE_BTN_WIDTH / 2;
+        int by = top;
+        boolean hover = mouseX >= bx && mouseX < bx + AE_BTN_WIDTH
+                && mouseY >= by && mouseY < by + AE_BTN_HEIGHT;
+        boolean on = settings.aeAutoConnect();
+        int bg = on ? (hover ? 0xEA68400F : 0xDE482B09) : (hover ? 0xDC34220C : 0xCC1B1208);
+        int border = on ? (hover ? 0xFFFFEC8E : 0xFFFFBF42) : (hover ? 0xFFD8AF58 : 0xFF6B5028);
+
+        graphics.fill(bx - 1, by - 1, bx + AE_BTN_WIDTH + 1, by + AE_BTN_HEIGHT + 1, border);
+        graphics.fill(bx, by, bx + AE_BTN_WIDTH, by + AE_BTN_HEIGHT, bg);
+        graphics.renderItem(ICON_AE_LINK, bx + 5, by + 3);
+        Component btnText = Component.translatable("gui.ae2_lunyi.scepter.ae_auto_connect_btn", statusText(on));
+        graphics.drawCenteredString(this.font, btnText, bx + AE_BTN_WIDTH / 2 + 8, by + 7,
+                on ? 0xFFFFF8DF : 0xFFD0BE98);
+
+        GlobalPos linked = GoldenScepterItem.getAeLinkPos(stack);
+        Component aeStatus = (linked != null)
+                ? Component.translatable("gui.ae2_lunyi.scepter.ae_status_bound",
+                        linked.dimension().location().getPath(),
+                        linked.pos().getX(), linked.pos().getY(), linked.pos().getZ())
+                : Component.translatable("gui.ae2_lunyi.scepter.ae_status_unbound");
+        graphics.drawCenteredString(this.font, aeStatus, centerX(), by + AE_BTN_HEIGHT + 3,
+                linked != null ? 0xFFFFDF73 : 0xFFC4A672);
+
+        Component modeHint = Component.translatable(on
+                ? "gui.ae2_lunyi.scepter.ae_link_tip_auto"
+                : "gui.ae2_lunyi.scepter.ae_link_tip_manual");
+        graphics.drawCenteredString(this.font, modeHint, centerX(), by + AE_BTN_HEIGHT + 13, 0xFFD2BA8E);
     }
 
     private void drawDropButton(GuiGraphics graphics, int bx, int by, ItemStack icon,
@@ -568,6 +661,22 @@ public final class ScepterToolRadialScreen extends Screen {
             int bx2 = bx + DROP_BTN_WIDTH + DROP_BTN_GAP;
             if (mouseX >= bx2 && mouseX < bx2 + DROP_BTN_WIDTH && mouseY >= by && mouseY < by + DROP_BTN_HEIGHT) {
                 applySettings(settings.withLootDropTarget(settings.lootDropTarget().next()));
+                playClick();
+                return true;
+            }
+        } else if (activeDetailSector == SECTOR_KILL_FRIENDLY) {
+            int bx = centerX() - AE_BTN_WIDTH / 2;
+            int by = sliderTop();
+            if (mouseX >= bx && mouseX < bx + AE_BTN_WIDTH && mouseY >= by && mouseY < by + AE_BTN_HEIGHT) {
+                applySettings(settings.withKillFriendlyMobs(!settings.killFriendlyMobs()));
+                playClick();
+                return true;
+            }
+        } else if (activeDetailSector == SECTOR_AE_LINK) {
+            int bx = centerX() - AE_BTN_WIDTH / 2;
+            int by = sliderTop();
+            if (mouseX >= bx && mouseX < bx + AE_BTN_WIDTH && mouseY >= by && mouseY < by + AE_BTN_HEIGHT) {
+                applySettings(settings.withAeAutoConnect(!settings.aeAutoConnect()));
                 playClick();
                 return true;
             }

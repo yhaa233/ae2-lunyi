@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:root",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:golden_scepter"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.golden_scepter.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.golden_scepter.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_golden_scepter": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:golden_scepter"
+          }
+        ]
+      }
+    }
+  }
+}

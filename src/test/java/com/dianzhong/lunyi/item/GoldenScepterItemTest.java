@@ -94,7 +94,9 @@ class GoldenScepterItemTest {
                 .withLootingEnabled(true)
                 .withLootingLevel(77)
                 .withMiningDropTarget(GoldenScepterItem.DropTarget.AE_NETWORK)
-                .withLootDropTarget(GoldenScepterItem.DropTarget.INVENTORY);
+                .withLootDropTarget(GoldenScepterItem.DropTarget.INVENTORY)
+                .withAeAutoConnect(false)
+                .withKillFriendlyMobs(true);
 
         var buf = Unpooled.buffer();
         ScepterConfigPayload.STREAM_CODEC.encode(buf, ScepterConfigPayload.of(true, original));
@@ -104,6 +106,69 @@ class GoldenScepterItemTest {
         assertEquals(original, decoded.toSettings());
         assertEquals(GoldenScepterItem.DropTarget.AE_NETWORK, decoded.toSettings().miningDropTarget());
         assertEquals(GoldenScepterItem.DropTarget.INVENTORY, decoded.toSettings().lootDropTarget());
+        assertFalse(decoded.toSettings().aeAutoConnect());
+        assertTrue(decoded.toSettings().killFriendlyMobs());
+    }
+
+    @Test
+    void killFriendlyMobsDefaultsFalsePersistsAndFiltersTargets() {
+        GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
+        ItemStack stack = item.getDefaultInstance();
+        assertFalse(GoldenScepterItem.readSettings(stack).killFriendlyMobs());
+
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack).withKillFriendlyMobs(true));
+        assertTrue(GoldenScepterItem.readSettings(stack).killFriendlyMobs());
+
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack).withKillFriendlyMobs(false));
+        assertFalse(GoldenScepterItem.readSettings(stack).killFriendlyMobs());
+
+        // 友好生物过滤：怪物（Enemy 或 MONSTER 分类）始终不排除，村民/动物在关闭开关时排除、开启时不排除
+        var cow = mock(net.minecraft.world.entity.animal.Cow.class);
+        org.mockito.Mockito.doReturn(net.minecraft.world.entity.EntityType.COW).when(cow).getType();
+        assertTrue(YaoriTargets.isFriendly(cow));
+        assertTrue(YaoriTargets.isExcluded(cow, false));
+        assertFalse(YaoriTargets.isExcluded(cow, true));
+
+        var villager = mock(net.minecraft.world.entity.npc.Villager.class);
+        org.mockito.Mockito.doReturn(net.minecraft.world.entity.EntityType.VILLAGER).when(villager).getType();
+        assertTrue(YaoriTargets.isFriendly(villager));
+        assertTrue(YaoriTargets.isExcluded(villager, false));
+        assertFalse(YaoriTargets.isExcluded(villager, true));
+
+        var zombie = mock(net.minecraft.world.entity.monster.Zombie.class);
+        org.mockito.Mockito.doReturn(net.minecraft.world.entity.EntityType.ZOMBIE).when(zombie).getType();
+        assertFalse(YaoriTargets.isFriendly(zombie));
+        assertFalse(YaoriTargets.isExcluded(zombie, false));
+        assertFalse(YaoriTargets.isExcluded(zombie, true));
+
+        // 玩家即使开启“杀死友好生物”也始终受保护
+        var player = mock(net.minecraft.world.entity.player.Player.class);
+        assertTrue(YaoriTargets.isExcluded(player, true));
+    }
+
+    @Test
+    void aeAutoConnectDefaultsTrueAndPersistsOnItemStack() {
+        GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
+        ItemStack stack = item.getDefaultInstance();
+        assertTrue(GoldenScepterItem.readSettings(stack).aeAutoConnect());
+
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack).withAeAutoConnect(false));
+        assertFalse(GoldenScepterItem.readSettings(stack).aeAutoConnect());
+
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack).withAeAutoConnect(true));
+        assertTrue(GoldenScepterItem.readSettings(stack).aeAutoConnect());
+
+        // 切换到创世模式后，开启自动连接时依然能获取 AE 自动连接目标；关闭后不再触发
+        var ap = net.minecraft.core.GlobalPos.of(
+                net.minecraft.world.level.Level.OVERWORLD, new net.minecraft.core.BlockPos(1, 64, 2));
+        GoldenScepterItem.setAeLinkPos(stack, ap);
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack)
+                .withMode(GoldenScepterItem.Mode.CREATION)
+                .withAeAutoConnect(true));
+        assertEquals(ap, GoldenScepterItem.getAutoConnectTarget(null, stack));
+
+        GoldenScepterItem.writeSettings(stack, GoldenScepterItem.readSettings(stack).withAeAutoConnect(false));
+        assertNull(GoldenScepterItem.getAutoConnectTarget(null, stack));
     }
 
     @Test

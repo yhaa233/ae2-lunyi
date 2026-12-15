@@ -45,6 +45,10 @@ public final class HolographicCoreTooltipProvider implements TooltipProvider {
         data.putByte(KEY_STATUS, (byte) snap.status());
         data.putInt(KEY_NODES, snap.gridNodeCount());
         data.putInt(KEY_ENERGY, snap.energyPercent());
+        if (snap.status() == HolographicCoreNetworkSnapshot.STATUS_ONLINE
+                && ScepterAeWirelessLinks.isBlockEntityScepterLinked(core)) {
+            data.putBoolean(ScepterAeWirelessLinks.TAG_JADE_SCEPTER_LINKED, true);
+        }
     }
 
     private static void buildTooltip(HolographicCoreBlock.Core core, TooltipContext context, TooltipBuilder tooltip) {
@@ -54,9 +58,13 @@ public final class HolographicCoreTooltipProvider implements TooltipProvider {
         }
         int status = data.getByte(KEY_STATUS);
         Component stateLine = switch (status) {
-            case HolographicCoreNetworkSnapshot.STATUS_ONLINE ->
-                    Component.translatable("gui.ae2_lunyi.holographic_core.status.online")
-                            .withStyle(ChatFormatting.AQUA);
+            case HolographicCoreNetworkSnapshot.STATUS_ONLINE -> {
+                var online = Component.translatable("gui.ae2_lunyi.holographic_core.status.online")
+                        .withStyle(ChatFormatting.AQUA);
+                yield data.getBoolean(ScepterAeWirelessLinks.TAG_JADE_SCEPTER_LINKED)
+                        ? ScepterAeWirelessLinks.appendScepterLinkedBadge(online)
+                        : online;
+            }
             case HolographicCoreNetworkSnapshot.STATUS_BOOTING ->
                     Component.translatable("gui.ae2_lunyi.holographic_core.status.booting")
                             .withStyle(ChatFormatting.YELLOW);

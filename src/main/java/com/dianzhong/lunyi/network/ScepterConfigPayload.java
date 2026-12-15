@@ -27,7 +27,9 @@ public record ScepterConfigPayload(
         boolean lootingEnabled,
         int lootingLevel,
         int miningDropTargetId,
-        int lootDropTargetId
+        int lootDropTargetId,
+        boolean aeAutoConnect,
+        boolean killFriendlyMobs
 ) implements CustomPacketPayload {
 
     public static final Type<ScepterConfigPayload> TYPE =
@@ -61,7 +63,9 @@ public record ScepterConfigPayload(
                     (flags & 512) != 0,
                     GoldenScepterItem.clampLevel(lootingLevel),
                     miningDropId,
-                    lootDropId);
+                    lootDropId,
+                    (flags & 1024) != 0,
+                    (flags & 2048) != 0);
         }
 
         @Override
@@ -77,7 +81,9 @@ public record ScepterConfigPayload(
                     | (value.shovelEnabled ? 64 : 0)
                     | (value.hoeEnabled ? 128 : 0)
                     | (value.shearsEnabled ? 256 : 0)
-                    | (value.lootingEnabled ? 512 : 0);
+                    | (value.lootingEnabled ? 512 : 0)
+                    | (value.aeAutoConnect ? 1024 : 0)
+                    | (value.killFriendlyMobs ? 2048 : 0);
             buf.writeShort(flags);
             buf.writeByte(GoldenScepterItem.clampLevel(value.fortuneLevel));
             buf.writeByte(GoldenScepterItem.clampLevel(value.efficiencyLevel));
@@ -105,7 +111,9 @@ public record ScepterConfigPayload(
                 settings.lootingEnabled(),
                 settings.lootingLevel(),
                 settings.miningDropTarget().id,
-                settings.lootDropTarget().id);
+                settings.lootDropTarget().id,
+                settings.aeAutoConnect(),
+                settings.killFriendlyMobs());
     }
 
     public GoldenScepterItem.Settings toSettings() {
@@ -125,7 +133,9 @@ public record ScepterConfigPayload(
                 lootingEnabled,
                 lootingLevel,
                 GoldenScepterItem.DropTarget.byId(miningDropTargetId),
-                GoldenScepterItem.DropTarget.byId(lootDropTargetId));
+                GoldenScepterItem.DropTarget.byId(lootDropTargetId),
+                aeAutoConnect,
+                killFriendlyMobs);
     }
 
     @Override

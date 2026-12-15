@@ -36,6 +36,14 @@ public final class ClientSettings {
 
     public static int scepterRotateKey = GLFW.GLFW_KEY_V;
     public static int scepterModeKey = GLFW.GLFW_KEY_LEFT_CONTROL;
+    /** 连锁挖掘按键（按住触发，默认 ~ / Grave Accent）。 */
+    public static int veinMineKey = GLFW.GLFW_KEY_GRAVE_ACCENT;
+    /** 连锁挖掘单次最大方块数（1 ~ 2048，默认 64）。 */
+    public static int veinMineSize = 64;
+
+    public static final int DEFAULT_VEIN_MINE_SIZE = 64;
+    public static final int MIN_VEIN_MINE_SIZE = 1;
+    public static final int MAX_VEIN_MINE_SIZE = 2048;
     public static final double MIN_SPEED = 0.05D;
     public static final double MAX_SPEED = 1.50D;
     public static final double SPEED_STEP = 0.05D;
@@ -59,9 +67,13 @@ public final class ClientSettings {
         if (scepterExecuteKey <= 0) {
             scepterExecuteKey = GLFW.GLFW_KEY_X;
         }
+        if (veinMineKey <= 0 || veinMineKey > GLFW.GLFW_KEY_LAST) {
+            veinMineKey = GLFW.GLFW_KEY_GRAVE_ACCENT;
+        }
+        veinMineSize = clampVeinMineSize(veinMineSize);
     }
 
-    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2/3 配置组合键, 4 执行, 5 旋转, 6 模式。 */
+    /** 清空某一项绑定 → 恢复默认。slot: 1 飞行键, 2/3 配置组合键, 4 执行, 5 旋转, 6 模式, 7 连锁挖掘。 */
     public static void restoreDefault(int slot) {
         switch (slot) {
             case 1 -> flightToggleKey = GLFW.GLFW_KEY_SPACE;
@@ -72,6 +84,7 @@ public final class ClientSettings {
             case 4 -> scepterExecuteKey = GLFW.GLFW_KEY_X;
             case 5 -> scepterRotateKey = GLFW.GLFW_KEY_V;
             case 6 -> scepterModeKey = GLFW.GLFW_KEY_LEFT_CONTROL;
+            case 7 -> veinMineKey = GLFW.GLFW_KEY_GRAVE_ACCENT;
             default -> {
             }
         }
@@ -109,6 +122,8 @@ public final class ClientSettings {
             }
             if (object.has("scepterRotateKey")) scepterRotateKey = object.get("scepterRotateKey").getAsInt();
             if (object.has("scepterModeKey")) scepterModeKey = object.get("scepterModeKey").getAsInt();
+            if (object.has("veinMineKey")) veinMineKey = object.get("veinMineKey").getAsInt();
+            if (object.has("veinMineSize")) veinMineSize = clampVeinMineSize(object.get("veinMineSize").getAsInt());
             sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
@@ -128,6 +143,8 @@ public final class ClientSettings {
             object.addProperty("scepterExecuteKey", scepterExecuteKey);
             object.addProperty("scepterRotateKey", scepterRotateKey);
             object.addProperty("scepterModeKey", scepterModeKey);
+            object.addProperty("veinMineKey", veinMineKey);
+            object.addProperty("veinMineSize", clampVeinMineSize(veinMineSize));
             Files.createDirectories(PATH.getParent());
             Files.writeString(PATH, GSON.toJson(object));
             applyToEntity();
@@ -147,12 +164,25 @@ public final class ClientSettings {
         return Math.round(clamped / SPEED_STEP) * SPEED_STEP;
     }
 
+    public static int clampVeinMineSize(int value) {
+        return Math.max(MIN_VEIN_MINE_SIZE, Math.min(MAX_VEIN_MINE_SIZE, value));
+    }
+
+    public static boolean isVeinMineKeyDown(long window) {
+        return veinMineKey > 0
+                && veinMineKey <= GLFW.GLFW_KEY_LAST
+                && GLFW.glfwGetKey(window, veinMineKey) == GLFW.GLFW_PRESS;
+    }
+
     static boolean isModeKey(int key) {
         return key == scepterModeKey || (scepterModeKey == GLFW.GLFW_KEY_LEFT_CONTROL && key == GLFW.GLFW_KEY_RIGHT_CONTROL);
     }
 
-    /** 按键显示名，例如 "Space" / "L"。 */
+    /** 按键显示名，例如 "Space" / "L" / "~"。 */
     public static String keyName(int keyCode) {
+        if (keyCode == GLFW.GLFW_KEY_GRAVE_ACCENT) {
+            return "~";
+        }
         try {
             return com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM
                     .getOrCreate(keyCode).getDisplayName().getString();

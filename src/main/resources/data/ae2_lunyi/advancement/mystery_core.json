@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:enter_prism_sea",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:mystery_core"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.mystery_core.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.mystery_core.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_mystery_core": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:mystery_core"
+          }
+        ]
+      }
+    }
+  }
+}

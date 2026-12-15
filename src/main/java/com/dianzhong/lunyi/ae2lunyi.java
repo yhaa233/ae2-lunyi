@@ -142,6 +142,7 @@ public class ae2lunyi {
                         com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator.recipesReloaded();
                         com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                         com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
+                        com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge.clearCaches();
                         for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
                             appeng.api.networking.crafting.ICraftingProvider.requestUpdate(core.getMainNode());
                         }
@@ -172,11 +173,13 @@ public class ae2lunyi {
                 (net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
                     com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear();
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
+                    com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearWirelessLinks();
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
                     com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
                     com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
                     com.dianzhong.lunyi.network.AstralJeiRecipesPayload.clearServerState();
                     com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
+                    com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge.clearCaches();
                 });
 
         // 玩家加入时修复历史上缺少 id 的生成蛋，避免一保存就崩
@@ -218,9 +221,10 @@ public class ae2lunyi {
         ModItems.ITEMS.register(modEventBus);
         // 生物的属性必须在 mod 总线上补登记，否则生成时会崩
         modEventBus.addListener(this::registerEntityAttributes);
-        // 装了 AE2 的话，注册我们自己的终端菜单类型与方块能力（要赶在注册事件之前）
+        // 装了 AE2 的话，注册我们自己的终端菜单类型、方块能力与无线远程连接事件（要赶在注册事件之前）
         com.dianzhong.lunyi.compat.ae2.Ae2Compat.registerMenuType(modEventBus);
         com.dianzhong.lunyi.compat.ae2.Ae2Compat.registerCapabilities(modEventBus);
+        com.dianzhong.lunyi.compat.ae2.Ae2Compat.registerEventHandlers(NeoForge.EVENT_BUS);
         // 样板仓（普通容器界面，不依赖 AE2）
         com.dianzhong.lunyi.registry.ModMenus.MENUS.register(modEventBus);
         ModBlocks.BLOCKS.register(modEventBus);

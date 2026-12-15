@@ -1,10 +1,13 @@
 package com.dianzhong.lunyi.client;
 
 import com.dianzhong.lunyi.block.AstralBeehiveData;
+import com.dianzhong.lunyi.block.AstralCatalysisData;
+import com.dianzhong.lunyi.block.AstralExtractionData;
 import com.dianzhong.lunyi.block.AstralResearchData;
 import com.dianzhong.lunyi.block.AstralSeedVaultData;
 import com.dianzhong.lunyi.block.HolographicCoreMenu;
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat.HolographicCoreNetworkSnapshot;
+import com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge;
 import com.dianzhong.lunyi.network.AstralBiologyActionPayload;
 import com.dianzhong.lunyi.network.AstralBiologySyncPayload;
 import com.dianzhong.lunyi.network.AstralPatternActionPayload;
@@ -65,6 +68,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private static final int COL_GOLD = 0xFFDFC396;
     private static final int COL_BIO = 0xFF6DE6A8;
     private static final int COL_SEED = 0xFF8BE86D;
+    private static final int COL_CRYSTAL = 0xFF6CE6FF;
+    private static final int COL_EXTRACT = 0xFFFF8EC6;
     private static final int COL_RESEARCH = 0xFFB09BFF;
     private static final int COL_STARGATE = 0xFFD99BF6;
     private static final int COL_WARN = 0xFFFF8A7A;
@@ -103,12 +108,15 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private final ItemStack[] researchIcons = new ItemStack[AstralBeehiveData.RESEARCH_COUNT];
     private final ItemStack[] farmlandIcons = new ItemStack[AstralSeedVaultData.TIER_COUNT];
     private final ItemStack[] stargateIcons = new ItemStack[AstralResearchData.STARGATE_REQ_COUNT];
+    private final ItemStack[] crystalResearchIcons = new ItemStack[AstralCatalysisData.RESEARCH_COUNT];
+    private ItemStack laserDrillIcon = ItemStack.EMPTY;
     private final ItemStack[] stargateRecipeIcons = new ItemStack[9];
     private final Map<String, ItemStack> itemIconCache = new HashMap<>();
     private EditBox searchBox;
     private String lastSentSearch = "";
     private int beeScrollOffset = 0;
     private int seedScrollOffset = 0;
+    private int crystalScrollOffset = 0;
     private long dismantleConfirmUntilMs = 0L;
 
     // 动态计算的顶部页签矩形，供渲染与点击复用
@@ -134,6 +142,10 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         for (int i = 0; i < AstralResearchData.STARGATE_REQ_COUNT; i++) {
             this.stargateIcons[i] = lookupItemStack(AstralResearchData.stargateItemId(i));
         }
+        for (int i = 0; i < AstralCatalysisData.RESEARCH_COUNT; i++) {
+            this.crystalResearchIcons[i] = lookupItemStack(AstralCatalysisData.researchItemId(i));
+        }
+        this.laserDrillIcon = lookupItemStack(AstralExtractionData.ITEM_LASER_DRILL);
         for (int i = 0; i < STARGATE_RECIPE_SLOTS.length; i++) {
             this.stargateRecipeIcons[i] = lookupItemStack(STARGATE_RECIPE_SLOTS[i]);
         }
@@ -264,12 +276,28 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             renderSeedVaultTooltips(graphics, mouseX, mouseY);
             return;
         }
+        if (this.menu.isCatalysisSubTabActive()) {
+            renderCatalysisTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isExtractionSubTabActive()) {
+            renderExtractionTooltips(graphics, mouseX, mouseY);
+            return;
+        }
         if (this.menu.isBeeResearchTabActive()) {
             renderBeeResearchTooltips(graphics, mouseX, mouseY);
             return;
         }
         if (this.menu.isSeedResearchTabActive()) {
             renderSeedResearchTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isCrystalResearchTabActive()) {
+            renderCrystalResearchTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isExtractionResearchTabActive()) {
+            renderExtractionResearchTooltips(graphics, mouseX, mouseY);
             return;
         }
         if (this.menu.isStargateResearchTabActive()) {
@@ -401,6 +429,167 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
             return;
         }
+    }
+
+    private void renderCatalysisTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        if (hit(mouseX, mouseY, px + HolographicCoreMenu.CATALYSIS_INPUT_X - 1,
+                py + HolographicCoreMenu.CATALYSIS_INPUT_Y - 1, 18, 18)
+                && this.menu.getSlot(HolographicCoreMenu.CATALYSIS_INPUT_SLOT_INDEX).getItem().isEmpty()) {
+            graphics.renderTooltip(this.font, List.of(
+                    Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.input_tip_1").withStyle(ChatFormatting.AQUA),
+                    Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.input_tip_2").withStyle(ChatFormatting.GRAY)),
+                    Optional.empty(), mouseX, mouseY);
+            return;
+        }
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        List<AstralBiologySyncPayload.CrystalRow> crystals = bio.crystals();
+        clampCrystalScroll(crystals.size());
+        int listX = px + 190;
+        int listW = 136;
+        int mult = Math.max(1, bio.catalysisYieldMultiplier());
+        for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+            int idx = this.crystalScrollOffset + i;
+            if (idx >= crystals.size()) {
+                break;
+            }
+            int ry = py + 53 + i * BEE_ROW_STEP;
+            if (!hit(mouseX, mouseY, listX, ry, listW, BEE_ROW_H)) {
+                continue;
+            }
+            if (hit(mouseX, mouseY, listX + listW - 33, ry + 11, 15, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.withdraw_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            if (hit(mouseX, mouseY, listX + listW - 16, ry + 11, 14, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.remove_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
+            ItemStack crystalStack = lookupItemStack(row.crystalItemId());
+            Component crystalName = !crystalStack.isEmpty()
+                    ? crystalStack.getHoverName()
+                    : Component.literal(row.crystalItemId());
+            long perCycle = AstralSeedVaultData.saturatingMul(row.count(), mult);
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(row.displayName()).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.tip_count",
+                    row.count(), AstralCatalysisData.MAX_STACK_PER_TYPE).withStyle(ChatFormatting.WHITE));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.tip_output",
+                    crystalName).withStyle(ChatFormatting.GREEN));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.tip_rate",
+                    formatCompactCount(perCycle), bio.catalysisIntervalTicks()).withStyle(ChatFormatting.GOLD));
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderExtractionTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        boolean ifeu = bio.ifeuLoaded() || this.menu.isIfeuLoaded();
+        var specs = IndustrialForegoingBridge.availableSpecs(ifeu);
+        int listX = px + 190;
+        int listW = 136;
+        int mult = Math.max(1, bio.extractionYieldMultiplier());
+        for (int i = 0; i < specs.size(); i++) {
+            var spec = specs.get(i);
+            int ry = py + 53 + i * 28;
+            if (!hit(mouseX, mouseY, listX, ry, listW, 26)) {
+                continue;
+            }
+            boolean active = (bio.extractionActiveMask() & (1 << spec.index())) != 0;
+            long perCycle = AstralSeedVaultData.saturatingMul(spec.baseAmount(), mult);
+            List<Component> lines = new ArrayList<>();
+            lines.add(extractionRecipeName(spec.index()).copy().withStyle(ChatFormatting.LIGHT_PURPLE));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.extraction.tip_req_" + spec.index())
+                    .withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.extraction.tip_rate",
+                    formatCompactCount(perCycle), bio.extractionIntervalTicks()).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable(active
+                    ? "gui.ae2_lunyi.holographic_core.extraction.tip_active"
+                    : "gui.ae2_lunyi.holographic_core.extraction.tip_inactive")
+                    .withStyle(active ? ChatFormatting.GREEN : ChatFormatting.RED));
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderCrystalResearchTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        int[] prog = bio.crystalResearchProgress();
+        boolean ae2lt = bio.ae2ltLoaded() || this.menu.isAe2ltLoaded();
+        int count = ae2lt ? AstralCatalysisData.RESEARCH_COUNT : 1;
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < count; i++) {
+            int ry = py + 55 + i * STARGATE_ROW_STEP;
+            if (!hit(mouseX, mouseY, rowX, ry, rowW, STARGATE_ROW_H)) {
+                continue;
+            }
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralCatalysisData.researchMax(i);
+            boolean prereqMet = i == 0 || (prog.length > 0 && prog[0] >= AstralCatalysisData.MAX_ACCELERATOR);
+            Component itemName = !this.crystalResearchIcons[i].isEmpty()
+                    ? this.crystalResearchIcons[i].getHoverName()
+                    : crystalResearchName(i);
+            List<Component> lines = new ArrayList<>();
+            lines.add(crystalResearchName(i).copy().withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.need_item", itemName)
+                    .withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.effect." + i)
+                    .withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.progress", cur, max)
+                    .withStyle(cur >= max ? ChatFormatting.GREEN : ChatFormatting.WHITE));
+            if (!prereqMet) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.locked_tip")
+                        .withStyle(ChatFormatting.RED));
+            } else if (cur < max) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.click_tip")
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderExtractionResearchTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        int rowX = px + 189;
+        int rowY = py + 55;
+        int rowW = 138;
+        if (!hit(mouseX, mouseY, rowX, rowY, rowW, STARGATE_ROW_H)) {
+            return;
+        }
+        int cur = bio.extractionLaserProgress();
+        int max = AstralExtractionData.MAX_LASER_DRILLS;
+        Component itemName = !this.laserDrillIcon.isEmpty()
+                ? this.laserDrillIcon.getHoverName()
+                : Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.req_item");
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.list_title")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+        lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.need_item", itemName)
+                .withStyle(ChatFormatting.GOLD));
+        lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.effect")
+                .withStyle(ChatFormatting.AQUA));
+        lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.progress", cur, max)
+                .withStyle(cur >= max ? ChatFormatting.GREEN : ChatFormatting.WHITE));
+        if (cur < max) {
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.click_tip")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
     }
 
     private void renderSeedResearchTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -762,21 +951,28 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         graphics.fill(leftCardX, leftCardY, leftCardX + leftCardW, leftCardY + leftCardH, COL_AE2_WELL);
         drawOutline(graphics, leftCardX, leftCardY, leftCardW, leftCardH, COL_SUB_BORDER);
 
-        // 顶部子模块切换条：[蜂箱] | [种子库]
-        renderDualModuleSwitcher(graphics, px + 11, py + 36, 168, 12,
-                Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.bees"),
-                Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.seeds"),
-                this.menu.bioSubTab() == HolographicCoreMenu.SUBTAB_BEES,
-                COL_BIO, COL_SEED, mouseX, mouseY);
+        // 顶部子模块切换条：[蜂箱] | [种子] | [催化] | [提取]
+        int activeBioSub = this.menu.bioSubTab();
+        for (ResearchSubTab sub : computeBioTabs(px + 11, py + 36, 168, 12)) {
+            drawPillTab(graphics, sub.x(), sub.y(), sub.w(), sub.h(), sub.label(),
+                    activeBioSub == sub.subTabId(), sub.color(), mouseX, mouseY);
+        }
 
         if (this.menu.isSeedVaultSubTabActive()) {
             renderSeedVaultContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
+        } else if (this.menu.isCatalysisSubTabActive()) {
+            renderCatalysisContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
+        } else if (this.menu.isExtractionSubTabActive()) {
+            renderExtractionContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
         } else {
             renderBeeHiveContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
         }
         int x = px + HolographicCoreMenu.MYSTERY_X, y = py + HolographicCoreMenu.MYSTERY_Y;
-        boolean installed = this.menu.getSlot(this.menu.isBeeHiveSubTabActive()
-                ? HolographicCoreMenu.BEE_CORE_SLOT : HolographicCoreMenu.SEED_CORE_SLOT).hasItem();
+        int coreSlotIdx = this.menu.isBeeHiveSubTabActive() ? HolographicCoreMenu.BEE_CORE_SLOT
+                : (this.menu.isSeedVaultSubTabActive() ? HolographicCoreMenu.SEED_CORE_SLOT
+                : (this.menu.isCatalysisSubTabActive() ? HolographicCoreMenu.CATALYSIS_CORE_SLOT
+                : HolographicCoreMenu.EXTRACTION_CORE_SLOT));
+        boolean installed = this.menu.getSlot(coreSlotIdx).hasItem();
         drawOutline(graphics,x-1,y-1,18,18,installed ? COL_GOLD : 0xffc493ff);
         if (!installed) {
             for (int i=-5;i<=5;i++) {
@@ -786,22 +982,47 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         }
     }
 
-    private void renderDualModuleSwitcher(GuiGraphics graphics, int x, int y, int totalW, int h,
-                                          Component beesLabel, Component seedsLabel, boolean beesActive,
-                                          int beesColor, int seedsColor, int mouseX, int mouseY) {
-        boolean hasPB = this.menu.isProductiveBeesAvailable();
-        boolean hasMA = this.menu.isMysticalAgricultureAvailable();
-        if (hasPB && hasMA) {
-            int gap = 3;
-            int w1 = (totalW - gap) / 2;
-            int w2 = totalW - gap - w1;
-            drawPillTab(graphics, x, y, w1, h, beesLabel, beesActive, beesColor, mouseX, mouseY);
-            drawPillTab(graphics, x + w1 + gap, y, w2, h, seedsLabel, !beesActive, seedsColor, mouseX, mouseY);
-        } else if (hasPB) {
-            drawPillTab(graphics, x, y, totalW, h, beesLabel, true, beesColor, mouseX, mouseY);
-        } else if (hasMA) {
-            drawPillTab(graphics, x, y, totalW, h, seedsLabel, true, seedsColor, mouseX, mouseY);
+    private List<ResearchSubTab> computeBioTabs(int x, int y, int totalW, int h) {
+        List<int[]> specs = new ArrayList<>(4);
+        List<Component> labels = new ArrayList<>(4);
+        if (this.menu.isProductiveBeesAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_BEES, HolographicCoreMenu.BTN_BIO_BEES, COL_BIO});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.bees"));
         }
+        if (this.menu.isMysticalAgricultureAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_BIO_SEEDS, COL_SEED});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.seeds"));
+        }
+        if (this.menu.isCrystalCatalysisAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_CATALYSIS, HolographicCoreMenu.BTN_BIO_CATALYSIS, COL_CRYSTAL});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.catalysis"));
+        }
+        if (this.menu.isIndustrialForegoingAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_EXTRACTION, HolographicCoreMenu.BTN_BIO_EXTRACTION, COL_EXTRACT});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.extraction"));
+        }
+        return layoutPillTabs(specs, labels, x, y, totalW, h);
+    }
+
+    private List<ResearchSubTab> layoutPillTabs(List<int[]> specs, List<Component> labels,
+                                                int x, int y, int totalW, int h) {
+        int count = specs.size();
+        if (count == 0) {
+            return List.of();
+        }
+        int gap = count >= 3 ? 2 : 3;
+        int avail = totalW - gap * (count - 1);
+        int baseW = avail / count;
+        int extra = avail - baseW * count;
+        List<ResearchSubTab> tabs = new ArrayList<>(count);
+        int curX = x;
+        for (int i = 0; i < count; i++) {
+            int w = baseW + (i >= count - extra ? 1 : 0);
+            int[] sp = specs.get(i);
+            tabs.add(new ResearchSubTab(sp[0], sp[1], curX, y, w, h, labels.get(i), sp[2]));
+            curX += w + gap;
+        }
+        return tabs;
     }
 
     private void drawPillTab(GuiGraphics graphics, int x, int y, int w, int h, Component label,
@@ -820,8 +1041,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private List<ResearchSubTab> computeResearchTabs(int x, int y, int totalW, int h) {
-        List<int[]> specs = new ArrayList<>(3);
-        List<Component> labels = new ArrayList<>(3);
+        List<int[]> specs = new ArrayList<>(5);
+        List<Component> labels = new ArrayList<>(5);
         if (this.menu.isProductiveBeesAvailable()) {
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_BEES, HolographicCoreMenu.BTN_RESEARCH_BEES, COL_RESEARCH});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.bees"));
@@ -830,23 +1051,17 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_RESEARCH_SEEDS, COL_SEED});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.seeds"));
         }
+        if (this.menu.isCrystalCatalysisAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_CATALYSIS, HolographicCoreMenu.BTN_RESEARCH_CRYSTAL, COL_CRYSTAL});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.crystal"));
+        }
+        if (this.menu.isIndustrialForegoingAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_EXTRACTION, HolographicCoreMenu.BTN_RESEARCH_EXTRACTION, COL_EXTRACT});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.extraction"));
+        }
         specs.add(new int[]{HolographicCoreMenu.SUBTAB_STARGATE, HolographicCoreMenu.BTN_RESEARCH_STARGATE, COL_STARGATE});
         labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.stargate"));
-
-        int count = specs.size();
-        int gap = count >= 3 ? 2 : 3;
-        int avail = totalW - gap * (count - 1);
-        int baseW = avail / count;
-        int extra = avail - baseW * count;
-        List<ResearchSubTab> tabs = new ArrayList<>(count);
-        int curX = x;
-        for (int i = 0; i < count; i++) {
-            int w = baseW + (i >= count - extra ? 1 : 0);
-            int[] sp = specs.get(i);
-            tabs.add(new ResearchSubTab(sp[0], sp[1], curX, y, w, h, labels.get(i), sp[2]));
-            curX += w + gap;
-        }
-        return tabs;
+        return layoutPillTabs(specs, labels, x, y, totalW, h);
     }
 
     private void renderBeeHiveContent(GuiGraphics graphics, int px, int py, int leftCardX, int leftCardW,
@@ -1127,6 +1342,224 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         graphics.drawCenteredString(this.font, bottomHint, rx + rw / 2, py + 207, COL_TEXT_MUTED);
     }
 
+    private void renderCatalysisContent(GuiGraphics graphics, int px, int py, int leftCardX, int leftCardW,
+                                        AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        drawActionButton(graphics, px + 55, py + 51, 43, 16,
+                Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.btn_import"),
+                COL_CRYSTAL, true, mouseX, mouseY);
+
+        int badgeX = px + 103;
+        int badgeY = py + 51;
+        int badgeW = 73;
+        int badgeH = 16;
+        graphics.fill(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, 0x66102430);
+        drawOutline(graphics, badgeX, badgeY, badgeW, badgeH, 0xFF285C6E);
+        Component totalLabel = Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.total_blocks",
+                formatCompactCount(bio.totalCrystalBlocks()));
+        graphics.drawCenteredString(this.font, totalLabel, badgeX + badgeW / 2, badgeY + 4, COL_GOLD);
+
+        graphics.fill(leftCardX + 5, py + 70, leftCardX + leftCardW - 5, py + 71, COL_SUB_BORDER);
+        int sw = leftCardW - 14;
+        int sx = leftCardX + 7;
+        int mult = Math.max(1, bio.catalysisYieldMultiplier());
+        drawMetricRow(graphics, sx, py + 75, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                Component.literal(bio.catalysisIntervalTicks() + " tick"),
+                bio.catalysisIntervalTicks() <= 1 ? COL_CRYSTAL : COL_CYAN_BRIGHT);
+        drawMetricRow(graphics, sx, py + 87, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                Component.literal(formatMultiplier(mult)),
+                mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+        drawMetricRow(graphics, sx, py + 99, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.stat_cap"),
+                Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.cap_value",
+                        AstralCatalysisData.MAX_STACK_PER_TYPE),
+                COL_CRYSTAL);
+
+        graphics.drawString(this.font, Component.translatable("container.inventory"),
+                leftCardX + 6, py + HolographicCoreMenu.INV_Y - 10, COL_TEXT_MUTED, false);
+
+        drawActiveSlots(graphics, px, py);
+        drawOutline(graphics, px + HolographicCoreMenu.CATALYSIS_INPUT_X - 1,
+                py + HolographicCoreMenu.CATALYSIS_INPUT_Y - 1, 18, 18, COL_CRYSTAL);
+
+        int rx = px + 186;
+        int ry = py + 34;
+        int rw = 144;
+        int rh = 186;
+        graphics.fill(rx, ry, rx + rw, ry + rh, COL_CARD);
+        drawOutline(graphics, rx, ry, rw, rh, COL_SUB_BORDER);
+
+        graphics.fill(rx + 1, ry + 1, rx + rw - 1, ry + 16, 0x80182433);
+        graphics.fill(rx + 1, ry + 16, rx + rw - 1, ry + 17, COL_SUB_BORDER);
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.vault_title"),
+                rx + 6, ry + 4, COL_CRYSTAL, false);
+        String rateTag = bio.catalysisIntervalTicks() + "t · " + formatMultiplier(mult);
+        graphics.drawString(this.font, rateTag,
+                rx + rw - 5 - this.font.width(rateTag), ry + 4, COL_CYAN_BRIGHT, false);
+
+        List<AstralBiologySyncPayload.CrystalRow> crystals = bio.crystals();
+        clampCrystalScroll(crystals.size());
+        if (crystals.isEmpty()) {
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.empty_title"),
+                    rx + rw / 2, py + 108, COL_TEXT_MUTED);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.empty_hint"),
+                    rx + rw / 2, py + 122, 0xFF566B7D);
+        } else {
+            int listX = px + 190;
+            int listW = 136;
+            for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                int idx = this.crystalScrollOffset + i;
+                if (idx >= crystals.size()) {
+                    break;
+                }
+                AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
+                int rowY = py + 53 + i * BEE_ROW_STEP;
+                boolean hoverRow = hit(mouseX, mouseY, listX, rowY, listW, BEE_ROW_H);
+                int borderCol = hoverRow ? COL_CRYSTAL : 0xFF285266;
+                graphics.fill(listX, rowY, listX + listW, rowY + BEE_ROW_H, hoverRow ? 0xCC1A2836 : 0xAA121B26);
+                drawOutline(graphics, listX, rowY, listW, BEE_ROW_H, borderCol);
+
+                ItemStack blockIcon = lookupItemStack(row.blockItemId());
+                if (!blockIcon.isEmpty()) {
+                    graphics.renderItem(blockIcon, listX + 2, rowY + 3);
+                }
+
+                String countText = row.count() + "/" + AstralCatalysisData.MAX_STACK_PER_TYPE;
+                int countW = this.font.width(countText);
+                int maxNameW = listW - countW - 25;
+                String name = this.font.width(row.displayName()) > maxNameW
+                        ? this.font.plainSubstrByWidth(row.displayName(), Math.max(12, maxNameW - 6)) + ".."
+                        : row.displayName();
+                graphics.drawString(this.font, name, listX + 20, rowY + 2, COL_TEXT_TITLE, false);
+                graphics.drawString(this.font, countText, listX + listW - 3 - countW, rowY + 2, COL_GOLD, false);
+
+                ItemStack crystalStack = lookupItemStack(row.crystalItemId());
+                String outStr = !crystalStack.isEmpty() ? crystalStack.getHoverName().getString() : row.crystalItemId();
+                int maxOutW = listW - 58;
+                String shownOut = this.font.width(outStr) > maxOutW
+                        ? this.font.plainSubstrByWidth(outStr, Math.max(12, maxOutW - 6)) + ".."
+                        : outStr;
+                graphics.drawString(this.font, shownOut, listX + 20, rowY + 13, COL_CRYSTAL, false);
+
+                drawActionButton(graphics, listX + listW - 33, rowY + 11, 15, 11,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.seed.btn_take"),
+                        COL_CRYSTAL, true, mouseX, mouseY);
+                drawActionButton(graphics, listX + listW - 16, rowY + 11, 14, 11,
+                        Component.literal("×"),
+                        COL_WARN, true, mouseX, mouseY);
+            }
+
+            if (crystals.size() > BEE_VISIBLE_ROWS) {
+                int barX = px + 327;
+                int barY = py + 53;
+                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
+                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
+                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / crystals.size());
+                int maxScroll = Math.max(1, crystals.size() - BEE_VISIBLE_ROWS);
+                int thumbY = barY + (barH - thumbH) * this.crystalScrollOffset / maxScroll;
+                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_CRYSTAL);
+            }
+        }
+
+        Component bottomHint = crystals.size() > BEE_VISIBLE_ROWS
+                ? Component.translatable("gui.ae2_lunyi.holographic_core.bio.scroll_range",
+                        this.crystalScrollOffset + 1,
+                        Math.min(crystals.size(), this.crystalScrollOffset + BEE_VISIBLE_ROWS),
+                        crystals.size())
+                : Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.footer_tip");
+        graphics.drawCenteredString(this.font, bottomHint, rx + rw / 2, py + 207, COL_TEXT_MUTED);
+    }
+
+    private void renderExtractionContent(GuiGraphics graphics, int px, int py, int leftCardX, int leftCardW,
+                                         AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        boolean ifeu = bio.ifeuLoaded() || this.menu.isIfeuLoaded();
+        var specs = IndustrialForegoingBridge.availableSpecs(ifeu);
+        int activeCount = Integer.bitCount(bio.extractionActiveMask());
+        int mult = Math.max(1, bio.extractionYieldMultiplier());
+
+        // 左侧顶部信息胶囊（留出 35,51 给迷核槽）
+        if (!this.laserDrillIcon.isEmpty()) {
+            graphics.renderItem(this.laserDrillIcon, px + 14, py + 51);
+        }
+        int badgeX = px + 56;
+        int badgeY = py + 51;
+        int badgeW = 120;
+        int badgeH = 16;
+        graphics.fill(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, 0x66261428);
+        drawOutline(graphics, badgeX, badgeY, badgeW, badgeH, 0xFF6B3468);
+        Component summary = Component.translatable("gui.ae2_lunyi.holographic_core.extraction.active_badge",
+                activeCount, specs.size(), bio.extractionIntervalTicks());
+        graphics.drawCenteredString(this.font, summary, badgeX + badgeW / 2, badgeY + 4, COL_EXTRACT);
+
+        graphics.fill(leftCardX + 5, py + 69, leftCardX + leftCardW - 5, py + 70, COL_SUB_BORDER);
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.extraction.chamber_title"),
+                leftCardX + 6, py + 72, COL_EXTRACT, false);
+
+        graphics.drawString(this.font, Component.translatable("container.inventory"),
+                leftCardX + 6, py + HolographicCoreMenu.INV_Y - 10, COL_TEXT_MUTED, false);
+
+        drawActiveSlots(graphics, px, py);
+
+        // 右侧卡：流体提取线路状态
+        int rx = px + 186;
+        int ry = py + 34;
+        int rw = 144;
+        int rh = 186;
+        graphics.fill(rx, ry, rx + rw, ry + rh, COL_CARD);
+        drawOutline(graphics, rx, ry, rw, rh, COL_SUB_BORDER);
+
+        graphics.fill(rx + 1, ry + 1, rx + rw - 1, ry + 16, 0x80182433);
+        graphics.fill(rx + 1, ry + 16, rx + rw - 1, ry + 17, COL_SUB_BORDER);
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.extraction.panel_title"),
+                rx + 6, ry + 4, COL_EXTRACT, false);
+        String rateTag = bio.extractionIntervalTicks() + "t · " + formatMultiplier(mult);
+        graphics.drawString(this.font, rateTag,
+                rx + rw - 5 - this.font.width(rateTag), ry + 4, COL_CYAN_BRIGHT, false);
+
+        int listX = px + 190;
+        int listW = 136;
+        for (int i = 0; i < specs.size(); i++) {
+            var spec = specs.get(i);
+            int rowY = py + 53 + i * 28;
+            boolean active = (bio.extractionActiveMask() & (1 << spec.index())) != 0;
+            boolean hoverRow = hit(mouseX, mouseY, listX, rowY, listW, 26);
+            int borderCol = active
+                    ? (hoverRow ? spec.accentColor() : 0xFF285648)
+                    : (hoverRow ? COL_WARN : 0xFF3A2533);
+            graphics.fill(listX, rowY, listX + listW, rowY + 26, hoverRow ? 0xCC1A2836 : 0xAA121B26);
+            drawOutline(graphics, listX, rowY, listW, 26, borderCol);
+
+            // 流体色条标识
+            graphics.fill(listX + 2, rowY + 3, listX + 5, rowY + 23, spec.accentColor());
+
+            graphics.drawString(this.font, extractionRecipeName(spec.index()),
+                    listX + 9, rowY + 3, active ? spec.accentColor() : COL_TEXT_MAIN, false);
+
+            long perCycle = AstralSeedVaultData.saturatingMul(spec.baseAmount(), mult);
+            String amountStr = formatCompactCount(perCycle) + " mB";
+            graphics.drawString(this.font, amountStr,
+                    listX + listW - 3 - this.font.width(amountStr), rowY + 3, COL_GOLD, false);
+
+            Component stateText = Component.translatable(active
+                    ? "gui.ae2_lunyi.holographic_core.extraction.status_ok"
+                    : "gui.ae2_lunyi.holographic_core.extraction.status_missing");
+            graphics.drawString(this.font, stateText, listX + 9, rowY + 14, active ? COL_BIO : COL_WARN, false);
+
+            Component reqShort = Component.translatable("gui.ae2_lunyi.holographic_core.extraction.req_short_" + spec.index());
+            int reqX = listX + listW - 3 - this.font.width(reqShort);
+            if (reqX > listX + 52) {
+                graphics.drawString(this.font, reqShort, reqX, rowY + 14, COL_TEXT_MUTED, false);
+            }
+        }
+
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.extraction.footer_tip"),
+                rx + rw / 2, py + 207, COL_TEXT_MUTED);
+    }
+
     // ------------------------------------------------------------------
     // 标签页 2：研究（星门跃迁 + 可选的「蜜蜂研究」与「种子研究」模块）
     // ------------------------------------------------------------------
@@ -1182,6 +1615,70 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     Component.translatable("gui.ae2_lunyi.holographic_core.research.stargate.stat_reward"),
                     Component.translatable("item.ae2_lunyi.prism_builder"),
                     unlocked ? COL_BIO : COL_GOLD);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.me_hint"),
+                    leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
+        } else if (this.menu.isCrystalResearchTabActive()) {
+            int[] cProg = bio.crystalResearchProgress();
+            int accelCur = cProg.length > 0 ? cProg[0] : 0;
+            int matrixCur = cProg.length > 1 ? cProg[1] : 0;
+            boolean ae2lt = bio.ae2ltLoaded() || this.menu.isAe2ltLoaded();
+            int mult = Math.max(1, bio.catalysisYieldMultiplier());
+            drawMetricRow(graphics, leftCardX + 6, sy, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                    Component.literal(bio.catalysisIntervalTicks() + " tick"),
+                    bio.catalysisIntervalTicks() <= 1 ? COL_CRYSTAL : COL_CYAN_BRIGHT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 11, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                    Component.literal(formatMultiplier(mult)),
+                    mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+            drawMetricRow(graphics, leftCardX + 6, sy + 22, sw,
+                    crystalResearchName(AstralCatalysisData.RESEARCH_ACCELERATOR),
+                    Component.literal(accelCur + " / " + AstralCatalysisData.MAX_ACCELERATOR),
+                    accelCur >= AstralCatalysisData.MAX_ACCELERATOR ? COL_BIO : COL_CYAN_BRIGHT);
+            if (ae2lt) {
+                drawMetricRow(graphics, leftCardX + 6, sy + 33, sw,
+                        crystalResearchName(AstralCatalysisData.RESEARCH_COLLAPSE_MATRIX),
+                        Component.literal(matrixCur + " / " + AstralCatalysisData.MAX_COLLAPSE_MATRIX),
+                        matrixCur >= AstralCatalysisData.MAX_COLLAPSE_MATRIX ? COL_BIO : COL_CRYSTAL);
+            } else {
+                drawMetricRow(graphics, leftCardX + 6, sy + 33, sw,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.stat_ae2lt"),
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.unavail"),
+                        COL_TEXT_MUTED);
+            }
+            drawMetricRow(graphics, leftCardX + 6, sy + 44, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.stat_blocks"),
+                    Component.literal(formatCompactCount(bio.totalCrystalBlocks())), COL_CYAN_BRIGHT);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.me_hint"),
+                    leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
+        } else if (this.menu.isExtractionResearchTabActive()) {
+            int cur = bio.extractionLaserProgress();
+            int tiers = Math.min(AstralExtractionData.MAX_TIERS, cur / AstralExtractionData.REQ_PER_TIER);
+            int mult = Math.max(1, bio.extractionYieldMultiplier());
+            boolean ifeu = bio.ifeuLoaded() || this.menu.isIfeuLoaded();
+            int totalLines = ifeu ? IndustrialForegoingBridge.TOTAL_RECIPE_COUNT : IndustrialForegoingBridge.BASE_RECIPE_COUNT;
+            int activeLines = Integer.bitCount(bio.extractionActiveMask());
+            drawMetricRow(graphics, leftCardX + 6, sy, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                    Component.literal(bio.extractionIntervalTicks() + " tick"),
+                    bio.extractionIntervalTicks() <= 1 ? COL_EXTRACT : COL_CYAN_BRIGHT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 11, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                    Component.literal(formatMultiplier(mult)),
+                    mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+            drawMetricRow(graphics, leftCardX + 6, sy + 22, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.stat_drills"),
+                    Component.literal(cur + " / " + AstralExtractionData.MAX_LASER_DRILLS),
+                    cur >= AstralExtractionData.MAX_LASER_DRILLS ? COL_BIO : COL_EXTRACT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 33, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.stat_tier"),
+                    Component.literal(tiers + " / " + AstralExtractionData.MAX_TIERS),
+                    tiers >= AstralExtractionData.MAX_TIERS ? COL_BIO : COL_CYAN_BRIGHT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 44, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.stat_lines"),
+                    Component.literal(activeLines + " / " + totalLines), COL_EXTRACT);
             graphics.drawCenteredString(this.font,
                     Component.translatable("gui.ae2_lunyi.holographic_core.research.me_hint"),
                     leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
@@ -1261,10 +1758,179 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
 
         if (this.menu.isStargateResearchTabActive()) {
             renderStargateResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
+        } else if (this.menu.isCrystalResearchTabActive()) {
+            renderCrystalResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
+        } else if (this.menu.isExtractionResearchTabActive()) {
+            renderExtractionResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
         } else if (this.menu.isSeedResearchTabActive()) {
             renderSeedResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
         } else {
             renderBeeResearchList(graphics, px, py, rx, ry, bio, mouseX, mouseY);
+        }
+    }
+
+    private void renderCrystalResearchList(GuiGraphics graphics, int px, int py, int rx, int ry, int rw,
+                                           AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.list_title"),
+                rx + 6, ry + 4, COL_CRYSTAL, false);
+        boolean ae2lt = bio.ae2ltLoaded() || this.menu.isAe2ltLoaded();
+        Component badge = Component.translatable(ae2lt
+                ? "gui.ae2_lunyi.holographic_core.research.crystal.badge_ae2lt"
+                : "gui.ae2_lunyi.holographic_core.research.crystal.badge_base");
+        graphics.drawString(this.font, badge,
+                rx + rw - 5 - this.font.width(badge), ry + 4, ae2lt ? COL_CRYSTAL : COL_TEXT_MUTED, false);
+
+        int[] prog = bio.crystalResearchProgress();
+        int count = ae2lt ? AstralCatalysisData.RESEARCH_COUNT : 1;
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < count; i++) {
+            int rowY = py + 55 + i * STARGATE_ROW_STEP;
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralCatalysisData.researchMax(i);
+            boolean done = cur >= max;
+            boolean prereqMet = i == 0 || (prog.length > 0 && prog[0] >= AstralCatalysisData.MAX_ACCELERATOR);
+            boolean canSubmit = !done && prereqMet;
+            boolean hover = hit(mouseX, mouseY, rowX, rowY, rowW, STARGATE_ROW_H);
+
+            int bg = done ? 0x6613342C : (!prereqMet ? 0x8810161E : (hover ? 0xCC1A2736 : 0xAA121B26));
+            int border = done ? 0xFF39A87D : (canSubmit && hover ? COL_CRYSTAL : 0xFF233242);
+            graphics.fill(rowX, rowY, rowX + rowW, rowY + STARGATE_ROW_H, bg);
+            drawOutline(graphics, rowX, rowY, rowW, STARGATE_ROW_H, border);
+
+            if (!this.crystalResearchIcons[i].isEmpty()) {
+                graphics.renderItem(this.crystalResearchIcons[i], rowX + 2, rowY + 4);
+            }
+
+            graphics.drawString(this.font, crystalResearchName(i), rowX + 20, rowY + 3,
+                    done ? COL_BIO : (canSubmit ? COL_TEXT_TITLE : COL_TEXT_MUTED), false);
+
+            String ratio = cur + "/" + max;
+            graphics.drawString(this.font, ratio, rowX + 104 - this.font.width(ratio), rowY + 3,
+                    done ? COL_BIO : (canSubmit ? COL_GOLD : COL_TEXT_MUTED), false);
+
+            int barX = rowX + 20;
+            int barY = rowY + 17;
+            int barW = 83;
+            graphics.fill(barX, barY, barX + barW, barY + 3, 0xFF0B1118);
+            if (cur > 0 && max > 0) {
+                int fill = Math.max(1, Math.min(barW, barW * cur / max));
+                graphics.fill(barX, barY, barX + fill, barY + 3, done ? COL_BIO : COL_CRYSTAL);
+            }
+
+            int bx = rowX + 106;
+            int by = rowY + 4;
+            int bw = 30;
+            int bh = 17;
+            if (done) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66164638);
+                drawOutline(graphics, bx, by, bw, bh, COL_BIO);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.done"),
+                        bx + bw / 2, by + 5, COL_BIO);
+            } else if (!prereqMet) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66161C24);
+                drawOutline(graphics, bx, by, bw, bh, COL_BORDER_DARK);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.locked"),
+                        bx + bw / 2, by + 5, 0xFF6A7888);
+            } else {
+                drawActionButton(graphics, bx, by, bw, bh,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.btn_submit"),
+                        COL_CRYSTAL, true, mouseX, mouseY);
+            }
+        }
+
+        // 下半区：规则说明卡
+        int boxX = px + 189;
+        int boxY = py + 116;
+        int boxW = 138;
+        int boxH = 98;
+        graphics.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0x88101822);
+        drawOutline(graphics, boxX, boxY, boxW, boxH, COL_SUB_BORDER);
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.note_title"),
+                boxX + boxW / 2, boxY + 6, COL_CRYSTAL);
+        graphics.drawWordWrap(this.font,
+                Component.translatable(ae2lt
+                        ? "gui.ae2_lunyi.holographic_core.research.crystal.note_ae2lt"
+                        : "gui.ae2_lunyi.holographic_core.research.crystal.note_base"),
+                boxX + 6, boxY + 20, boxW - 12, COL_TEXT_MAIN);
+    }
+
+    private void renderExtractionResearchList(GuiGraphics graphics, int px, int py, int rx, int ry, int rw,
+                                              AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.list_title"),
+                rx + 6, ry + 4, COL_EXTRACT, false);
+        int cur = bio.extractionLaserProgress();
+        int max = AstralExtractionData.MAX_LASER_DRILLS;
+        boolean done = cur >= max;
+        int rowX = px + 189;
+        int rowY = py + 55;
+        int rowW = 138;
+        boolean hover = hit(mouseX, mouseY, rowX, rowY, rowW, STARGATE_ROW_H);
+
+        int bg = done ? 0x6613342C : (hover ? 0xCC1A2736 : 0xAA121B26);
+        int border = done ? 0xFF39A87D : (hover ? COL_EXTRACT : 0xFF233242);
+        graphics.fill(rowX, rowY, rowX + rowW, rowY + STARGATE_ROW_H, bg);
+        drawOutline(graphics, rowX, rowY, rowW, STARGATE_ROW_H, border);
+
+        if (!this.laserDrillIcon.isEmpty()) {
+            graphics.renderItem(this.laserDrillIcon, rowX + 2, rowY + 4);
+        }
+        graphics.drawString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.req_item"),
+                rowX + 20, rowY + 3, done ? COL_BIO : COL_TEXT_TITLE, false);
+
+        String ratio = cur + "/" + max;
+        graphics.drawString(this.font, ratio, rowX + 104 - this.font.width(ratio), rowY + 3,
+                done ? COL_BIO : COL_GOLD, false);
+
+        int barX = rowX + 20;
+        int barY = rowY + 17;
+        int barW = 83;
+        graphics.fill(barX, barY, barX + barW, barY + 3, 0xFF0B1118);
+        if (cur > 0) {
+            int fill = Math.max(1, Math.min(barW, barW * cur / max));
+            graphics.fill(barX, barY, barX + fill, barY + 3, done ? COL_BIO : COL_EXTRACT);
+        }
+
+        int bx = rowX + 106;
+        int by = rowY + 4;
+        int bw = 30;
+        int bh = 17;
+        if (done) {
+            graphics.fill(bx, by, bx + bw, by + bh, 0x66164638);
+            drawOutline(graphics, bx, by, bw, bh, COL_BIO);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.done"),
+                    bx + bw / 2, by + 5, COL_BIO);
+        } else {
+            drawActionButton(graphics, bx, by, bw, bh,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.btn_submit"),
+                    COL_EXTRACT, true, mouseX, mouseY);
+        }
+
+        // 下半区：支持提取的配方一览
+        int boxX = px + 189;
+        int boxY = py + 88;
+        int boxW = 138;
+        int boxH = 126;
+        graphics.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0x88101822);
+        drawOutline(graphics, boxX, boxY, boxW, boxH, COL_SUB_BORDER);
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.extraction.guide_title"),
+                boxX + boxW / 2, boxY + 5, COL_EXTRACT);
+        boolean ifeu = bio.ifeuLoaded() || this.menu.isIfeuLoaded();
+        var specs = IndustrialForegoingBridge.availableSpecs(ifeu);
+        int lineY = boxY + 18;
+        for (var spec : specs) {
+            graphics.drawString(this.font, extractionRecipeName(spec.index()),
+                    boxX + 6, lineY, spec.accentColor(), false);
+            graphics.drawString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.extraction.req_short_" + spec.index()),
+                    boxX + 6, lineY + 10, COL_TEXT_MUTED, false);
+            lineY += 21;
         }
     }
 
@@ -1797,6 +2463,32 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         }
     }
 
+    private void clampCrystalScroll(int total) {
+        int max = Math.max(0, total - BEE_VISIBLE_ROWS);
+        if (this.crystalScrollOffset > max) {
+            this.crystalScrollOffset = max;
+        }
+        if (this.crystalScrollOffset < 0) {
+            this.crystalScrollOffset = 0;
+        }
+    }
+
+    private static Component crystalResearchName(int id) {
+        return Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.item."
+                + Math.max(0, Math.min(AstralCatalysisData.RESEARCH_COUNT - 1, id)));
+    }
+
+    private static Component extractionRecipeName(int index) {
+        return Component.translatable("gui.ae2_lunyi.holographic_core.extraction.recipe."
+                + Math.max(0, Math.min(IndustrialForegoingBridge.TOTAL_RECIPE_COUNT - 1, index)));
+    }
+
+    private static String formatMultiplier(int multiplier) {
+        return multiplier >= 10_000
+                ? String.format(java.util.Locale.ROOT, "%,d×", multiplier)
+                : multiplier + "×";
+    }
+
     private static Component researchName(int id) {
         return Component.translatable("gui.ae2_lunyi.holographic_core.research.item." + id);
     }
@@ -1979,17 +2671,15 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             } else if (this.menu.isBiologyTabActive()) {
                 int px = this.leftPos;
                 int py = this.topPos;
-                // 生物子模块切换条：[蜂箱] | [种子库]
-                if (this.menu.isProductiveBeesAvailable() && this.menu.isMysticalAgricultureAvailable()) {
-                    if (hit(mouseX, mouseY, px + 11, py + 36, 82, 12)) {
-                        playClick();
-                        sendButton(HolographicCoreMenu.BTN_BIO_BEES);
-                        return true;
-                    }
-                    if (hit(mouseX, mouseY, px + 96, py + 36, 83, 12)) {
-                        playClick();
-                        sendButton(HolographicCoreMenu.BTN_BIO_SEEDS);
-                        return true;
+                // 生物子模块切换条：[蜂箱] | [种子] | [催化] | [提取]
+                List<ResearchSubTab> bioTabs = computeBioTabs(px + 11, py + 36, 168, 12);
+                if (bioTabs.size() > 1) {
+                    for (ResearchSubTab tab : bioTabs) {
+                        if (hit(mouseX, mouseY, tab.x(), tab.y(), tab.w(), tab.h())) {
+                            playClick();
+                            sendButton(tab.buttonId());
+                            return true;
+                        }
                     }
                 }
                 AstralBiologySyncPayload bio = this.menu.biologyState();
@@ -2023,6 +2713,38 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                             return true;
                         }
                     }
+                } else if (this.menu.isCatalysisSubTabActive()) {
+                    if (hit(mouseX, mouseY, px + 55, py + 51, 43, 16)) {
+                        playClick();
+                        PacketDistributor.sendToServer(AstralBiologyActionPayload.importInventoryCrystals());
+                        return true;
+                    }
+                    List<AstralBiologySyncPayload.CrystalRow> crystals = bio.crystals();
+                    clampCrystalScroll(crystals.size());
+                    int listX = px + 190;
+                    int listW = 136;
+                    for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                        int idx = this.crystalScrollOffset + i;
+                        if (idx >= crystals.size()) {
+                            break;
+                        }
+                        int rowY = py + 53 + i * BEE_ROW_STEP;
+                        AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
+                        if (hit(mouseX, mouseY, listX + listW - 33, rowY + 11, 15, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.withdrawCrystal(row.blockItemId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                        if (hit(mouseX, mouseY, listX + listW - 16, rowY + 11, 14, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.removeCrystal(row.blockItemId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
+                } else if (this.menu.isExtractionSubTabActive()) {
+                    // 提取槽通过原生容器槽位交互，无额外自定义点击按钮
                 } else {
                     if (hit(mouseX, mouseY, px + 55, py + 51, 43, 16)) {
                         playClick();
@@ -2098,6 +2820,31 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                                     AstralBiologyActionPayload.contributeStargateResearch(i, Screen.hasShiftDown()));
                             return true;
                         }
+                    }
+                } else if (this.menu.isCrystalResearchTabActive()) {
+                    int[] prog = bio.crystalResearchProgress();
+                    boolean ae2lt = bio.ae2ltLoaded() || this.menu.isAe2ltLoaded();
+                    int count = ae2lt ? AstralCatalysisData.RESEARCH_COUNT : 1;
+                    for (int i = 0; i < count; i++) {
+                        int rowY = py + 55 + i * STARGATE_ROW_STEP;
+                        int cur = i < prog.length ? prog[i] : 0;
+                        int max = AstralCatalysisData.researchMax(i);
+                        boolean prereqMet = i == 0 || (prog.length > 0 && prog[0] >= AstralCatalysisData.MAX_ACCELERATOR);
+                        if (cur < max && prereqMet && hit(mouseX, mouseY, rowX + 106, rowY + 4, 30, 17)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.contributeCrystalResearch(i, Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
+                } else if (this.menu.isExtractionResearchTabActive()) {
+                    int cur = bio.extractionLaserProgress();
+                    int max = AstralExtractionData.MAX_LASER_DRILLS;
+                    if (cur < max && hit(mouseX, mouseY, rowX + 106, py + 59, 30, 17)) {
+                        playClick();
+                        PacketDistributor.sendToServer(
+                                AstralBiologyActionPayload.contributeExtractionResearch(Screen.hasShiftDown()));
+                        return true;
                     }
                 } else if (this.menu.isSeedResearchTabActive()) {
                     int[] prog = bio.seedResearchProgress();
@@ -2188,6 +2935,17 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     if (maxScroll > 0) {
                         this.seedScrollOffset = Math.max(0, Math.min(maxScroll,
                                 this.seedScrollOffset + (scrollY > 0.0 ? -1 : 1)));
+                        return true;
+                    }
+                }
+            } else if (this.menu.isCatalysisSubTabActive()) {
+                int rx = this.leftPos + 186;
+                int ry = this.topPos + 34;
+                if (hit(mouseX, mouseY, rx, ry, 144, 186)) {
+                    int maxScroll = Math.max(0, this.menu.biologyState().crystals().size() - BEE_VISIBLE_ROWS);
+                    if (maxScroll > 0) {
+                        this.crystalScrollOffset = Math.max(0, Math.min(maxScroll,
+                                this.crystalScrollOffset + (scrollY > 0.0 ? -1 : 1)));
                         return true;
                     }
                 }

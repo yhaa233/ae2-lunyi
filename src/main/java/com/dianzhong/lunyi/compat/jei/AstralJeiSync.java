@@ -3,6 +3,7 @@ package com.dianzhong.lunyi.compat.jei;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralResearchData;
 import com.dianzhong.lunyi.compat.CreatIdCompat;
+import com.dianzhong.lunyi.compat.ae2.planner.Ae2csGrowthPatterns;
 import com.dianzhong.lunyi.network.AstralJeiRecipesPayload;
 import com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe;
 import com.dianzhong.lunyi.registry.ModItems;
@@ -43,6 +44,7 @@ public final class AstralJeiSync {
     private static List<AstralJeiRecipe> cachedMultiblock = List.of();
     private static List<AstralJeiRecipe> cachedNormal = List.of();
     private static boolean hasCache;
+    private static boolean hasCreatIdSnapshot;
     private static boolean fromRemotePayload;
 
     private static boolean registeredDuringPluginInit;
@@ -77,8 +79,14 @@ public final class AstralJeiSync {
      * 否则返回空列表，待索引完成或联机数据包到达后由 {@link #tryPopulateAndPush()} 动态补注入。
      */
     public static List<AstralJeiRecipe> initialRecipes(boolean multiblock) {
-        if (!hasCache && !fromRemotePayload && CreatIdCompat.usable()) {
+        if (!fromRemotePayload && !hasCreatIdSnapshot && CreatIdCompat.usable()) {
             loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
+            hasCreatIdSnapshot = true;
+        } else if (!hasCache && !fromRemotePayload) {
+            List<AstralJeiRecipe> ae2cs = Ae2csGrowthPatterns.collectJeiRecipes();
+            if (!ae2cs.isEmpty()) {
+                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), ae2cs), false);
+            }
         }
         if (!hasCache) {
             return List.of();
@@ -120,6 +128,7 @@ public final class AstralJeiSync {
         if (!fromRemotePayload) {
             // /reload 重建 JEI 运行时时丢弃本地旧缓存，以便重新读取 creat-id 最新索引
             hasCache = false;
+            hasCreatIdSnapshot = false;
             cachedMultiblock = List.of();
             cachedNormal = List.of();
         }
@@ -128,7 +137,11 @@ public final class AstralJeiSync {
     /** 客户端每 tick 轻量轮询（已推送后直接 O(1) 返回）。 */
     public static void clientTick() {
         IJeiRuntime runtime = activeRuntime;
-        if (runtime == null || pushedRuntime == runtime) {
+        if (runtime == null) {
+            return;
+        }
+        boolean waitingForCreatId = !fromRemotePayload && !hasCreatIdSnapshot;
+        if (pushedRuntime == runtime && !waitingForCreatId) {
             return;
         }
         if (++tickCooldown < 10) {
@@ -186,6 +199,7 @@ public final class AstralJeiSync {
         cachedMultiblock = List.of();
         cachedNormal = List.of();
         hasCache = false;
+        hasCreatIdSnapshot = false;
         fromRemotePayload = false;
         registeredDuringPluginInit = false;
         pushedRuntime = null;
@@ -364,11 +378,19 @@ public final class AstralJeiSync {
     }
 
     private static void tryPopulateAndPush() {
+        if (!fromRemotePayload && !hasCreatIdSnapshot && CreatIdCompat.usable()) {
+            loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
+            hasCreatIdSnapshot = true;
+            pushToActiveRuntime(true);
+            return;
+        }
         if (!hasCache && !fromRemotePayload) {
-            if (!CreatIdCompat.usable()) {
+            List<AstralJeiRecipe> ae2cs = Ae2csGrowthPatterns.collectJeiRecipes();
+            if (!ae2cs.isEmpty()) {
+                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), ae2cs), false);
+            } else {
                 return;
             }
-            loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
         }
         if (hasCache) {
             pushToActiveRuntime(false);
@@ -380,9 +402,34 @@ public final class AstralJeiSync {
                 ? activeRuntime.getIngredientManager()
                 : ingredientManager;
         cachedMultiblock = filterDisplayable(split.multiblock(), manager);
-        cachedNormal = filterDisplayable(expandCombBlockCentrifugeRecipes(split.normal()), manager);
+        cachedNormal = filterDisplayable(
+                appendAe2csGrowthRecipes(expandCombBlockCentrifugeRecipes(split.normal())), manager);
         hasCache = true;
         fromRemotePayload = remote;
+    }
+
+    /** 将 AE2 Crystal Science 晶体催生仓（种子 → 高纯水晶）配方合并进星渊仪普通配方列表。 */
+    static List<AstralJeiRecipe> appendAe2csGrowthRecipes(List<AstralJeiRecipe> normal) {
+        return appendExtraRecipes(normal, Ae2csGrowthPatterns.collectJeiRecipes());
+    }
+
+    static List<AstralJeiRecipe> appendExtraRecipes(List<AstralJeiRecipe> base, List<AstralJeiRecipe> extra) {
+        if (extra == null || extra.isEmpty()) {
+            return base;
+        }
+        List<AstralJeiRecipe> merged = new ArrayList<>(base.size() + extra.size());
+        java.util.Set<String> seen = new java.util.HashSet<>(base.size() + extra.size());
+        for (AstralJeiRecipe recipe : base) {
+            if (seen.add(recipe.id())) {
+                merged.add(recipe);
+            }
+        }
+        for (AstralJeiRecipe recipe : extra) {
+            if (seen.add(recipe.id())) {
+                merged.add(recipe);
+            }
+        }
+        return List.copyOf(merged);
     }
 
     /**

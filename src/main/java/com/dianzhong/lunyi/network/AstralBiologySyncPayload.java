@@ -2,6 +2,8 @@ package com.dianzhong.lunyi.network;
 
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralBeehiveData;
+import com.dianzhong.lunyi.block.AstralCatalysisData;
+import com.dianzhong.lunyi.block.AstralExtractionData;
 import com.dianzhong.lunyi.block.AstralResearchData;
 import com.dianzhong.lunyi.block.AstralSeedVaultData;
 import java.util.ArrayList;
@@ -11,7 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-/** 星渊仪「生物」（无限蜂箱 / 神秘种子库）与「研究」页的服务端 → 客户端实时同步包。 */
+/** 星渊仪「生物」（无限蜂箱 / 神秘种子库 / 水晶催化 / 工业提取）与「研究」页的服务端 → 客户端实时同步包。 */
 public record AstralBiologySyncPayload(
         int containerId,
         int intervalTicks,
@@ -30,7 +32,18 @@ public record AstralBiologySyncPayload(
         long totalSeeds,
         List<SeedRow> seeds,
         int[] stargateResearchProgress,
-        boolean stargateUnlocked
+        boolean stargateUnlocked,
+        int catalysisIntervalTicks,
+        int catalysisYieldMultiplier,
+        int[] crystalResearchProgress,
+        boolean ae2ltLoaded,
+        long totalCrystalBlocks,
+        List<CrystalRow> crystals,
+        int extractionIntervalTicks,
+        int extractionYieldMultiplier,
+        int extractionLaserProgress,
+        int extractionActiveMask,
+        boolean ifeuLoaded
 ) implements CustomPacketPayload {
 
     public record BeeRow(
@@ -48,6 +61,13 @@ public record AstralBiologySyncPayload(
             String essenceItemId,
             String displayName,
             long count
+    ) {}
+
+    public record CrystalRow(
+            String blockItemId,
+            String crystalItemId,
+            String displayName,
+            int count
     ) {}
 
     public static final Type<AstralBiologySyncPayload> TYPE =
@@ -75,6 +95,17 @@ public record AstralBiologySyncPayload(
                 0L,
                 List.of(),
                 new int[AstralResearchData.STARGATE_REQ_COUNT],
+                false,
+                AstralCatalysisData.BASE_INTERVAL_TICKS,
+                1,
+                new int[AstralCatalysisData.RESEARCH_COUNT],
+                false,
+                0L,
+                List.of(),
+                AstralExtractionData.BASE_INTERVAL_TICKS,
+                1,
+                0,
+                0,
                 false);
     }
 
@@ -127,6 +158,30 @@ public record AstralBiologySyncPayload(
             buf.writeVarInt(i < p.stargateResearchProgress.length ? p.stargateResearchProgress[i] : 0);
         }
         buf.writeBoolean(p.stargateUnlocked);
+
+        buf.writeVarInt(p.catalysisIntervalTicks);
+        buf.writeVarInt(p.catalysisYieldMultiplier);
+        buf.writeVarInt(AstralCatalysisData.RESEARCH_COUNT);
+        for (int i = 0; i < AstralCatalysisData.RESEARCH_COUNT; i++) {
+            buf.writeVarInt(i < p.crystalResearchProgress.length ? p.crystalResearchProgress[i] : 0);
+        }
+        buf.writeBoolean(p.ae2ltLoaded);
+        buf.writeVarLong(p.totalCrystalBlocks);
+        int crystalCount = Math.min(2048, p.crystals.size());
+        buf.writeVarInt(crystalCount);
+        for (int i = 0; i < crystalCount; i++) {
+            CrystalRow row = p.crystals.get(i);
+            buf.writeUtf(row.blockItemId(), 160);
+            buf.writeUtf(row.crystalItemId(), 160);
+            buf.writeUtf(row.displayName(), 128);
+            buf.writeVarInt(row.count());
+        }
+
+        buf.writeVarInt(p.extractionIntervalTicks);
+        buf.writeVarInt(p.extractionYieldMultiplier);
+        buf.writeVarInt(p.extractionLaserProgress);
+        buf.writeVarInt(p.extractionActiveMask);
+        buf.writeBoolean(p.ifeuLoaded);
     }
 
     private static AstralBiologySyncPayload decode(FriendlyByteBuf buf) {
@@ -193,13 +248,45 @@ public record AstralBiologySyncPayload(
         }
         boolean stargateUnlocked = buf.readBoolean();
 
+        int catalysisIntervalTicks = buf.readVarInt();
+        int catalysisYieldMultiplier = buf.readVarInt();
+        int crystalResearchLen = Math.min(16, Math.max(0, buf.readVarInt()));
+        int[] crystalResearchProgress = new int[AstralCatalysisData.RESEARCH_COUNT];
+        for (int i = 0; i < crystalResearchLen; i++) {
+            int val = buf.readVarInt();
+            if (i < crystalResearchProgress.length) {
+                crystalResearchProgress[i] = val;
+            }
+        }
+        boolean ae2ltLoaded = buf.readBoolean();
+        long totalCrystalBlocks = buf.readVarLong();
+        int crystalCount = Math.min(2048, Math.max(0, buf.readVarInt()));
+        List<CrystalRow> crystals = new ArrayList<>(crystalCount);
+        for (int i = 0; i < crystalCount; i++) {
+            String blockItemId = buf.readUtf(160);
+            String crystalItemId = buf.readUtf(160);
+            String displayName = buf.readUtf(128);
+            int cnt = buf.readVarInt();
+            crystals.add(new CrystalRow(blockItemId, crystalItemId, displayName, cnt));
+        }
+
+        int extractionIntervalTicks = buf.readVarInt();
+        int extractionYieldMultiplier = buf.readVarInt();
+        int extractionLaserProgress = buf.readVarInt();
+        int extractionActiveMask = buf.readVarInt();
+        boolean ifeuLoaded = buf.readBoolean();
+
         return new AstralBiologySyncPayload(
                 containerId, intervalTicks, prodMultiplier,
                 combBlockUnlocked, autoCentrifugeUnlocked, autoCentrifugeEnabled,
                 researchProgress, totalBees, List.copyOf(bees),
                 seedIntervalTicks, seedYieldPercent, seedHighestTier,
                 seedResearchProgress, seedTierPresent, totalSeeds, List.copyOf(seeds),
-                stargateResearchProgress, stargateUnlocked);
+                stargateResearchProgress, stargateUnlocked,
+                catalysisIntervalTicks, catalysisYieldMultiplier, crystalResearchProgress,
+                ae2ltLoaded, totalCrystalBlocks, List.copyOf(crystals),
+                extractionIntervalTicks, extractionYieldMultiplier, extractionLaserProgress,
+                extractionActiveMask, ifeuLoaded);
     }
 
     @Override

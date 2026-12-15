@@ -629,6 +629,130 @@ public final class Ae2Compat {
         }
     }
 
+    /** 「世界权柄」手动 Shift+右键远程连接 AE2 方块的结果枚举（无 AE2 类型依赖）。 */
+    public enum ManualConnectResult {
+        CONNECTED,
+        ALREADY_CONNECTED,
+        NOT_AE_BLOCK,
+        LINK_OFFLINE,
+        CONTROLLER_CONFLICT,
+        SELF_LINK,
+        AE2_UNAVAILABLE
+    }
+
+    /** 注册 AE2 无线远程连接的事件监听器（仅在安装 AE2 时注册）。 */
+    public static void registerEventHandlers(IEventBus forgeBus) {
+        if (!isAvailable() || forgeBus == null) {
+            return;
+        }
+        try {
+            ScepterAeWirelessLinks.registerEvents(forgeBus);
+        } catch (Throwable t) {
+            logOnce("register scepter AE wireless link events", t);
+        }
+    }
+
+    /** 服务器停止时清理「世界权柄」AE 远程连线的运行时状态。 */
+    public static void clearWirelessLinks() {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            ScepterAeWirelessLinks.clearAll();
+        } catch (Throwable t) {
+            logOnce("clear scepter AE wireless links", t);
+        }
+    }
+
+    /** 判断物品是否为 AE2 线缆部件（如输入/输出总线、终端、样板供应器面板等）。 */
+    public static boolean isAePartItem(ItemStack stack) {
+        if (!isAvailable() || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            return ScepterAeWirelessLinks.isAePartItem(stack);
+        } catch (Throwable t) {
+            logOnce("check AE2 part item", t);
+            return false;
+        }
+    }
+
+    /** 将玩家新放置的方块排入「世界权柄」AE2 自动远程连接队列（无视频道限制）。 */
+    public static void queueAutoConnectBlock(net.minecraft.server.level.ServerPlayer player,
+                                             net.minecraft.server.level.ServerLevel level,
+                                             net.minecraft.core.BlockPos pos,
+                                             net.minecraft.core.GlobalPos accessPoint) {
+        if (!isAvailable() || player == null || level == null || pos == null || accessPoint == null) {
+            return;
+        }
+        try {
+            ScepterAeWirelessLinks.queueAutoConnect(player, level, pos, accessPoint);
+        } catch (Throwable t) {
+            logOnce("queue auto connect AE2 block", t);
+        }
+    }
+
+    /** 批量/静默将方块排入「世界权柄」AE2 自动远程连接队列（用于创世模式空间释放、结构召唤、破坏回溯等）。 */
+    public static void queueAutoConnectBlockSilent(net.minecraft.server.level.ServerLevel level,
+                                                   net.minecraft.core.BlockPos pos,
+                                                   net.minecraft.core.GlobalPos accessPoint) {
+        if (!isAvailable() || level == null || pos == null || accessPoint == null) {
+            return;
+        }
+        try {
+            ScepterAeWirelessLinks.queueAutoConnect(null, level, pos, accessPoint);
+        } catch (Throwable t) {
+            logOnce("queue silent auto connect AE2 block", t);
+        }
+    }
+
+    /** 清理指定坐标的世界权柄 AE2 无线连线（用于空间权能收纳、破坏权能挖掘等直接改区块操作）。 */
+    public static void removeWirelessLink(net.minecraft.server.level.ServerLevel level,
+                                          net.minecraft.core.BlockPos pos) {
+        if (!isAvailable() || level == null || pos == null) {
+            return;
+        }
+        try {
+            ScepterAeWirelessLinks.removeLinkAt(level, pos);
+        } catch (Throwable t) {
+            logOnce("remove scepter AE wireless link", t);
+        }
+    }
+
+    /** 判断目标方块是否为支持 AE2 网络的方块/线缆宿主（无 AE2 时返回 false）。 */
+    public static boolean isPotentialAeBlock(net.minecraft.world.level.Level level,
+                                             net.minecraft.core.BlockPos pos) {
+        if (!isAvailable() || level == null || pos == null) {
+            return false;
+        }
+        try {
+            return ScepterAeWirelessLinks.isPotentialAeHost(level, pos);
+        } catch (Throwable t) {
+            logOnce("check AE2 host block", t);
+            return false;
+        }
+    }
+
+    /** 工具模式下潜行右键手动将指向方块远程连接至 AE2 网络（无论自动连接开关如何，均无视频道限制）。 */
+    public static ManualConnectResult manualConnectBlock(net.minecraft.server.level.ServerPlayer player,
+                                                         net.minecraft.server.level.ServerLevel level,
+                                                         net.minecraft.core.BlockPos pos,
+                                                         @org.jetbrains.annotations.Nullable net.minecraft.core.Direction face,
+                                                         net.minecraft.core.GlobalPos accessPoint) {
+        if (!isAvailable()) {
+            return ManualConnectResult.AE2_UNAVAILABLE;
+        }
+        if (player == null || level == null || pos == null || accessPoint == null) {
+            return ManualConnectResult.NOT_AE_BLOCK;
+        }
+        try {
+            return ScepterAeWirelessLinks.manualConnect(player, level, pos, face, accessPoint);
+        } catch (Throwable t) {
+            logOnce("manual connect AE2 block", t);
+            return ManualConnectResult.NOT_AE_BLOCK;
+        }
+    }
+
     private static boolean logged;
 
     private static void logOnce(String action, Throwable t) {

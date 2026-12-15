@@ -3,6 +3,7 @@ package com.dianzhong.lunyi.block;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
@@ -152,5 +153,20 @@ class AstralBeehiveTest {
         assertTrue(menu.isBiologyTabActive());
         assertTrue(menu.getSlot(72).isActive());
         assertTrue(menu.getSlot(73).isActive());
+    }
+
+    @Test
+    void productivityGeneMatchesProductiveBeesScalingFormula() {
+        // 基础产出为 1 时：普通=1×、中=2×、高=3×、极高=4×
+        assertEquals(1, ProductiveBeesHiveBridge.applyProductivityGene(1, 0));
+        assertEquals(2, ProductiveBeesHiveBridge.applyProductivityGene(1, 1));
+        assertEquals(3, ProductiveBeesHiveBridge.applyProductivityGene(1, 2));
+        assertEquals(4, ProductiveBeesHiveBridge.applyProductivityGene(1, 3));
+
+        // 基础产出 > 1 时按 AdvancedBeehiveBlockEntity 原版公式叠加
+        assertEquals(2, ProductiveBeesHiveBridge.applyProductivityGene(2, 0));
+        assertEquals(5, ProductiveBeesHiveBridge.applyProductivityGene(2, 1));
+        assertEquals(6, ProductiveBeesHiveBridge.applyProductivityGene(2, 2));
+        assertEquals(6, ProductiveBeesHiveBridge.applyProductivityGene(2, 3));
     }
 }

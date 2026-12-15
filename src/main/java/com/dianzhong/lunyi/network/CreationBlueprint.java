@@ -116,6 +116,11 @@ record CreationBlueprint(List<GhostBlock> blocks, List<BlockPos> air,
     }
 
     boolean place(ServerLevel level, BlockPos origin, Rotation rotation) {
+        return place(level, origin, rotation, null);
+    }
+
+    boolean place(ServerLevel level, BlockPos origin, Rotation rotation,
+                  @org.jetbrains.annotations.Nullable net.minecraft.core.GlobalPos autoConnectTarget) {
         var opposite = origin.offset(new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()).rotate(rotation));
         if (!Level.isInSpawnableBounds(origin) || !Level.isInSpawnableBounds(opposite)
                 || level.isOutsideBuildHeight(origin) || level.isOutsideBuildHeight(opposite)) return false;
@@ -138,6 +143,10 @@ record CreationBlueprint(List<GhostBlock> blocks, List<BlockPos> air,
                     level.setBlockEntity(entity);
                     entity.setChanged();
                 }
+            }
+            if (autoConnectTarget != null && state.hasBlockEntity()
+                    && com.dianzhong.lunyi.compat.ae2.Ae2Compat.isPotentialAeBlock(level, pos)) {
+                com.dianzhong.lunyi.compat.ae2.Ae2Compat.queueAutoConnectBlockSilent(level, pos, autoConnectTarget);
             }
             if (!state.getFluidState().isEmpty()) level.scheduleTick(pos, state.getFluidState().getType(), 1);
         }

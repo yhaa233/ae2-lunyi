@@ -106,7 +106,8 @@ final class ScepterPreviewHandler {
                 || !active.id.equals(settings.structureId()) || player.getCooldowns().isOnCooldown(held.getItem())) return;
         var level = player.serverLevel();
         var pos = SpacePocketStorage.releaseOrigin(request.clicked(), request.face());
-        if (!active.blueprint.place(level, pos, request.rotation())) {
+        var autoConnectTarget = GoldenScepterItem.getAutoConnectTarget(player, held);
+        if (!active.blueprint.place(level, pos, request.rotation(), autoConnectTarget)) {
             int top = pos.getY() + active.blueprint.bounds().maxY();
             boolean height = level.isOutsideBuildHeight(pos) || level.isOutsideBuildHeight(top);
             player.displayClientMessage(height

@@ -436,10 +436,11 @@ public final class DestructionExcavator {
         UNDO_SUMMARY_CACHE.put(playerId, ScepterDestructionUndoInfoPayload.EMPTY);
         PacketDistributor.sendToPlayer(player, ScepterDestructionUndoInfoPayload.EMPTY);
 
+        GlobalPos autoConnectTarget = GoldenScepterItem.getAutoConnectTarget(player, player.getItemInHand(hand));
         RollbackJob job = new RollbackJob(
                 playerId, dimKey,
                 root.getInt("minY"), root.getInt("maxY"),
-                palette, sectionsByChunk, besByChunk, totalRequiredItems);
+                palette, sectionsByChunk, besByChunk, totalRequiredItems, autoConnectTarget);
         if (!job.step(server, player)) {
             ACTIVE_ROLLBACKS.put(playerId, job);
         }
@@ -825,6 +826,7 @@ public final class DestructionExcavator {
                                         }
                                     }
                                 }
+                                Ae2Compat.removeWirelessLink(level, immPos);
                                 mineBlockEntityBlock(level, chunk, player, immPos, state);
                             } else {
                                 chunkStateCounts.addTo(state, 1);
@@ -1359,6 +1361,7 @@ public final class DestructionExcavator {
         final List<Map.Entry<Long, List<SavedSection>>> chunkQueue;
         final Map<Long, List<SavedBlockEntity>> besByChunk;
         final long deductedItems;
+        @Nullable final GlobalPos autoConnectTarget;
 
         int cursor = 0;
         long restoredBlocks = 0L;
@@ -1368,7 +1371,8 @@ public final class DestructionExcavator {
                     BlockState[] palette,
                     Map<Long, List<SavedSection>> sectionsByChunk,
                     Map<Long, List<SavedBlockEntity>> besByChunk,
-                    long deductedItems) {
+                    long deductedItems,
+                    @Nullable GlobalPos autoConnectTarget) {
             this.playerId = playerId;
             this.dimension = dimension;
             this.minY = minY;
@@ -1377,6 +1381,7 @@ public final class DestructionExcavator {
             this.chunkQueue = new ArrayList<>(sectionsByChunk.entrySet());
             this.besByChunk = besByChunk;
             this.deductedItems = deductedItems;
+            this.autoConnectTarget = autoConnectTarget;
         }
 
         boolean step(MinecraftServer server, @Nullable ServerPlayer player) {
@@ -1533,6 +1538,9 @@ public final class DestructionExcavator {
                         if (be != null) {
                             level.setBlockEntity(be);
                             be.setChanged();
+                            if (autoConnectTarget != null && Ae2Compat.isPotentialAeBlock(level, pos)) {
+                                Ae2Compat.queueAutoConnectBlockSilent(level, pos, autoConnectTarget);
+                            }
                         }
                     } catch (Throwable t) {
                         ae2lunyi.LOGGER.warn("Failed to restore BlockEntity at {} during destruction rollback", pos, t);

@@ -1,0 +1,30 @@
+{
+  "parent": "ae2_lunyi:enter_prism_sea",
+  "display": {
+    "icon": {
+      "id": "ae2_lunyi:void_phase_o"
+    },
+    "title": {
+      "translate": "advancement.ae2_lunyi.void_phase_o.title"
+    },
+    "description": {
+      "translate": "advancement.ae2_lunyi.void_phase_o.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "has_void_phase_o": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ae2_lunyi:void_phase_o"
+          }
+        ]
+      }
+    }
+  }
+}

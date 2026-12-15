@@ -2,25 +2,32 @@ package com.dianzhong.lunyi.compat.bees;
 
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralBeehiveData;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Bee;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.HoneycombItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,6 +35,7 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -50,8 +58,22 @@ import org.jetbrains.annotations.Nullable;
 public final class ProductiveBeesHiveBridge {
     private static final ResourceLocation BEE_TYPE_COMPONENT =
             ResourceLocation.fromNamespaceAndPath("productivebees", "bee_type");
+    private static final ResourceLocation ADVANCED_BEEHIVE_TYPE_ID =
+            ResourceLocation.fromNamespaceAndPath("productivebees", "advanced_beehive");
     private static final ResourceLocation CENTRIFUGE_TYPE_ID =
             ResourceLocation.fromNamespaceAndPath("productivebees", "centrifuge");
+    private static final ResourceLocation AMBER_ITEM_ID =
+            ResourceLocation.fromNamespaceAndPath("productivebees", "amber");
+    private static final TagKey<EntityType<?>> RANCHABLES_ENTITY_TAG =
+            TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("productivebees", "ranchables"));
+
+    private record ProduceRule(ItemStack template, int min, int max, float chance) {}
+
+    private record ItemStackKey(Item item, DataComponentPatch patch) {
+        static ItemStackKey of(ItemStack stack) {
+            return new ItemStackKey(stack.getItem(), stack.getComponentsPatch());
+        }
+    }
 
     public record ParsedBee(
             String beeType,
@@ -83,9 +105,21 @@ public final class ProductiveBeesHiveBridge {
     private static Method cageCaptureEntity;
     private static Method cageGetBeeType;
     private static Method beeHelperGetBeeProduce;
+    private static Method beeHelperGetCombBlock;
+    private static Field advHiveIngredientField;
+    private static Method beeIngredientGetBeeType;
+    private static Field centrifugeIngredientField;
+    private static Method centrifugeGetFluidOutputs;
+    private static Method tagOutputGetRecipeOutputs;
+    private static Method chancedOutputMin;
+    private static Method chancedOutputMax;
+    private static Method chancedOutputChance;
     private static Class<?> productiveBeeClass;
     private static Method pbGetBeeType;
     private static Method pbGetAttributeValue;
+    private static Method pbHasBeeAttributes;
+    private static Method pbSetDefaultAttributes;
+    private static Method pbGetFlowerType;
     private static Method pbIsFlowerBlock;
     private static Method pbIsFlowerItem;
     private static Object geneAttrProductivity;
@@ -95,6 +129,11 @@ public final class ProductiveBeesHiveBridge {
 
     /** 按维度与蜂种 key 缓存的瞬态蜜蜂实例（用于花校验与产出查询，避免每 tick 创建实体）。 */
     private static final Map<String, Bee> TRANSIENT_BEES = new HashMap<>();
+    /** 按 RecipeManager 缓存蜂箱产出表与离心配方，避免 1t 运行时每 tick 全量扫描配方与重复反射。 */
+    private static WeakReference<RecipeManager> cachedRecipeManager = new WeakReference<>(null);
+    private static boolean produceCacheLoaded;
+    private static final Map<String, List<ProduceRule>> PRODUCE_RECIPE_CACHE = new HashMap<>();
+    private static final Map<ItemStackKey, List<ProducedOutput>> CENTRIFUGE_UNIT_CACHE = new HashMap<>();
 
     private ProductiveBeesHiveBridge() {}
 
@@ -105,6 +144,10 @@ public final class ProductiveBeesHiveBridge {
 
     public static void clearCaches() {
         TRANSIENT_BEES.clear();
+        cachedRecipeManager = new WeakReference<>(null);
+        produceCacheLoaded = false;
+        PRODUCE_RECIPE_CACHE.clear();
+        CENTRIFUGE_UNIT_CACHE.clear();
     }
 
     private static void init() {
@@ -125,6 +168,30 @@ public final class ProductiveBeesHiveBridge {
 
             Class<?> helperCls = Class.forName("cy.jdkdigital.productivebees.util.BeeHelper");
             beeHelperGetBeeProduce = helperCls.getMethod("getBeeProduce", Level.class, Bee.class, boolean.class, double.class);
+            try {
+                beeHelperGetCombBlock = helperCls.getMethod("getCombBlockFromHoneyComb", ItemStack.class);
+            } catch (Throwable ignored) {
+                // 可选方法
+            }
+            try {
+                Class<?> advHiveRecipeCls = Class.forName("cy.jdkdigital.productivebees.common.recipe.AdvancedBeehiveRecipe");
+                advHiveIngredientField = advHiveRecipeCls.getField("ingredient");
+                Class<?> beeIngCls = Class.forName("cy.jdkdigital.productivebees.common.crafting.ingredient.BeeIngredient");
+                beeIngredientGetBeeType = beeIngCls.getMethod("getBeeType");
+
+                Class<?> centRecipeCls = Class.forName("cy.jdkdigital.productivebees.common.recipe.CentrifugeRecipe");
+                centrifugeIngredientField = centRecipeCls.getField("ingredient");
+                centrifugeGetFluidOutputs = centRecipeCls.getMethod("getFluidOutputs");
+
+                Class<?> tagOutputCls = Class.forName("cy.jdkdigital.productivelib.common.recipe.TagOutputRecipe");
+                tagOutputGetRecipeOutputs = tagOutputCls.getMethod("getRecipeOutputs");
+                Class<?> chancedCls = Class.forName("cy.jdkdigital.productivelib.common.recipe.TagOutputRecipe$ChancedOutput");
+                chancedOutputMin = chancedCls.getMethod("min");
+                chancedOutputMax = chancedCls.getMethod("max");
+                chancedOutputChance = chancedCls.getMethod("chance");
+            } catch (Throwable ignored) {
+                // 回退到逐次调用
+            }
 
             productiveBeeClass = Class.forName("cy.jdkdigital.productivebees.common.entity.bee.ProductiveBee");
             pbGetBeeType = productiveBeeClass.getMethod("getBeeType");
@@ -135,6 +202,17 @@ public final class ProductiveBeesHiveBridge {
             geneValueGetValue = geneValueCls.getMethod("getValue");
             pbIsFlowerBlock = productiveBeeClass.getMethod("isFlowerBlock", BlockState.class);
             pbIsFlowerItem = productiveBeeClass.getMethod("isFlowerItem", ItemStack.class);
+            try {
+                pbHasBeeAttributes = productiveBeeClass.getMethod("hasBeeAttributes");
+                pbSetDefaultAttributes = productiveBeeClass.getMethod("setDefaultAttributes");
+            } catch (Throwable ignored) {
+                // 可选方法
+            }
+            try {
+                pbGetFlowerType = productiveBeeClass.getMethod("getFlowerType");
+            } catch (Throwable ignored) {
+                // 可选方法
+            }
 
             Class<?> reloadCls = Class.forName("cy.jdkdigital.productivebees.setup.BeeReloadListener");
             beeReloadListenerInstance = reloadCls.getField("INSTANCE").get(null);
@@ -204,11 +282,12 @@ public final class ProductiveBeesHiveBridge {
             return null;
         }
 
-        // 1. 装有蜜蜂的蜜蜂笼 / 坚固蜜蜂笼
+        // 1. 装有蜜蜂的蜜蜂笼 / 坚固蜜蜂笼（第 3 参必须传 true 以加载完整实体 NBT 与基因附件，避免重新随机基因）
         if (isFilledBeeCage(stack)) {
             try {
-                Object rawBee = cageGetEntityFromStack.invoke(null, stack, level, false);
+                Object rawBee = cageGetEntityFromStack.invoke(null, stack, level, true);
                 if (rawBee instanceof Bee bee) {
+                    ensureBeeAttributesInitialized(bee);
                     ParsedBee parsed = extractFromEntity(bee, new ItemStack(stack.getItem(), 1));
                     if (parsed != null) {
                         return parsed;
@@ -245,6 +324,7 @@ public final class ProductiveBeesHiveBridge {
                 tag.remove("UUID");
                 bee.load(tag);
             }
+            ensureBeeAttributesInitialized(bee);
             return extractFromEntity(bee, ItemStack.EMPTY);
         } catch (Throwable t) {
             ae2lunyi.LOGGER.debug("Failed to parse bee spawn egg {}", itemId, t);
@@ -362,8 +442,25 @@ public final class ProductiveBeesHiveBridge {
         }
     }
 
-    /** 校验共享花库中是否存在满足该蜜蜂采蜜需求的花方块/物品/流体。 */
+    /** 对尚未附带基因附件的丰产蜜蜂（例如刚由刷怪蛋生成的实例）应用蜂种 JSON 默认基因，已带基因的不改动。 */
+    private static void ensureBeeAttributesInitialized(Bee bee) {
+        if (productiveBeeClass == null || !productiveBeeClass.isInstance(bee)
+                || pbHasBeeAttributes == null || pbSetDefaultAttributes == null) {
+            return;
+        }
+        try {
+            Object hasAttrs = pbHasBeeAttributes.invoke(bee);
+            if (Boolean.FALSE.equals(hasAttrs)) {
+                pbSetDefaultAttributes.invoke(bee);
+            }
+        } catch (Throwable ignored) {
+            // 忽略
+        }
+    }
+
+    /** 校验共享花库中是否存在满足该蜜蜂采蜜需求的花方块/物品/流体/实体琥珀。 */
     public static boolean matchesAnyFlower(Level level, AstralBeehiveData.BeeEntry entry, List<ItemStack> flowers) {
+        init();
         if (level == null || entry == null || flowers == null || flowers.isEmpty()) {
             return false;
         }
@@ -407,6 +504,9 @@ public final class ProductiveBeesHiveBridge {
                         // 忽略
                     }
                 }
+                if (matchesEntityAmberFlower(bee, entry, flower)) {
+                    return true;
+                }
             } else {
                 // 原版蜜蜂：支持所有 #minecraft:flowers 花方块/物品
                 if (flower.is(ItemTags.FLOWERS)) {
@@ -421,6 +521,118 @@ public final class ProductiveBeesHiveBridge {
         return false;
     }
 
+    /**
+     * 校验实体类花（{@code flowerType = entity_types / entity_type}，如屠夫蜜蜂、牧场蜜蜂、以太气体蜜蜂、琥珀蜜蜂等）
+     * 是否被共享花库中的装有对应生物的琥珀（{@code productivebees:amber}）满足。
+     */
+    private static boolean matchesEntityAmberFlower(Bee bee, AstralBeehiveData.BeeEntry entry, ItemStack flower) {
+        EntityType<?> amberEntity = extractAmberEntityType(flower);
+        if (amberEntity == null) {
+            return false;
+        }
+
+        // 1. ConfigurableBee 的 entity_types 花（如屠夫蜜蜂 #productivebees:animals、琥珀蜜蜂 !#productivebees:bee_encase_blacklist）
+        CompoundTag beeData = getBeeReloadData(entry.beeType);
+        if (beeData != null && "entity_types".equals(beeData.getString("flowerType"))) {
+            String rawTag = beeData.getString("flowerTag");
+            if (!rawTag.isEmpty()) {
+                boolean inverse = beeData.getBoolean("inverseFlower");
+                if (rawTag.startsWith("!")) {
+                    inverse = true;
+                    rawTag = rawTag.substring(1);
+                }
+                if (rawTag.startsWith("#")) {
+                    rawTag = rawTag.substring(1);
+                }
+                ResourceLocation tagRl = ResourceLocation.tryParse(rawTag);
+                if (tagRl != null) {
+                    TagKey<EntityType<?>> entityTag = TagKey.create(Registries.ENTITY_TYPE, tagRl);
+                    boolean inTag = amberEntity.is(entityTag);
+                    return inverse != inTag;
+                }
+            }
+        }
+
+        // 2. RancherBee（牧场蜜蜂，getFlowerType() == "entity_type"，匹配 #productivebees:ranchables）
+        if ("productivebees:rancher_bee".equals(entry.beeType)
+                || "productivebees:rancher_bee".equals(entry.entityTypeId)
+                || "entity_type".equals(getBeeFlowerType(bee))) {
+            return amberEntity.is(RANCHABLES_ENTITY_TAG);
+        }
+
+        return false;
+    }
+
+    @Nullable
+    static EntityType<?> extractAmberEntityType(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (!AMBER_ITEM_ID.equals(itemId)) {
+            return null;
+        }
+        CustomData entityData = stack.get(DataComponents.ENTITY_DATA);
+        if (entityData != null && !entityData.isEmpty()) {
+            EntityType<?> type = resolveEntityTypeFromTag(entityData.copyTag());
+            if (type != null) {
+                return type;
+            }
+        }
+        CustomData blockEntityData = stack.get(DataComponents.BLOCK_ENTITY_DATA);
+        if (blockEntityData != null && !blockEntityData.isEmpty()) {
+            CompoundTag beTag = blockEntityData.copyTag();
+            if (beTag.contains("EntityData", Tag.TAG_COMPOUND)) {
+                EntityType<?> type = resolveEntityTypeFromTag(beTag.getCompound("EntityData"));
+                if (type != null) {
+                    return type;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static EntityType<?> resolveEntityTypeFromTag(@Nullable CompoundTag tag) {
+        if (tag == null || !tag.contains("id", Tag.TAG_STRING)) {
+            return null;
+        }
+        String idStr = tag.getString("id");
+        if (idStr.isEmpty()) {
+            return null;
+        }
+        return EntityType.byString(idStr).orElse(null);
+    }
+
+    @Nullable
+    private static CompoundTag getBeeReloadData(String beeType) {
+        if (!pbLoaded || beeReloadListenerInstance == null || beeReloadGetData == null
+                || beeType == null || beeType.isEmpty()) {
+            return null;
+        }
+        try {
+            Object rawTag = beeReloadGetData.invoke(beeReloadListenerInstance, beeType);
+            if (rawTag instanceof CompoundTag data && !data.isEmpty()) {
+                return data;
+            }
+        } catch (Throwable ignored) {
+            // 忽略
+        }
+        return null;
+    }
+
+    private static String getBeeFlowerType(Bee bee) {
+        if (pbGetFlowerType == null || productiveBeeClass == null || !productiveBeeClass.isInstance(bee)) {
+            return "";
+        }
+        try {
+            Object raw = pbGetFlowerType.invoke(bee);
+            return raw == null ? "" : raw.toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     /** 返回该蜜蜂所需花的简短说明（用于 UI 缺花提示）。 */
     public static String describeRequiredFlower(AstralBeehiveData.BeeEntry entry) {
         init();
@@ -430,25 +642,24 @@ public final class ProductiveBeesHiveBridge {
         if ("minecraft:bee".equals(entry.beeType)) {
             return "#minecraft:flowers";
         }
-        if (pbLoaded && beeReloadListenerInstance != null && beeReloadGetData != null) {
-            try {
-                Object rawTag = beeReloadGetData.invoke(beeReloadListenerInstance, entry.beeType);
-                if (rawTag instanceof CompoundTag data && !data.isEmpty()) {
-                    if (data.contains("flowerBlock") && !data.getString("flowerBlock").isEmpty()) {
-                        return resolveBlockOrItemName(data.getString("flowerBlock"));
-                    }
-                    if (data.contains("flowerItem") && !data.getString("flowerItem").isEmpty()) {
-                        return resolveBlockOrItemName(data.getString("flowerItem"));
-                    }
-                    if (data.contains("flowerFluid") && !data.getString("flowerFluid").isEmpty()) {
-                        return data.getString("flowerFluid");
-                    }
-                    if (data.contains("flowerTag") && !data.getString("flowerTag").isEmpty()) {
-                        return "#" + data.getString("flowerTag");
-                    }
-                }
-            } catch (Throwable ignored) {
-                // 退回默认花提示
+        if ("productivebees:rancher_bee".equals(entry.beeType)
+                || "productivebees:rancher_bee".equals(entry.entityTypeId)) {
+            return "#productivebees:ranchables";
+        }
+        CompoundTag data = getBeeReloadData(entry.beeType);
+        if (data != null) {
+            if (data.contains("flowerBlock") && !data.getString("flowerBlock").isEmpty()) {
+                return resolveBlockOrItemName(data.getString("flowerBlock"));
+            }
+            if (data.contains("flowerItem") && !data.getString("flowerItem").isEmpty()) {
+                return resolveBlockOrItemName(data.getString("flowerItem"));
+            }
+            if (data.contains("flowerFluid") && !data.getString("flowerFluid").isEmpty()) {
+                return data.getString("flowerFluid");
+            }
+            if (data.contains("flowerTag") && !data.getString("flowerTag").isEmpty()) {
+                String prefix = data.getBoolean("inverseFlower") ? "!#" : "#";
+                return prefix + data.getString("flowerTag");
             }
         }
         return "#minecraft:flowers";
@@ -468,7 +679,23 @@ public final class ProductiveBeesHiveBridge {
     }
 
     /**
-     * 计算一条蜂箱记录在一个产出周期内的全部产物（含只数、蜜蜂基因、研究产量倍率、蜜脾块升级与可选 100% 满额自动离心）。
+     * 按 Productive Bees 原版 {@code AdvancedBeehiveBlockEntity} 的产量基因公式放大单只产出数量：
+     * 普通(0)=1×、中(1)=+1(2×)、高(2)=+2(3×)、极高(3)=+3(4×)；基础数量 > 1 时按原版公式按比例增加。
+     */
+    public static int applyProductivityGene(int baseCount, int productivityGene) {
+        int gene = Math.max(0, Math.min(3, productivityGene));
+        if (baseCount <= 0 || gene <= 0) {
+            return Math.max(0, baseCount);
+        }
+        if (baseCount == 1) {
+            return 1 + gene;
+        }
+        float bonus = (1.0f / (gene + 2.0f) + (gene + 1.0f) / 2.0f) * baseCount;
+        return baseCount + Math.round(bonus);
+    }
+
+    /**
+     * 计算一条蜂箱记录在一个产出周期内的全部产物（含只数、蜜蜂产量基因、研究产量倍率、蜜脾块升级与可选 100% 满额自动离心）。
      */
     public static List<ProducedOutput> computeCycleOutputs(Level level,
                                                            AstralBeehiveData.BeeEntry entry,
@@ -479,35 +706,39 @@ public final class ProductiveBeesHiveBridge {
         if (level == null || entry == null || entry.count <= 0L) {
             return List.of();
         }
-        Bee bee = getOrCreateTransientBee(level, entry);
-        if (bee == null) {
-            return List.of();
-        }
+        ensureRecipeCachesValid(level);
 
-        // 1. 取单只蜜蜂的基础产出（复用 Productive Bees 原版 BeeHelper.getBeeProduce，自动兼容所有蜜蜂基因与蜜脾块升级）
-        List<ItemStack> singleProduce = new ArrayList<>();
-        if (pbLoaded && beeHelperGetBeeProduce != null) {
-            try {
-                Object raw = beeHelperGetBeeProduce.invoke(null, level, bee, combBlockUnlocked, 1.0D);
-                if (raw instanceof List<?> list) {
-                    for (Object o : list) {
-                        if (o instanceof ItemStack st && !st.isEmpty()) {
-                            singleProduce.add(st.copy());
+        // 1. 取单只蜜蜂的基础产出（优先走 O(1) 缓存的 AdvancedBeehiveRecipe，特殊蜂种回退 BeeHelper.getBeeProduce）
+        List<ItemStack> singleProduce = rollCachedProduce(level, entry.beeType);
+        if (singleProduce == null) {
+            Bee bee = getOrCreateTransientBee(level, entry);
+            if (bee == null) {
+                return List.of();
+            }
+            singleProduce = new ArrayList<>();
+            if (pbLoaded && beeHelperGetBeeProduce != null) {
+                try {
+                    Object raw = beeHelperGetBeeProduce.invoke(null, level, bee, false, 1.0D);
+                    if (raw instanceof List<?> list) {
+                        for (Object o : list) {
+                            if (o instanceof ItemStack st && !st.isEmpty()) {
+                                singleProduce.add(st.copy());
+                            }
                         }
                     }
+                } catch (Throwable t) {
+                    ae2lunyi.LOGGER.debug("BeeHelper.getBeeProduce failed for {}", entry.beeType, t);
                 }
-            } catch (Throwable t) {
-                ae2lunyi.LOGGER.debug("BeeHelper.getBeeProduce failed for {}", entry.beeType, t);
             }
-        }
-        if (singleProduce.isEmpty() && "minecraft:bee".equals(entry.beeType)) {
-            singleProduce.add(new ItemStack(combBlockUnlocked ? Items.HONEYCOMB_BLOCK : Items.HONEYCOMB, 1));
+            if (singleProduce.isEmpty() && "minecraft:bee".equals(entry.beeType)) {
+                singleProduce.add(new ItemStack(Items.HONEYCOMB, 1));
+            }
         }
         if (singleProduce.isEmpty()) {
             return List.of();
         }
 
-        // 2. 乘以蜂箱只数 × 研究产量倍率（1X / 2X / 4X / 6X / 10X）
+        // 2. 乘以蜂箱只数 × 研究产量倍率（1X / 2X / 4X / 6X / 10X，含神秘核心倍率），并计入蜜蜂自身产量基因（中/高/极高）
         long totalMult = saturatingMul(entry.count, Math.max(1L, researchProdMultiplier));
         List<ProducedOutput> out = new ArrayList<>();
 
@@ -515,11 +746,12 @@ public final class ProductiveBeesHiveBridge {
             if (stack.isEmpty()) {
                 continue;
             }
+            int geneAdjusted = applyProductivityGene(Math.max(1, stack.getCount()), entry.productivityGene);
             ItemStack finalStack = combBlockUnlocked ? upgradeToCombBlockIfPossible(stack) : stack;
-            long count = saturatingMul(Math.max(1L, finalStack.getCount()), totalMult);
+            long count = saturatingMul(geneAdjusted, totalMult);
 
             if (autoCentrifuge) {
-                List<ProducedOutput> centrifuged = centrifugeFullOutput(level, finalStack, count);
+                List<ProducedOutput> centrifuged = centrifugeFullOutput(level, finalStack, stack, combBlockUnlocked, count);
                 if (!centrifuged.isEmpty()) {
                     out.addAll(centrifuged);
                     continue;
@@ -530,8 +762,119 @@ public final class ProductiveBeesHiveBridge {
         return mergeOutputs(out);
     }
 
+    private static void ensureRecipeCachesValid(Level level) {
+        RecipeManager manager = level.getRecipeManager();
+        if (cachedRecipeManager.get() != manager) {
+            cachedRecipeManager = new WeakReference<>(manager);
+            produceCacheLoaded = false;
+            PRODUCE_RECIPE_CACHE.clear();
+            CENTRIFUGE_UNIT_CACHE.clear();
+        }
+    }
+
+    /**
+     * 使用按 RecipeManager 预建的索引 O(1) 查询蜂箱产出配方；
+     * 若该蜂种存在 AdvancedBeehiveRecipe 返回本周期随机 roll 后的产出列表（可能为空表），
+     * 若该蜂种没有 AdvancedBeehiveRecipe（特殊蜂种）返回 {@code null} 以回退原版 {@code BeeHelper.getBeeProduce}。
+     */
+    @Nullable
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<ItemStack> rollCachedProduce(Level level, String beeType) {
+        if (!pbLoaded || beeType == null || beeType.isEmpty()
+                || advHiveIngredientField == null || beeIngredientGetBeeType == null
+                || tagOutputGetRecipeOutputs == null) {
+            return null;
+        }
+        if (!produceCacheLoaded) {
+            produceCacheLoaded = true;
+            PRODUCE_RECIPE_CACHE.clear();
+            RecipeType<?> hiveType = BuiltInRegistries.RECIPE_TYPE.get(ADVANCED_BEEHIVE_TYPE_ID);
+            if (hiveType != null) {
+                try {
+                    var recipes = level.getRecipeManager().getAllRecipesFor((RecipeType) hiveType);
+                    for (Object obj : recipes) {
+                        if (!(obj instanceof RecipeHolder<?> holder)) {
+                            continue;
+                        }
+                        Object recipe = holder.value();
+                        Object rawSup = advHiveIngredientField.get(recipe);
+                        if (!(rawSup instanceof Supplier<?> sup)) {
+                            continue;
+                        }
+                        Object beeIng = sup.get();
+                        if (beeIng == null) {
+                            continue;
+                        }
+                        Object rl = beeIngredientGetBeeType.invoke(beeIng);
+                        if (rl == null) {
+                            continue;
+                        }
+                        String id = rl.toString();
+                        Object rawMap = tagOutputGetRecipeOutputs.invoke(recipe);
+                        if (!(rawMap instanceof Map<?, ?> map)) {
+                            continue;
+                        }
+                        List<ProduceRule> rules = new ArrayList<>(map.size());
+                        for (var e : map.entrySet()) {
+                            if (!(e.getKey() instanceof ItemStack outStack) || outStack.isEmpty()) {
+                                continue;
+                            }
+                            int min = Math.max(1, outStack.getCount());
+                            int max = min;
+                            float chance = 1.0f;
+                            Object ch = e.getValue();
+                            if (ch != null) {
+                                if (chancedOutputMin != null && chancedOutputMin.invoke(ch) instanceof Number n) {
+                                    min = Math.max(1, n.intValue());
+                                }
+                                if (chancedOutputMax != null && chancedOutputMax.invoke(ch) instanceof Number n) {
+                                    max = Math.max(min, n.intValue());
+                                }
+                                if (chancedOutputChance != null && chancedOutputChance.invoke(ch) instanceof Number n) {
+                                    chance = n.floatValue();
+                                }
+                            }
+                            rules.add(new ProduceRule(outStack.copyWithCount(1), min, max, chance));
+                        }
+                        // 后匹配覆盖前匹配，与 BeeHelper.getBeeProduce 语义完全一致
+                        PRODUCE_RECIPE_CACHE.put(id, rules);
+                    }
+                } catch (Throwable t) {
+                    ae2lunyi.LOGGER.debug("Failed to index AdvancedBeehiveRecipe cache", t);
+                    PRODUCE_RECIPE_CACHE.clear();
+                    return null;
+                }
+            }
+        }
+        List<ProduceRule> rules = PRODUCE_RECIPE_CACHE.get(beeType);
+        if (rules == null) {
+            return null;
+        }
+        List<ItemStack> rolled = new ArrayList<>(rules.size());
+        for (ProduceRule rule : rules) {
+            if (rule.chance() >= 1.0f || level.random.nextFloat() <= rule.chance()) {
+                int amt = rule.min() >= rule.max() ? rule.min() : Mth.nextInt(level.random, rule.min(), rule.max());
+                if (amt > 0) {
+                    rolled.add(rule.template().copyWithCount(amt));
+                }
+            }
+        }
+        return rolled;
+    }
+
     /** 将单蜜脾升级为对应的蜜脾块（保留 bee_type 组件）；非可转换物品保持原样。 */
     private static ItemStack upgradeToCombBlockIfPossible(ItemStack stack) {
+        if (beeHelperGetCombBlock != null && stack.getItem() instanceof HoneycombItem) {
+            try {
+                Object raw = beeHelperGetCombBlock.invoke(null, stack);
+                if (raw instanceof ItemStack converted && !converted.isEmpty()) {
+                    converted.setCount(stack.getCount());
+                    return converted;
+                }
+            } catch (Throwable ignored) {
+                // 回退到内置映射
+            }
+        }
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id == null) {
             return stack;
@@ -564,23 +907,56 @@ public final class ProductiveBeesHiveBridge {
 
     /**
      * 按 100% 满额产出执行自动离心（单蜜脾 1×、蜜脾块 4×），返回物品与流体全部产物。
-     * 找不到对应离心配方时返回空表（调用方回退为直接输出原蜜脾）。
+     * 首次匹配后按物品+组件缓存单位产出，后续 tick 仅做 O(1) 查表与乘法。
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static List<ProducedOutput> centrifugeFullOutput(Level level, ItemStack combOrBlock, long count) {
+    private static List<ProducedOutput> centrifugeFullOutput(Level level,
+                                                             ItemStack combOrBlock,
+                                                             ItemStack originalSingle,
+                                                             boolean upgradedToBlock,
+                                                             long count) {
         if (count <= 0L) {
             return List.of();
         }
+        ItemStackKey key = ItemStackKey.of(combOrBlock);
+        List<ProducedOutput> unitOutputs = CENTRIFUGE_UNIT_CACHE.computeIfAbsent(key,
+                k -> resolveUnitCentrifugeOutputs(level, combOrBlock, originalSingle, upgradedToBlock));
+        if (unitOutputs.isEmpty()) {
+            return List.of();
+        }
+        List<ProducedOutput> scaled = new ArrayList<>(unitOutputs.size());
+        for (ProducedOutput unit : unitOutputs) {
+            long total = saturatingMul(count, unit.amount());
+            if (total <= 0L) {
+                continue;
+            }
+            if (unit.item() != null) {
+                scaled.add(ProducedOutput.ofItem(unit.item(), total));
+            } else if (unit.fluid() != null) {
+                scaled.add(ProducedOutput.ofFluid(unit.fluid(), total));
+            }
+        }
+        return scaled;
+    }
+
+    /** 解析单个 {@code combOrBlock} 的 100% 满额单位离心产出（蜜脾块回退单蜜脾时已折算 4×）。 */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<ProducedOutput> resolveUnitCentrifugeOutputs(Level level,
+                                                                     ItemStack combOrBlock,
+                                                                     ItemStack originalSingle,
+                                                                     boolean upgradedToBlock) {
         RecipeType<?> centType = BuiltInRegistries.RECIPE_TYPE.get(CENTRIFUGE_TYPE_ID);
         if (centType == null) {
             return List.of();
         }
-        // 先直接匹配（单蜜脾或直接蜜脾块配方），找不到再尝试按蜜脾块 4× 折算为单蜜脾
         long scale = 1L;
         ItemStack probe = combOrBlock.copyWithCount(1);
         RecipeHolder<?> matched = findMatchingCentrifugeRecipe(level, (RecipeType) centType, probe);
         if (matched == null) {
             ItemStack single = combBlockToSingleComb(probe);
+            if (single.isEmpty() && upgradedToBlock && originalSingle != null && !originalSingle.isEmpty()
+                    && !ItemStack.isSameItemSameComponents(probe, originalSingle)) {
+                single = originalSingle.copyWithCount(1);
+            }
             if (!single.isEmpty()) {
                 matched = findMatchingCentrifugeRecipe(level, (RecipeType) centType, single);
                 scale = 4L;
@@ -590,13 +966,15 @@ public final class ProductiveBeesHiveBridge {
             return List.of();
         }
 
-        long totalBatches = saturatingMul(count, scale);
         List<ProducedOutput> results = new ArrayList<>();
         Object recipe = matched.value();
 
         // 物品产物：全部按 100% 满额（max）产出
         try {
-            Object rawOutputs = recipe.getClass().getMethod("getRecipeOutputs").invoke(recipe);
+            Method getOutputs = tagOutputGetRecipeOutputs != null
+                    ? tagOutputGetRecipeOutputs
+                    : recipe.getClass().getMethod("getRecipeOutputs");
+            Object rawOutputs = getOutputs.invoke(recipe);
             if (rawOutputs instanceof Map<?, ?> map) {
                 for (var entry : map.entrySet()) {
                     if (!(entry.getKey() instanceof ItemStack outStack) || outStack.isEmpty()) {
@@ -606,7 +984,10 @@ public final class ProductiveBeesHiveBridge {
                     Object chanced = entry.getValue();
                     if (chanced != null) {
                         try {
-                            Object rawMax = chanced.getClass().getMethod("max").invoke(chanced);
+                            Method maxMethod = chancedOutputMax != null
+                                    ? chancedOutputMax
+                                    : chanced.getClass().getMethod("max");
+                            Object rawMax = maxMethod.invoke(chanced);
                             if (rawMax instanceof Number n && n.intValue() > 0) {
                                 max = n.intValue();
                             }
@@ -614,7 +995,7 @@ public final class ProductiveBeesHiveBridge {
                             // 使用 stack count
                         }
                     }
-                    results.add(ProducedOutput.ofItem(outStack, saturatingMul(totalBatches, max)));
+                    results.add(ProducedOutput.ofItem(outStack, saturatingMul(scale, max)));
                 }
             }
         } catch (Throwable ignored) {
@@ -623,14 +1004,17 @@ public final class ProductiveBeesHiveBridge {
 
         // 流体产物：100% 满额产出
         try {
-            Object rawFluid = recipe.getClass().getMethod("getFluidOutputs").invoke(recipe);
+            Method getFluid = centrifugeGetFluidOutputs != null
+                    ? centrifugeGetFluidOutputs
+                    : recipe.getClass().getMethod("getFluidOutputs");
+            Object rawFluid = getFluid.invoke(recipe);
             if (rawFluid instanceof FluidStack fluid && !fluid.isEmpty() && fluid.getAmount() > 0) {
-                results.add(ProducedOutput.ofFluid(fluid, saturatingMul(totalBatches, fluid.getAmount())));
+                results.add(ProducedOutput.ofFluid(fluid, saturatingMul(scale, fluid.getAmount())));
             }
         } catch (Throwable ignored) {
             // 忽略
         }
-        return results;
+        return results.isEmpty() ? List.of() : List.copyOf(mergeOutputs(results));
     }
 
     @Nullable
@@ -644,7 +1028,9 @@ public final class ProductiveBeesHiveBridge {
                 }
                 Object recipe = holder.value();
                 try {
-                    Field f = recipe.getClass().getField("ingredient");
+                    Field f = centrifugeIngredientField != null
+                            ? centrifugeIngredientField
+                            : recipe.getClass().getField("ingredient");
                     Object rawIng = f.get(recipe);
                     if (rawIng instanceof Ingredient ing && ing.test(probe)) {
                         return holder;
