@@ -1,6 +1,6 @@
 # AE2 轮椅
 
-**Minecraft Java 1.21.1** · **NeoForge 21.1.250+** · **Java 21** · [MIT](LICENSE)
+**Minecraft Java 1.21.1** · **NeoForge 21.1.250+** · **Java 21** · [MITNC-1.0](LICENSE)
 
 把 ME 终端和样板仓装上轮椅，边探索边下合成订单。基地扩建后，可以用同一个 ME 网络给星渊仪供料，研究星门跃迁，再建造星霓穹仪，和朋友一起穿过裂口前往虹屿星海。
 
@@ -124,4 +124,4 @@
 
 构建产物在 `build/libs/`。常规构建直接使用仓库内的模型与贴图，无需安装 Blender。重新生成结构和渲染预览可参考[制作说明](art/prism_ascent/README.md#重新生成)。
 
-项目使用 [MIT 许可证](LICENSE)。星渊仪地球贴图的影像来源和署名见 [Earth credits](src/main/resources/ae2_lunyi/earth-credits.txt)。
+项目使用 [MITNC-1.0 许可证](LICENSE)。星渊仪地球贴图的影像来源和署名见 [Earth credits](src/main/resources/ae2_lunyi/earth-credits.txt)。
