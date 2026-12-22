@@ -23,7 +23,7 @@
 
 | 可选模组 | 用途 |
 | --- | --- |
-| [creat-id](https://github.com/yhaa233/creat-id) | 提供配方索引，推荐用于包含大量机器配方的整合包 |
+| [creat-id](https://github.com/yhaa233/creat-id) | （必须下）提供配方索引，推荐用于包含大量机器配方的整合包 |
 | JEI | 转移配方、辅助校验，查看多方块用料和庭院宝箱掉落 |
 | Productive Bees（丰产蜜蜂） | 在星渊仪的无限蜂箱中管理蜜蜂 |
 | Mystical Agriculture（神秘农业） | 在神秘种子库中培育种子、研究耕地 |
