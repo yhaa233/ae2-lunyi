@@ -39,11 +39,17 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.NetworkCraftingSimulationStateMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftConfirmLongAmountMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftCpuStatusMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeChannelMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeStateBlockMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeStatePartMixin")) {
             LoadingModList mods = FMLLoader.getLoadingModList();
             return mods != null && mods.getModFileById("ae2") != null;
+        }
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.Ae2tsExactCpuMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.Ae2tsCpuStatusMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null && mods.getModFileById("ae2ts") != null && mods.getModFileById("ae2") != null;
         }
         if (mixinClassName.equals("com.dianzhong.lunyi.mixin.Ae2ctPlanSummaryCompatMixin")) {
             LoadingModList mods = FMLLoader.getLoadingModList();

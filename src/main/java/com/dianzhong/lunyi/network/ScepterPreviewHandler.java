@@ -2,6 +2,7 @@ package com.dianzhong.lunyi.network;
 
 import com.dianzhong.lunyi.item.GoldenScepterItem;
 import com.dianzhong.lunyi.item.SpacePocketStorage;
+import com.dianzhong.lunyi.item.StructureNameLocalizer;
 import com.dianzhong.lunyi.registry.ModItems;
 import com.dianzhong.lunyi.ae2lunyi;
 import net.minecraft.network.chat.Component;
@@ -113,14 +114,16 @@ final class ScepterPreviewHandler {
             player.displayClientMessage(height
                     ? Component.translatable("message.ae2_lunyi.scepter.creation_height",
                             pos.getY(), top, level.getMinBuildHeight(), level.getMaxBuildHeight() - 1)
-                    : Component.translatable("message.ae2_lunyi.scepter.creation_failed", active.id), true);
+                    : Component.translatable("message.ae2_lunyi.scepter.creation_failed",
+                            StructureNameLocalizer.displayComponent(active.id)), true);
             return;
         }
         player.getCooldowns().addCooldown(held.getItem(), 20);
         level.playSound(null, pos, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.1F);
         level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5D, pos.getY() + 1.5D, pos.getZ() + 0.5D,
                 32, 1.2D, 1.0D, 1.2D, 0.06D);
-        player.displayClientMessage(Component.translatable("message.ae2_lunyi.scepter.creation_summoned", active.id)
+        player.displayClientMessage(Component.translatable("message.ae2_lunyi.scepter.creation_summoned",
+                        StructureNameLocalizer.displayComponent(active.id))
                 .withStyle(net.minecraft.ChatFormatting.GOLD), true);
     }
 }

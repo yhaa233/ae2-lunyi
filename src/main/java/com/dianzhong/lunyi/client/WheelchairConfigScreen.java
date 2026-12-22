@@ -90,7 +90,7 @@ public final class WheelchairConfigScreen extends Screen {
         rows.add(new Row(() -> Component.literal("连锁挖掘大小"),
                 this::veinMineSizeText, () -> { }, true));
 
-        rows.add(new Row(() -> Component.literal("CPU 并发上限"),
+        rows.add(new Row(() -> Component.literal("普通任务并发上限"),
                 this::cpuThreadsText, () -> { }, true));
         addToggle("自动接管合成", Config.AUTO_INTERCEPT_CRAFTING);
         addToggle("启用样板校验", Config.STRICT_PATTERN_VALIDATION);
@@ -158,7 +158,7 @@ public final class WheelchairConfigScreen extends Screen {
 
     private static String formatCpuThreads(long value) {
         if (value == Long.MAX_VALUE) {
-            return "9.22E";
+            return "无限";
         }
         if (value >= 1_000_000_000_000_000_000L) {
             return String.format("%.2fE", value / 1e18D);

@@ -302,18 +302,19 @@ class CraftPlanner2Test {
             assertTrue(service.submitJob(plan, null, idle, false, source).successful());
             assertTrue(service.submitJob(plan, null, null, false, source).successful());
             assertEquals(3, service.getCpus().size());
-            assertEquals(Long.MAX_VALUE - 128, idle.getAvailableStorage());
+            assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
             var first = WheelchairCpu.pool(grid).jobs().getFirst();
             assertTrue(service.hasCpu(first));
             assertEquals(CraftingSubmitResult.CPU_BUSY, service.submitJob(plan, null, first, false, source));
             when(plan.bytes()).thenReturn(Long.MAX_VALUE);
-            assertEquals(CraftingSubmitResult.CPU_TOO_SMALL, service.submitJob(plan, null, idle, false, source));
-            verify(storage, times(2)).extract(eq(raw), eq(1L), eq(Actionable.MODULATE), any());
+            assertTrue(service.submitJob(plan, null, idle, false, source).successful());
+            assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
+            verify(storage, times(3)).extract(eq(raw), eq(1L), eq(Actionable.MODULATE), any());
             PendingDeliveries.flush(Long.MAX_VALUE, message -> { throw new AssertionError(message); });
             assertFalse(service.hasCpu(first));
             assertEquals(Set.of(idle), service.getCpus());
             assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
-            verify(storage, times(2)).insert(eq(plate), eq(1L), eq(Actionable.MODULATE), any());
+            verify(storage, times(3)).insert(eq(plate), eq(1L), eq(Actionable.MODULATE), any());
         } finally {
             PendingDeliveries.clear();
             CraftExecutor.clearAll();
@@ -410,7 +411,7 @@ class CraftPlanner2Test {
             var cpus = service.getCpus();
             assertEquals(3, cpus.size());
             assertTrue(cpus.contains(idle));
-            assertEquals(Long.MAX_VALUE - 64, idle.getAvailableStorage());
+            assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
             assertEquals(Set.of(component, chemical), cpus.stream().filter(cpu -> cpu.isBusy())
                     .map(cpu -> cpu.getJobStatus().crafting().what()).collect(java.util.stream.Collectors.toSet()));
             var job = cpus.stream().filter(cpu -> cpu.isBusy()).findFirst().orElseThrow();
@@ -418,7 +419,7 @@ class CraftPlanner2Test {
             core.splitJobs().prune();
             refresh.invoke(service);
             assertEquals(2, service.getCpus().size());
-            assertEquals(Long.MAX_VALUE - 32, idle.getAvailableStorage());
+            assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
             verify(cluster, never()).submitJob(any(), any(), any(), any());
         } finally {
             CraftExecutor.clearAll();

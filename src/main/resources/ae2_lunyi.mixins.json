@@ -29,6 +29,7 @@
     "InventorySaveMixin",
     "FriendlyByteBufNbtMixin",
     "Ae2ctPlanSummaryCompatMixin",
+    "Ae2tsExactCpuMixin",
     "CraftConfirmLongAmountMixin",
     "Ae2ltBigConfirmCompatMixin",
     "ScepterGridNodeChannelMixin",
@@ -42,6 +43,8 @@
     "WcwtEntryAccess",
     "WcwtSearchMixin",
     "CraftAmountLongScreenMixin",
+    "CraftCpuStatusMixin",
+    "Ae2tsCpuStatusMixin",
     "GalaxyBigAmountScreenMixin"
   ],
   "injectors": {

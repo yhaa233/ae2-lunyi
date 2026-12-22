@@ -89,6 +89,12 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private static final int BEE_VISIBLE_ROWS = 6;
     private static final int BEE_ROW_STEP = 25;
     private static final int BEE_ROW_H = 23;
+    static final int BIO_SCROLLBAR_X_OFFSET = 327;
+    static final int BIO_SCROLLBAR_Y_OFFSET = 53;
+    static final int BIO_SCROLLBAR_H = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
+    static final int BIO_SCROLLBAR_HIT_X_OFFSET = 325;
+    static final int BIO_SCROLLBAR_HIT_W = 6;
+    static final int BIO_SCROLLBAR_MIN_THUMB_H = 14;
     private static final int RESEARCH_ROW_STEP = 20;
     private static final int SEED_RESEARCH_ROW_STEP = 26;
     private static final int SEED_RESEARCH_ROW_H = 24;
@@ -130,6 +136,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private int crystalScrollOffset = 0;
     private int neuralScrollOffset = 0;
     private int mobScrollOffset = 0;
+    private int draggingScrollSubTab = -1;
+    private double scrollDragGrabOffset = 0.0;
     private long dismantleConfirmUntilMs = 0L;
 
     // 动态计算的顶部页签矩形，供渲染与点击复用
@@ -354,6 +362,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private void renderBiologyTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (this.draggingScrollSubTab != -1) {
+            return;
+        }
         int px = this.leftPos;
         int py = this.topPos;
         if (hit(mouseX, mouseY, px + HolographicCoreMenu.BEE_INPUT_X - 1, py + HolographicCoreMenu.BEE_INPUT_Y - 1, 18, 18)
@@ -423,6 +434,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private void renderSeedVaultTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (this.draggingScrollSubTab != -1) {
+            return;
+        }
         int px = this.leftPos;
         int py = this.topPos;
         if (hit(mouseX, mouseY, px + HolographicCoreMenu.SEED_INPUT_X - 1, py + HolographicCoreMenu.SEED_INPUT_Y - 1, 18, 18)
@@ -491,6 +505,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private void renderCatalysisTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (this.draggingScrollSubTab != -1) {
+            return;
+        }
         int px = this.leftPos;
         int py = this.topPos;
         if (hit(mouseX, mouseY, px + HolographicCoreMenu.CATALYSIS_INPUT_X - 1,
@@ -1470,17 +1487,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         COL_WARN, true, mouseX, mouseY);
             }
 
-            // 滚动条指示
-            if (bees.size() > BEE_VISIBLE_ROWS) {
-                int barX = px + 327;
-                int barY = py + 53;
-                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
-                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
-                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / bees.size());
-                int maxScroll = Math.max(1, bees.size() - BEE_VISIBLE_ROWS);
-                int thumbY = barY + (barH - thumbH) * this.beeScrollOffset / maxScroll;
-                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_BIO);
-            }
+            // 滚动条指示（支持左键点击与拖拽上下滚动）
+            renderBioScrollbar(graphics, px, py, HolographicCoreMenu.SUBTAB_BEES,
+                    bees.size(), this.beeScrollOffset, COL_BIO, mouseX, mouseY);
         }
 
         // 右下角底部提示
@@ -1626,17 +1635,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         COL_WARN, true, mouseX, mouseY);
             }
 
-            // 滚动条指示
-            if (seeds.size() > BEE_VISIBLE_ROWS) {
-                int barX = px + 327;
-                int barY = py + 53;
-                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
-                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
-                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / seeds.size());
-                int maxScroll = Math.max(1, seeds.size() - BEE_VISIBLE_ROWS);
-                int thumbY = barY + (barH - thumbH) * this.seedScrollOffset / maxScroll;
-                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_SEED);
-            }
+            // 滚动条指示（支持左键点击与拖拽上下滚动）
+            renderBioScrollbar(graphics, px, py, HolographicCoreMenu.SUBTAB_SEEDS,
+                    seeds.size(), this.seedScrollOffset, COL_SEED, mouseX, mouseY);
         }
 
         Component bottomHint = seeds.size() > BEE_VISIBLE_ROWS
@@ -1767,16 +1768,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         COL_WARN, true, mouseX, mouseY);
             }
 
-            if (crystals.size() > BEE_VISIBLE_ROWS) {
-                int barX = px + 327;
-                int barY = py + 53;
-                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
-                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
-                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / crystals.size());
-                int maxScroll = Math.max(1, crystals.size() - BEE_VISIBLE_ROWS);
-                int thumbY = barY + (barH - thumbH) * this.crystalScrollOffset / maxScroll;
-                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_CRYSTAL);
-            }
+            renderBioScrollbar(graphics, px, py, HolographicCoreMenu.SUBTAB_CATALYSIS,
+                    crystals.size(), this.crystalScrollOffset, COL_CRYSTAL, mouseX, mouseY);
         }
 
         Component bottomHint = crystals.size() > BEE_VISIBLE_ROWS
@@ -3277,6 +3270,131 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         graphics.fill(x + w - 1, y + h - len, x + w, y + h, color);
     }
 
+    private void renderBioScrollbar(GuiGraphics graphics, int px, int py, int subTab,
+                                    int totalRows, int offset, int accentColor, int mouseX, int mouseY) {
+        if (totalRows <= BEE_VISIBLE_ROWS) {
+            if (this.draggingScrollSubTab == subTab) {
+                this.draggingScrollSubTab = -1;
+            }
+            return;
+        }
+        int barX = px + BIO_SCROLLBAR_X_OFFSET;
+        int barY = py + BIO_SCROLLBAR_Y_OFFSET;
+        int barH = BIO_SCROLLBAR_H;
+        graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
+
+        int thumbH = scrollbarThumbHeight(barH, totalRows, BEE_VISIBLE_ROWS);
+        double thumbTop = scrollbarThumbTop(barY, barH, totalRows, BEE_VISIBLE_ROWS, offset);
+        int thumbY = (int) Math.round(thumbTop);
+        boolean activeDrag = this.draggingScrollSubTab == subTab;
+        boolean hovered = hit(mouseX, mouseY, px + BIO_SCROLLBAR_HIT_X_OFFSET, barY, BIO_SCROLLBAR_HIT_W, barH);
+        if (activeDrag || hovered) {
+            graphics.fill(barX - 1, thumbY, barX + 2, thumbY + thumbH, brightenColor(accentColor));
+        } else {
+            graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, accentColor);
+        }
+    }
+
+    private static int brightenColor(int argb) {
+        int a = argb & 0xFF000000;
+        int r = Math.min(255, ((argb >>> 16) & 0xFF) + 45);
+        int g = Math.min(255, ((argb >>> 8) & 0xFF) + 45);
+        int b = Math.min(255, (argb & 0xFF) + 45);
+        return a | (r << 16) | (g << 8) | b;
+    }
+
+    static int scrollbarThumbHeight(int barH, int totalRows, int visibleRows) {
+        if (totalRows <= visibleRows) return barH;
+        return Math.max(BIO_SCROLLBAR_MIN_THUMB_H, barH * visibleRows / totalRows);
+    }
+
+    static double scrollbarThumbTop(int barY, int barH, int totalRows, int visibleRows, int offset) {
+        int maxScroll = Math.max(0, totalRows - visibleRows);
+        if (maxScroll == 0) return barY;
+        int thumbH = scrollbarThumbHeight(barH, totalRows, visibleRows);
+        int clampedOffset = Math.max(0, Math.min(maxScroll, offset));
+        return barY + (barH - thumbH) * (double) clampedOffset / maxScroll;
+    }
+
+    static int scrollbarOffsetForMouse(double mouseY, int barY, int barH,
+                                       int totalRows, int visibleRows, double grabOffset) {
+        int maxScroll = Math.max(0, totalRows - visibleRows);
+        if (maxScroll == 0) return 0;
+        int thumbH = scrollbarThumbHeight(barH, totalRows, visibleRows);
+        int trackSpan = barH - thumbH;
+        if (trackSpan <= 0) return 0;
+        double fraction = (mouseY - barY - grabOffset) / trackSpan;
+        return (int) Math.clamp(Math.round(fraction * maxScroll), 0, maxScroll);
+    }
+
+    static boolean isPointOnThumb(double mouseY, int barY, int barH,
+                                  int totalRows, int visibleRows, int currentOffset) {
+        int thumbH = scrollbarThumbHeight(barH, totalRows, visibleRows);
+        double thumbTop = scrollbarThumbTop(barY, barH, totalRows, visibleRows, currentOffset);
+        double roundedTop = Math.round(thumbTop);
+        return mouseY >= roundedTop && mouseY < roundedTop + thumbH;
+    }
+
+    private int activeBioScrollSubTab() {
+        if (this.menu.isSeedVaultSubTabActive()) return HolographicCoreMenu.SUBTAB_SEEDS;
+        if (this.menu.isCatalysisSubTabActive()) return HolographicCoreMenu.SUBTAB_CATALYSIS;
+        if (this.menu.isBeeHiveSubTabActive()) return HolographicCoreMenu.SUBTAB_BEES;
+        return -1;
+    }
+
+    private int bioListSize(int subTab) {
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        return switch (subTab) {
+            case HolographicCoreMenu.SUBTAB_BEES -> bio.bees().size();
+            case HolographicCoreMenu.SUBTAB_SEEDS -> bio.seeds().size();
+            case HolographicCoreMenu.SUBTAB_CATALYSIS -> bio.crystals().size();
+            default -> 0;
+        };
+    }
+
+    private int getBioScrollOffset(int subTab) {
+        return switch (subTab) {
+            case HolographicCoreMenu.SUBTAB_BEES -> this.beeScrollOffset;
+            case HolographicCoreMenu.SUBTAB_SEEDS -> this.seedScrollOffset;
+            case HolographicCoreMenu.SUBTAB_CATALYSIS -> this.crystalScrollOffset;
+            default -> 0;
+        };
+    }
+
+    private void setBioScrollOffset(int subTab, int value) {
+        switch (subTab) {
+            case HolographicCoreMenu.SUBTAB_BEES -> this.beeScrollOffset = value;
+            case HolographicCoreMenu.SUBTAB_SEEDS -> this.seedScrollOffset = value;
+            case HolographicCoreMenu.SUBTAB_CATALYSIS -> this.crystalScrollOffset = value;
+            default -> {}
+        }
+    }
+
+    private boolean tryBeginBioScrollbarDrag(double mouseX, double mouseY) {
+        int subTab = activeBioScrollSubTab();
+        if (subTab < 0) return false;
+        int totalRows = bioListSize(subTab);
+        if (totalRows <= BEE_VISIBLE_ROWS) return false;
+
+        int barY = this.topPos + BIO_SCROLLBAR_Y_OFFSET;
+        if (!hit(mouseX, mouseY, this.leftPos + BIO_SCROLLBAR_HIT_X_OFFSET, barY, BIO_SCROLLBAR_HIT_W, BIO_SCROLLBAR_H)) {
+            return false;
+        }
+
+        int currentOffset = getBioScrollOffset(subTab);
+        int thumbH = scrollbarThumbHeight(BIO_SCROLLBAR_H, totalRows, BEE_VISIBLE_ROWS);
+        double thumbTop = scrollbarThumbTop(barY, BIO_SCROLLBAR_H, totalRows, BEE_VISIBLE_ROWS, currentOffset);
+        this.draggingScrollSubTab = subTab;
+        if (isPointOnThumb(mouseY, barY, BIO_SCROLLBAR_H, totalRows, BEE_VISIBLE_ROWS, currentOffset)) {
+            this.scrollDragGrabOffset = mouseY - thumbTop;
+        } else {
+            this.scrollDragGrabOffset = thumbH / 2.0;
+            setBioScrollOffset(subTab, scrollbarOffsetForMouse(
+                    mouseY, barY, BIO_SCROLLBAR_H, totalRows, BEE_VISIBLE_ROWS, this.scrollDragGrabOffset));
+        }
+        return true;
+    }
+
     private void clampBeeScroll(int total) {
         int max = Math.max(0, total - BEE_VISIBLE_ROWS);
         if (this.beeScrollOffset > max) {
@@ -3486,25 +3604,30 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        this.draggingScrollSubTab = -1;
         if (button == 0) {
             int tabY = this.topPos + 6;
             if (hit(mouseX, mouseY, this.tabOverviewX, tabY, this.tabOverviewW, 16)) {
+                this.draggingScrollSubTab = -1;
                 playClick();
                 sendButton(HolographicCoreMenu.BTN_TAB_OVERVIEW);
                 return true;
             }
             if (hit(mouseX, mouseY, this.tabPatternsX, tabY, this.tabPatternsW, 16)) {
+                this.draggingScrollSubTab = -1;
                 playClick();
                 sendButton(HolographicCoreMenu.BTN_TAB_PATTERNS);
                 return true;
             }
             if (this.menu.isAnyBiologyModAvailable()
                     && hit(mouseX, mouseY, this.tabBiologyX, tabY, this.tabBiologyW, 16)) {
+                this.draggingScrollSubTab = -1;
                 playClick();
                 sendButton(HolographicCoreMenu.BTN_TAB_BIOLOGY);
                 return true;
             }
             if (hit(mouseX, mouseY, this.tabResearchX, tabY, this.tabResearchW, 16)) {
+                this.draggingScrollSubTab = -1;
                 playClick();
                 sendButton(HolographicCoreMenu.BTN_TAB_RESEARCH);
                 return true;
@@ -3543,11 +3666,15 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                 if (bioTabs.size() > 1) {
                     for (ResearchSubTab tab : bioTabs) {
                         if (hit(mouseX, mouseY, tab.x(), tab.y(), tab.w(), tab.h())) {
+                            this.draggingScrollSubTab = -1;
                             playClick();
                             sendButton(tab.buttonId());
                             return true;
                         }
                     }
+                }
+                if (tryBeginBioScrollbarDrag(mouseX, mouseY)) {
+                    return true;
                 }
                 AstralBiologySyncPayload bio = this.menu.biologyState();
                 if (this.menu.isSeedVaultSubTabActive()) {
@@ -3892,6 +4019,36 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (button == 0 && this.draggingScrollSubTab != -1) {
+            int activeSub = activeBioScrollSubTab();
+            if (activeSub != this.draggingScrollSubTab) {
+                this.draggingScrollSubTab = -1;
+                return false;
+            }
+            int totalRows = bioListSize(activeSub);
+            if (totalRows <= BEE_VISIBLE_ROWS) {
+                this.draggingScrollSubTab = -1;
+                return false;
+            }
+            int barY = this.topPos + BIO_SCROLLBAR_Y_OFFSET;
+            setBioScrollOffset(activeSub, scrollbarOffsetForMouse(
+                    mouseY, barY, BIO_SCROLLBAR_H, totalRows, BEE_VISIBLE_ROWS, this.scrollDragGrabOffset));
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && this.draggingScrollSubTab != -1) {
+            this.draggingScrollSubTab = -1;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override

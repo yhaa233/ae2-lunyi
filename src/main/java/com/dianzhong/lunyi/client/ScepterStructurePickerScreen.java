@@ -1,12 +1,12 @@
 package com.dianzhong.lunyi.client;
 
 import com.dianzhong.lunyi.item.GoldenScepterItem;
+import com.dianzhong.lunyi.item.StructureNameLocalizer;
 import com.dianzhong.lunyi.network.RequestStructureListPayload;
 import com.dianzhong.lunyi.network.ScepterCreationConfigPayload;
 import com.dianzhong.lunyi.registry.ModItems;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -33,9 +33,12 @@ public final class ScepterStructurePickerScreen extends Screen {
     private static final int COL_GAP = 10;
     private static final int ROW_H = 21;
 
+    private record Entry(String id, String displayName, PinyinSearch.Target searchTarget) {}
+
     private final InteractionHand hand;
     private final GoldenScepterItem.CreationSettings initialSettings;
-    private final List<String> filtered = new ArrayList<>();
+    private final List<Entry> allEntries = new ArrayList<>();
+    private final List<Entry> filtered = new ArrayList<>();
 
     private EditBox searchBox;
     private String selectedId;
@@ -91,33 +94,39 @@ public final class ScepterStructurePickerScreen extends Screen {
         this.addRenderableWidget(new ScepterListScrollbar(leftColX() + LEFT_W, listTop(), listHeight(), visibleRows(),
                 () -> filtered.size(), () -> scrollOffset, value -> scrollOffset = value));
         this.setInitialFocus(this.searchBox);
+        reloadEntries();
         rebuildFilter("");
 
         PacketDistributor.sendToServer(RequestStructureListPayload.INSTANCE);
     }
 
     public void onStructuresUpdated() {
+        reloadEntries();
         rebuildFilter(searchBox != null ? searchBox.getValue() : "");
+    }
+
+    private void reloadEntries() {
+        allEntries.clear();
+        for (String id : ScepterStructureCache.getStructures()) {
+            String name = resolveStructureDisplayName(id);
+            allEntries.add(new Entry(id, name, PinyinSearch.compile(name, id)));
+        }
+    }
+
+    static String resolveStructureDisplayName(String idStr) {
+        return StructureNameLocalizer.displayName(idStr);
     }
 
     private void rebuildFilter(String query) {
         filtered.clear();
-        List<String> all = ScepterStructureCache.getStructures();
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) {
-            filtered.addAll(all);
+        String[] terms = PinyinSearch.splitTerms(query);
+        if (terms.length == 0) {
+            filtered.addAll(allEntries);
         } else {
-            String[] terms = q.split("\\s+");
-            for (String id : all) {
-                String low = id.toLowerCase(Locale.ROOT);
-                boolean match = true;
-                for (String term : terms) {
-                    if (!low.contains(term)) {
-                        match = false;
-                        break;
-                    }
+            for (Entry entry : allEntries) {
+                if (PinyinSearch.matchesAll(entry.searchTarget, terms)) {
+                    filtered.add(entry);
                 }
-                if (match) filtered.add(id);
             }
         }
         int maxScroll = Math.max(0, filtered.size() - visibleRows());
@@ -128,10 +137,14 @@ public final class ScepterStructurePickerScreen extends Screen {
         String chosen = selectedId == null ? "" : selectedId.trim();
         if (chosen.isEmpty() && searchBox != null) {
             String typed = searchBox.getValue().trim();
-            if (ResourceLocation.tryParse(typed) != null) {
-                chosen = typed;
-            } else if (!typed.isEmpty() && !filtered.isEmpty()) {
-                chosen = filtered.get(0);
+            if (!typed.isEmpty()) {
+                if (ScepterStructureCache.getStructures().contains(typed)) {
+                    chosen = typed;
+                } else if (!filtered.isEmpty()) {
+                    chosen = filtered.get(0).id;
+                } else if (typed.indexOf(':') >= 0 && ResourceLocation.tryParse(typed) != null) {
+                    chosen = typed;
+                }
             }
         }
 
@@ -146,7 +159,8 @@ public final class ScepterStructurePickerScreen extends Screen {
             mc.player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.7F, 1.25F);
             if (!chosen.isEmpty()) {
                 mc.player.displayClientMessage(
-                        Component.translatable("message.ae2_lunyi.scepter.creation_ready", chosen)
+                        Component.translatable("message.ae2_lunyi.scepter.creation_ready",
+                                StructureNameLocalizer.displayName(chosen))
                                 .withStyle(ChatFormatting.GOLD),
                         true);
             }
@@ -203,7 +217,8 @@ public final class ScepterStructurePickerScreen extends Screen {
             for (int i = 0; i < rows; i++) {
                 int idx = scrollOffset + i;
                 if (idx >= filtered.size()) break;
-                String id = filtered.get(idx);
+                Entry entry = filtered.get(idx);
+                String id = entry.id;
                 int ry = ly + i * ROW_H;
                 boolean isSelected = id.equals(selectedId);
                 boolean isHover = mouseX >= lx && mouseX < lx + leftContentW && mouseY >= ry && mouseY < ry + ROW_H;
@@ -213,9 +228,7 @@ public final class ScepterStructurePickerScreen extends Screen {
                 if (isSelected) {
                     graphics.fill(lx + 1, ry + 1, lx + 3, ry + ROW_H - 1, 0xFFFFE288);
                 }
-                int colon = id.indexOf(':');
-                String path = colon >= 0 ? id.substring(colon + 1) : id;
-                graphics.drawString(this.font, trimToWidth(path, leftContentW - 14), lx + 7, ry + 2,
+                graphics.drawString(this.font, trimToWidth(entry.displayName, leftContentW - 14), lx + 7, ry + 2,
                         isSelected ? 0xFFFFF8DF : 0xFFE8D8B4, false);
                 graphics.drawString(this.font, trimToWidth(id, leftContentW - 14), lx + 7, ry + 11,
                         isSelected ? 0xFFFFD66B : 0xFF9C845E, false);
@@ -242,8 +255,8 @@ public final class ScepterStructurePickerScreen extends Screen {
             graphics.fill(rx + 6, cardY, rx + 8, cardY + 52, 0xFFFFE288);
             int colon = selectedId.indexOf(':');
             String ns = colon >= 0 ? selectedId.substring(0, colon) : "minecraft";
-            String path = colon >= 0 ? selectedId.substring(colon + 1) : selectedId;
-            graphics.drawString(this.font, trimToWidth(path, RIGHT_W - 22), rx + 12, cardY + 8, 0xFFFFF8DF, false);
+            String displayName = resolveStructureDisplayName(selectedId);
+            graphics.drawString(this.font, trimToWidth(displayName, RIGHT_W - 22), rx + 12, cardY + 8, 0xFFFFF8DF, false);
             graphics.drawString(this.font, trimToWidth(ns, RIGHT_W - 22), rx + 12, cardY + 21, 0xFFFFD66B, false);
             graphics.drawString(this.font, trimToWidth(selectedId, RIGHT_W - 22), rx + 12, cardY + 34, 0xFFC0A678, false);
         }
@@ -319,7 +332,7 @@ public final class ScepterStructurePickerScreen extends Screen {
         if (mouseX >= lx && mouseX < lx + LEFT_W - 8 && mouseY >= ly && mouseY < ly + lh) {
             int idx = scrollOffset + (int) ((mouseY - ly) / ROW_H);
             if (idx >= 0 && idx < filtered.size()) {
-                String id = filtered.get(idx);
+                String id = filtered.get(idx).id;
                 selectedId = id;
                 long now = System.currentTimeMillis();
                 if (id.equals(lastClickedId) && now - lastClickMs < 350L) {

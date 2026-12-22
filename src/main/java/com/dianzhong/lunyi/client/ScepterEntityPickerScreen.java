@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -40,7 +39,7 @@ public final class ScepterEntityPickerScreen extends Screen {
     private static final int COL_GAP = 10;
     private static final int ROW_H = 22;
 
-    private record Entry(String id, String displayName, String searchKey) {}
+    private record Entry(String id, String displayName, PinyinSearch.Target searchTarget) {}
 
     private final InteractionHand hand;
     private final GoldenScepterItem.CreationSettings initialSettings;
@@ -67,7 +66,7 @@ public final class ScepterEntityPickerScreen extends Screen {
             if (type == EntityType.PLAYER || !type.canSummon()) continue;
             String idStr = key.toString();
             String name = type.getDescription().getString();
-            allEntries.add(new Entry(idStr, name, (name + " " + idStr).toLowerCase(Locale.ROOT)));
+            allEntries.add(new Entry(idStr, name, PinyinSearch.compile(name, idStr)));
         }
         allEntries.sort(Comparator.comparing(Entry::id));
     }
@@ -120,20 +119,14 @@ public final class ScepterEntityPickerScreen extends Screen {
 
     private void rebuildFilter(String query) {
         filtered.clear();
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) {
+        String[] terms = PinyinSearch.splitTerms(query);
+        if (terms.length == 0) {
             filtered.addAll(allEntries);
         } else {
-            String[] terms = q.split("\\s+");
             for (Entry e : allEntries) {
-                boolean match = true;
-                for (String term : terms) {
-                    if (!e.searchKey.contains(term)) {
-                        match = false;
-                        break;
-                    }
+                if (PinyinSearch.matchesAll(e.searchTarget, terms)) {
+                    filtered.add(e);
                 }
-                if (match) filtered.add(e);
             }
         }
         int maxScroll = Math.max(0, filtered.size() - visibleRows());

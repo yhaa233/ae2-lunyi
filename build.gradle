@@ -163,8 +163,8 @@ def jeiDependency = jeiJar.exists() ? files(jeiJar) : 'maven.modrinth:jei:RI8WCo
 // 可选 Curios 兼容（编译期 API；运行期没装 Curios 时自动跳过）
 def curiosJar = file("libs/curios.jar")
 def packCuriosJar = file("../../mods/curios-neoforge-9.6.1-1.21.1.jar")
-def curiosDependency = curiosJar.exists() ? files(curiosJar)
-        : (packCuriosJar.exists() ? files(packCuriosJar) : 'top.theillusivec4.curios:curios-neoforge:9.6.1+1.21.1:api')
+def curiosDependency = curiosJar.isFile() ? files(curiosJar)
+        : (packCuriosJar.isFile() ? files(packCuriosJar) : 'top.theillusivec4.curios:curios-neoforge:9.6.1+1.21.1:api')
 dependencies {
     compileOnly jeiDependency
     testImplementation jeiDependency

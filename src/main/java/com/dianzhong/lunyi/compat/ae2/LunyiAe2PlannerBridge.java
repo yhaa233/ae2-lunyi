@@ -44,6 +44,18 @@ public final class LunyiAe2PlannerBridge {
 
     private LunyiAe2PlannerBridge() {}
 
+    // Keep AE2's concrete CraftingPlan intact. The completed job identifies its planner
+    // even when the user has not selected a CPU yet.
+    private static final class LunyiJob extends CompletableFuture<ICraftingPlan> {
+        LunyiJob(CraftPlan plan, boolean simulation) {
+            complete(toAe2Plan(plan, simulation));
+        }
+    }
+
+    public static boolean isLunyiJob(Future<ICraftingPlan> job) {
+        return job instanceof LunyiJob;
+    }
+
     public static @Nullable Future<ICraftingPlan> tryPlan(
             IGrid grid,
             CraftingService service,
@@ -83,7 +95,7 @@ public final class LunyiAe2PlannerBridge {
             );
 
             if (plan.success()) {
-                return CompletableFuture.completedFuture(toAe2Plan(plan, false));
+                return new LunyiJob(plan, false);
             }
 
             // If any missing item can be crafted or emitted by a non-Lunyi external provider
@@ -99,14 +111,14 @@ public final class LunyiAe2PlannerBridge {
                     && amount > 1L) {
                 CraftPlan best = binarySearchCraftLess(what, amount, stockView, index, level);
                 if (best != null && best.success()) {
-                    return CompletableFuture.completedFuture(toAe2Plan(best, false));
+                    return new LunyiJob(best, false);
                 }
             }
 
             // For recursive/cyclic pure-Lunyi orders that are missing materials, return the exact
             // simulation preview instead of letting vanilla AE2 report bogus non-recursive deficits.
             if (plan.hasCycleOrRecursion() && !plan.missing().isEmpty()) {
-                return CompletableFuture.completedFuture(toAe2Plan(plan, true));
+                return new LunyiJob(plan, true);
             }
 
             return null;

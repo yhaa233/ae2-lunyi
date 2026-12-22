@@ -8,7 +8,9 @@ import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.builder.IRecipeSlotBuilder;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
+import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
+import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IFocusGroup;
@@ -57,7 +59,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
     public static final int WIDTH = 176;
     public static final int HEIGHT = 122;
 
-    /** 常规模式（输入 <= 12）：左侧 4×3 输入 + 中央箭头 + 右侧 3×3 输出。 */
+    /** 常规模式（输入 <= 12 且输出 <= 9）：左侧 4×3 输入 + 中央箭头 + 右侧 3×3 输出。 */
     private static final int INPUT_COLS = 4;
     private static final int INPUT_ROWS = 3;
     private static final int MAX_STD_INPUTS = INPUT_COLS * INPUT_ROWS;
@@ -74,7 +76,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
     private static final int ARROW_X = 80;
     private static final int ARROW_Y = 60;
 
-    /** 矩阵大配方模式（输入 > 12，如终极奇点 48 种 / 永恒奇点 27 种）：上方 10×5 = 50 格紧凑输入 + 底部输出栏。 */
+    /** 输入矩阵模式（输入 > 12 且输出 <= 7）：上方 10×5 = 50 格紧凑输入 + 底部输出栏。 */
     private static final int MATRIX_COLS = 10;
     private static final int MATRIX_ROWS = 5;
     private static final int MAX_MATRIX_INPUTS = MATRIX_COLS * MATRIX_ROWS;
@@ -84,6 +86,63 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
     private static final int MATRIX_OUT_X = 48;
     private static final int MATRIX_OUT_Y = 103;
     private static final int MAX_MATRIX_OUTPUTS = 7;
+
+    /** 输出扩展模式（输入 <= 12 且输出 10..36）：左侧 3×4 紧凑输入 + 紧凑箭头 + 右侧 6×6 = 36 格紧凑输出。 */
+    private static final int OUT_EXP_IN_COLS = 3;
+    private static final int OUT_EXP_IN_MAX_ROWS = 4;
+    private static final int OUT_EXP_IN_X = 5;
+    private static final int OUT_EXP_OUT_COLS = 6;
+    private static final int OUT_EXP_OUT_MAX_ROWS = 6;
+    private static final int MAX_OUT_EXP_OUTPUTS = OUT_EXP_OUT_COLS * OUT_EXP_OUT_MAX_ROWS;
+    private static final int OUT_EXP_OUT_X = 76;
+    private static final int OUT_EXP_TOP_Y = 21;
+    private static final int OUT_EXP_AREA_H = OUT_EXP_OUT_MAX_ROWS * MATRIX_STEP;
+    private static final int OUT_EXP_ARROW_X = 57;
+    private static final int OUT_EXP_ARROW_Y = 65;
+
+    /** 双矩阵 / 滚动输出模式常量（10 列紧凑网格，或 JEI 8 列可滚动输出网格）。 */
+    private static final int DUAL_MAX_TOTAL_ROWS = 6;
+    private static final int DUAL_SPACIOUS_MAX_ROWS = 5;
+    private static final int DUAL_SPACIOUS_DIV_H = 12;
+    private static final int DUAL_COMPACT_DIV_H = 2;
+    private static final int SCROLL_OUT_COLS = 8;
+    private static final int SCROLL_OUT_WIDTH = SCROLL_OUT_COLS * SLOT_STEP + 16;
+
+    enum LayoutMode {
+        STANDARD,
+        INPUT_MATRIX,
+        OUTPUT_EXPANDED,
+        DUAL_MATRIX
+    }
+
+    record LayoutPlan(
+            LayoutMode mode,
+            int inCols,
+            int inRows,
+            int inX,
+            int inY,
+            int inStep,
+            int outCols,
+            int outRows,
+            int outX,
+            int outY,
+            int outStep,
+            boolean scrollOutputs,
+            int scrollCols,
+            int scrollRows,
+            int scrollX,
+            int scrollY,
+            int divY,
+            int divHeight
+    ) {
+        int inputCapacity() {
+            return inCols * inRows;
+        }
+
+        int outputCapacity() {
+            return scrollOutputs ? Integer.MAX_VALUE : outCols * outRows;
+        }
+    }
 
     static final String COMB_BLOCK_SUFFIX = "__comb_block";
 
@@ -106,6 +165,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
     private final Component title;
     private final IDrawable icon;
     private final IIngredientManager ingredientManager;
+    private static Boolean scrollGridSupported;
 
     private AstralJeiCategory(RecipeType<AstralJeiRecipe> recipeType,
                               boolean multiblock,
@@ -213,139 +273,236 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         int totalInputs = useDistinctInputs
                 ? distinctItemInputs.size() + extraNonItemInputs.size()
                 : recipe.inputs().size();
-        boolean matrixMode = totalInputs > MAX_STD_INPUTS;
+        List<AstralJeiRecipe.OutputEntry> outputs = recipe.outputs();
+        LayoutPlan plan = computeLayout(totalInputs, outputs.size(), isScrollGridSupported());
 
-        if (matrixMode) {
-            int visibleCap = MAX_MATRIX_INPUTS;
-            int idx = 0;
-            if (useDistinctInputs) {
-                for (ItemStack st : distinctItemInputs) {
-                    if (idx < visibleCap) {
-                        int col = idx % MATRIX_COLS;
-                        int row = idx / MATRIX_COLS;
-                        IRecipeSlotBuilder slot = builder.addSlot(
-                                RecipeIngredientRole.INPUT,
-                                MATRIX_X + col * MATRIX_STEP,
-                                MATRIX_Y + row * MATRIX_STEP);
-                        slot.addItemStack(st);
-                    } else {
-                        builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStack(st);
-                    }
-                    idx++;
-                }
-                for (var entry : extraNonItemInputs) {
-                    if (idx < visibleCap) {
-                        int col = idx % MATRIX_COLS;
-                        int row = idx / MATRIX_COLS;
-                        IRecipeSlotBuilder slot = builder.addSlot(
-                                RecipeIngredientRole.INPUT,
-                                MATRIX_X + col * MATRIX_STEP,
-                                MATRIX_Y + row * MATRIX_STEP);
-                        populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
-                    } else {
-                        populateAcceptor(builder.addInvisibleIngredients(RecipeIngredientRole.INPUT),
-                                entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
-                    }
-                    idx++;
-                }
-            } else {
-                List<AstralJeiRecipe.SlotEntry> inputs = recipe.inputs();
-                int visibleInputs = Math.min(inputs.size(), visibleCap);
-                for (int i = 0; i < visibleInputs; i++) {
-                    int col = i % MATRIX_COLS;
-                    int row = i / MATRIX_COLS;
-                    IRecipeSlotBuilder slot = builder.addSlot(
-                            RecipeIngredientRole.INPUT,
-                            MATRIX_X + col * MATRIX_STEP,
-                            MATRIX_Y + row * MATRIX_STEP);
-                    AstralJeiRecipe.SlotEntry entry = inputs.get(i);
-                    populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
-                }
-                if (inputs.size() > visibleCap) {
-                    IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.INPUT);
-                    for (int i = visibleCap; i < inputs.size(); i++) {
-                        AstralJeiRecipe.SlotEntry entry = inputs.get(i);
-                        populateAcceptor(overflow, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
-                    }
-                }
-            }
-
-            List<AstralJeiRecipe.OutputEntry> outputs = recipe.outputs();
-            int visibleOutputs = Math.min(outputs.size(), MAX_MATRIX_OUTPUTS);
-            for (int i = 0; i < visibleOutputs; i++) {
-                IRecipeSlotBuilder slot = builder.addSlot(
-                        RecipeIngredientRole.OUTPUT,
-                        MATRIX_OUT_X + i * SLOT_STEP,
-                        MATRIX_OUT_Y);
-                AstralJeiRecipe.OutputEntry entry = outputs.get(i);
-                populateSlot(slot, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
-            }
-            if (outputs.size() > MAX_MATRIX_OUTPUTS) {
-                IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT);
-                for (int i = MAX_MATRIX_OUTPUTS; i < outputs.size(); i++) {
-                    AstralJeiRecipe.OutputEntry entry = outputs.get(i);
-                    populateAcceptor(overflow, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
-                }
-            }
-            return;
-        }
-
-        // 常规模式（输入 <= 12）
+        // 1. 放置输入槽
+        int inputOffset = plan.mode() == LayoutMode.STANDARD ? 1 : 0;
+        int visibleInputCap = plan.inputCapacity();
         if (useDistinctInputs) {
             int idx = 0;
             for (ItemStack st : distinctItemInputs) {
-                int col = idx % INPUT_COLS;
-                int row = idx / INPUT_COLS;
-                IRecipeSlotBuilder slot = builder.addSlot(
-                        RecipeIngredientRole.INPUT,
-                        INPUT_X + col * SLOT_STEP + 1,
-                        INPUT_Y + row * SLOT_STEP + 1);
-                slot.addItemStack(st);
+                if (idx < visibleInputCap) {
+                    int col = idx % plan.inCols();
+                    int row = idx / plan.inCols();
+                    IRecipeSlotBuilder slot = builder.addSlot(
+                            RecipeIngredientRole.INPUT,
+                            plan.inX() + col * plan.inStep() + inputOffset,
+                            plan.inY() + row * plan.inStep() + inputOffset);
+                    slot.addItemStack(st);
+                } else {
+                    builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStack(st);
+                }
                 idx++;
             }
             for (var entry : extraNonItemInputs) {
-                int col = idx % INPUT_COLS;
-                int row = idx / INPUT_COLS;
-                IRecipeSlotBuilder slot = builder.addSlot(
-                        RecipeIngredientRole.INPUT,
-                        INPUT_X + col * SLOT_STEP + 1,
-                        INPUT_Y + row * SLOT_STEP + 1);
-                populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                if (idx < visibleInputCap) {
+                    int col = idx % plan.inCols();
+                    int row = idx / plan.inCols();
+                    IRecipeSlotBuilder slot = builder.addSlot(
+                            RecipeIngredientRole.INPUT,
+                            plan.inX() + col * plan.inStep() + inputOffset,
+                            plan.inY() + row * plan.inStep() + inputOffset);
+                    populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                } else {
+                    populateAcceptor(builder.addInvisibleIngredients(RecipeIngredientRole.INPUT),
+                            entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                }
                 idx++;
             }
         } else {
             List<AstralJeiRecipe.SlotEntry> inputs = recipe.inputs();
-            for (int i = 0; i < inputs.size(); i++) {
-                int col = i % INPUT_COLS;
-                int row = i / INPUT_COLS;
+            int visibleInputs = Math.min(inputs.size(), visibleInputCap);
+            for (int i = 0; i < visibleInputs; i++) {
+                int col = i % plan.inCols();
+                int row = i / plan.inCols();
                 IRecipeSlotBuilder slot = builder.addSlot(
                         RecipeIngredientRole.INPUT,
-                        INPUT_X + col * SLOT_STEP + 1,
-                        INPUT_Y + row * SLOT_STEP + 1);
+                        plan.inX() + col * plan.inStep() + inputOffset,
+                        plan.inY() + row * plan.inStep() + inputOffset);
                 AstralJeiRecipe.SlotEntry entry = inputs.get(i);
                 populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
             }
+            if (inputs.size() > visibleInputCap) {
+                IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.INPUT);
+                for (int i = visibleInputCap; i < inputs.size(); i++) {
+                    AstralJeiRecipe.SlotEntry entry = inputs.get(i);
+                    populateAcceptor(overflow, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                }
+            }
         }
 
-        List<AstralJeiRecipe.OutputEntry> outputs = recipe.outputs();
-        int visibleOutputs = Math.min(outputs.size(), MAX_STD_OUTPUTS);
+        // 2. 放置输出槽（超过 50/40 项时优先使用 JEI 滚动网格，确保全部输出可见且可交互）
+        if (plan.scrollOutputs()) {
+            boolean addedAll = true;
+            for (AstralJeiRecipe.OutputEntry entry : outputs) {
+                try {
+                    IRecipeSlotBuilder slot = builder.addSlot(RecipeIngredientRole.OUTPUT);
+                    populateSlot(slot, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
+                } catch (Throwable t) {
+                    scrollGridSupported = false;
+                    addedAll = false;
+                    break;
+                }
+            }
+            if (addedAll) {
+                return;
+            }
+            // 极端降级：运行时 JEI 不支持滚动网格时退回静态双矩阵上限
+            plan = computeLayout(totalInputs, outputs.size(), false);
+        }
+
+        int outputOffset = plan.mode() == LayoutMode.STANDARD ? 1 : 0;
+        int visibleOutputCap = plan.outputCapacity();
+        int visibleOutputs = Math.min(outputs.size(), visibleOutputCap);
         for (int i = 0; i < visibleOutputs; i++) {
-            int col = i % OUTPUT_COLS;
-            int row = i / OUTPUT_COLS;
+            int col = i % plan.outCols();
+            int row = i / plan.outCols();
             IRecipeSlotBuilder slot = builder.addSlot(
                     RecipeIngredientRole.OUTPUT,
-                    OUTPUT_X + col * SLOT_STEP + 1,
-                    OUTPUT_Y + row * SLOT_STEP + 1);
+                    plan.outX() + col * plan.outStep() + outputOffset,
+                    plan.outY() + row * plan.outStep() + outputOffset);
             AstralJeiRecipe.OutputEntry entry = outputs.get(i);
             populateSlot(slot, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
         }
-        if (outputs.size() > MAX_STD_OUTPUTS) {
+        if (outputs.size() > visibleOutputCap) {
             IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT);
-            for (int i = MAX_STD_OUTPUTS; i < outputs.size(); i++) {
+            for (int i = visibleOutputCap; i < outputs.size(); i++) {
                 AstralJeiRecipe.OutputEntry entry = outputs.get(i);
                 populateAcceptor(overflow, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
             }
         }
+    }
+
+    static LayoutPlan computeLayout(int totalInputs, int totalOutputs, boolean scrollSupported) {
+        int safeIn = Math.max(1, totalInputs);
+        int safeOut = Math.max(1, totalOutputs);
+
+        if (safeIn <= MAX_STD_INPUTS && safeOut <= MAX_STD_OUTPUTS) {
+            return new LayoutPlan(
+                    LayoutMode.STANDARD,
+                    INPUT_COLS, INPUT_ROWS, INPUT_X, INPUT_Y, SLOT_STEP,
+                    OUTPUT_COLS, OUTPUT_ROWS, OUTPUT_X, OUTPUT_Y, SLOT_STEP,
+                    false, 0, 0, 0, 0, 0, 0);
+        }
+
+        if (safeIn > MAX_STD_INPUTS && safeOut <= MAX_MATRIX_OUTPUTS) {
+            return new LayoutPlan(
+                    LayoutMode.INPUT_MATRIX,
+                    MATRIX_COLS, MATRIX_ROWS, MATRIX_X, MATRIX_Y, MATRIX_STEP,
+                    MAX_MATRIX_OUTPUTS, 1, MATRIX_OUT_X, MATRIX_OUT_Y, SLOT_STEP,
+                    false, 0, 0, 0, 0, 100, 1);
+        }
+
+        if (safeIn <= MAX_STD_INPUTS && safeOut <= MAX_OUT_EXP_OUTPUTS) {
+            int inRows = Math.min(OUT_EXP_IN_MAX_ROWS, (safeIn + OUT_EXP_IN_COLS - 1) / OUT_EXP_IN_COLS);
+            int inY = OUT_EXP_TOP_Y + (OUT_EXP_AREA_H - inRows * MATRIX_STEP) / 2;
+            int outRows = Math.min(OUT_EXP_OUT_MAX_ROWS,
+                    Math.max(2, (safeOut + OUT_EXP_OUT_COLS - 1) / OUT_EXP_OUT_COLS));
+            int outY = OUT_EXP_TOP_Y + (OUT_EXP_AREA_H - outRows * MATRIX_STEP) / 2;
+            return new LayoutPlan(
+                    LayoutMode.OUTPUT_EXPANDED,
+                    OUT_EXP_IN_COLS, inRows, OUT_EXP_IN_X, inY, MATRIX_STEP,
+                    OUT_EXP_OUT_COLS, outRows, OUT_EXP_OUT_X, outY, MATRIX_STEP,
+                    false, 0, 0, 0, 0, 0, 0);
+        }
+
+        int needInRows = (safeIn + MATRIX_COLS - 1) / MATRIX_COLS;
+        int needOutRows = (safeOut + MATRIX_COLS - 1) / MATRIX_COLS;
+
+        if (needInRows + needOutRows <= DUAL_SPACIOUS_MAX_ROWS) {
+            int totalH = (needInRows + needOutRows) * MATRIX_STEP + DUAL_SPACIOUS_DIV_H + 2;
+            int inY = MATRIX_Y + (100 - totalH) / 2;
+            int divY = inY + needInRows * MATRIX_STEP + 1;
+            int outY = divY + DUAL_SPACIOUS_DIV_H + 1;
+            return new LayoutPlan(
+                    LayoutMode.DUAL_MATRIX,
+                    MATRIX_COLS, needInRows, MATRIX_X, inY, MATRIX_STEP,
+                    MATRIX_COLS, needOutRows, MATRIX_X, outY, MATRIX_STEP,
+                    false, 0, 0, 0, 0, divY, DUAL_SPACIOUS_DIV_H);
+        }
+
+        if (needInRows + needOutRows == DUAL_MAX_TOTAL_ROWS) {
+            int inY = MATRIX_Y;
+            int divY = inY + needInRows * MATRIX_STEP + 1;
+            int outY = divY + DUAL_COMPACT_DIV_H + 1;
+            return new LayoutPlan(
+                    LayoutMode.DUAL_MATRIX,
+                    MATRIX_COLS, needInRows, MATRIX_X, inY, MATRIX_STEP,
+                    MATRIX_COLS, needOutRows, MATRIX_X, outY, MATRIX_STEP,
+                    false, 0, 0, 0, 0, divY, DUAL_COMPACT_DIV_H);
+        }
+
+        // 输入偏大但输出可在 4 行内完整放下时，优先保证输出全部展示
+        if (needOutRows <= 4) {
+            int inRows = DUAL_MAX_TOTAL_ROWS - needOutRows;
+            int inY = MATRIX_Y;
+            int divY = inY + inRows * MATRIX_STEP + 1;
+            int outY = divY + DUAL_COMPACT_DIV_H + 1;
+            return new LayoutPlan(
+                    LayoutMode.DUAL_MATRIX,
+                    MATRIX_COLS, inRows, MATRIX_X, inY, MATRIX_STEP,
+                    MATRIX_COLS, needOutRows, MATRIX_X, outY, MATRIX_STEP,
+                    false, 0, 0, 0, 0, divY, DUAL_COMPACT_DIV_H);
+        }
+
+        // 超大量输出（>50 项或与多输入共存 >40 项）：上方输入 + 下方 JEI 可滚动输出网格
+        int inRows = safeIn <= MATRIX_COLS ? 1 : 2;
+        int inY = MATRIX_Y;
+        int divY = inY + inRows * MATRIX_STEP + 1;
+        if (scrollSupported) {
+            int divH = inRows == 1 ? 8 : 10;
+            int scrollRows = inRows == 1 ? 4 : 3;
+            int scrollY = inRows == 1 ? 46 : 64;
+            return new LayoutPlan(
+                    LayoutMode.DUAL_MATRIX,
+                    MATRIX_COLS, inRows, MATRIX_X, inY, MATRIX_STEP,
+                    SCROLL_OUT_COLS, scrollRows, MATRIX_X, scrollY, SLOT_STEP,
+                    true, SCROLL_OUT_COLS, scrollRows, MATRIX_X, scrollY, divY, divH);
+        }
+        int outRows = DUAL_MAX_TOTAL_ROWS - inRows;
+        int outY = divY + DUAL_COMPACT_DIV_H + 1;
+        return new LayoutPlan(
+                LayoutMode.DUAL_MATRIX,
+                MATRIX_COLS, inRows, MATRIX_X, inY, MATRIX_STEP,
+                MATRIX_COLS, outRows, MATRIX_X, outY, MATRIX_STEP,
+                false, 0, 0, 0, 0, divY, DUAL_COMPACT_DIV_H);
+    }
+
+    @Override
+    public void createRecipeExtras(IRecipeExtrasBuilder builder, AstralJeiRecipe recipe, IFocusGroup focuses) {
+        if (!isScrollGridSupported()) {
+            return;
+        }
+        int displayedInputs = builder.getRecipeSlots().getSlots(RecipeIngredientRole.INPUT).size();
+        LayoutPlan plan = computeLayout(displayedInputs, recipe.outputs().size(), true);
+        if (!plan.scrollOutputs()) {
+            return;
+        }
+        List<IRecipeSlotDrawable> outputSlots = builder.getRecipeSlots().getSlots(RecipeIngredientRole.OUTPUT);
+        if (outputSlots.isEmpty()) {
+            return;
+        }
+        try {
+            builder.addScrollGridWidget(outputSlots, plan.scrollCols(), plan.scrollRows())
+                    .setPosition(plan.scrollX(), plan.scrollY());
+        } catch (Throwable ignored) {
+            scrollGridSupported = false;
+        }
+    }
+
+    private static boolean isScrollGridSupported() {
+        if (scrollGridSupported != null) {
+            return scrollGridSupported;
+        }
+        try {
+            IRecipeLayoutBuilder.class.getMethod("addSlot", RecipeIngredientRole.class);
+            IRecipeExtrasBuilder.class.getMethod("addScrollGridWidget", List.class, int.class, int.class);
+            scrollGridSupported = true;
+        } catch (Throwable ignored) {
+            scrollGridSupported = false;
+        }
+        return scrollGridSupported;
     }
 
     @Override
@@ -354,6 +511,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         int accent = multiblock ? 0xFFE3B34C : 0xFF38D3E8;
         int accentDim = multiblock ? 0x55E3B34C : 0x5538D3E8;
         int headerBg = multiblock ? 0xFF1A1710 : 0xFF0E1B24;
+        int outputBorder = multiblock ? 0xFF6B5326 : 0xFF225C6A;
 
         // 全息暗色底板与边框
         graphics.fill(0, 0, WIDTH, HEIGHT, 0xFF0C121B);
@@ -377,66 +535,85 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         graphics.drawString(font, tagLabel, WIDTH - tagW - 5, 5, 0xFFB8CADB, false);
 
         int displayedInputs = recipeSlotsView.getSlotViews(RecipeIngredientRole.INPUT).size();
-        boolean matrixMode = displayedInputs > MAX_STD_INPUTS;
+        int totalOutputs = recipe.outputs().size();
+        LayoutPlan plan = computeLayout(displayedInputs, totalOutputs, isScrollGridSupported());
 
-        if (matrixMode) {
-            // 上方 10×5 紧凑输入区底框
-            graphics.fill(MATRIX_X - 1, MATRIX_Y - 1,
-                    MATRIX_X + MATRIX_COLS * MATRIX_STEP + 1,
-                    MATRIX_Y + MATRIX_ROWS * MATRIX_STEP + 1, 0xFF1E3245);
-            graphics.fill(MATRIX_X, MATRIX_Y,
-                    MATRIX_X + MATRIX_COLS * MATRIX_STEP,
-                    MATRIX_Y + MATRIX_ROWS * MATRIX_STEP, 0xFF101824);
-            for (int i = 0; i < displayedInputs && i < MAX_MATRIX_INPUTS; i++) {
-                int sx = MATRIX_X + (i % MATRIX_COLS) * MATRIX_STEP;
-                int sy = MATRIX_Y + (i / MATRIX_COLS) * MATRIX_STEP;
-                graphics.fill(sx, sy, sx + MATRIX_STEP, sy + MATRIX_STEP, 0xFF162231);
+        switch (plan.mode()) {
+            case INPUT_MATRIX -> {
+                drawCompactGrid(graphics, plan.inX(), plan.inY(),
+                        plan.inCols(), plan.inRows(), displayedInputs, 0xFF1E3245);
+                graphics.fill(4, 100, WIDTH - 4, 101, accentDim);
+                drawArrow(graphics, 12, 106, accent, accentDim);
+                graphics.drawString(font, "∞", 4, 107, accent, false);
+
+                int outputCount = Math.min(totalOutputs, MAX_MATRIX_OUTPUTS);
+                for (int i = 0; i < MAX_MATRIX_OUTPUTS; i++) {
+                    int sx = MATRIX_OUT_X - 1 + i * SLOT_STEP;
+                    int sy = MATRIX_OUT_Y - 1;
+                    drawSlotFrame(graphics, sx, sy, i < outputCount, outputBorder);
+                }
             }
-            // 底部分隔线 + 箭头 + 输出槽
-            graphics.fill(4, 100, WIDTH - 4, 101, accentDim);
-            drawArrow(graphics, 12, 106, accent, accentDim);
-            graphics.drawString(font, "∞", 4, 107, accent, false);
-
-            int outputCount = Math.min(recipe.outputs().size(), MAX_MATRIX_OUTPUTS);
-            for (int i = 0; i < MAX_MATRIX_OUTPUTS; i++) {
-                int sx = MATRIX_OUT_X - 1 + i * SLOT_STEP;
-                int sy = MATRIX_OUT_Y - 1;
-                drawSlotFrame(graphics, sx, sy, i < outputCount, multiblock ? 0xFF6B5326 : 0xFF225C6A);
+            case OUTPUT_EXPANDED -> {
+                drawCompactGrid(graphics, plan.inX(), plan.inY(),
+                        plan.inCols(), plan.inRows(), displayedInputs, 0xFF1E3245);
+                drawCompactGrid(graphics, plan.outX(), plan.outY(),
+                        plan.outCols(), plan.outRows(), totalOutputs, outputBorder);
+                drawCompactArrow(graphics, OUT_EXP_ARROW_X, OUT_EXP_ARROW_Y, accent, accentDim);
+                String inf = "∞";
+                int infW = font.width(inf);
+                graphics.drawString(font, inf, OUT_EXP_ARROW_X + (16 - infW) / 2, OUT_EXP_ARROW_Y - 12, accent, false);
             }
-            return;
-        }
+            case DUAL_MATRIX -> {
+                drawCompactGrid(graphics, plan.inX(), plan.inY(),
+                        plan.inCols(), plan.inRows(), displayedInputs, 0xFF1E3245);
+                drawDualDivider(graphics, font, plan.divY(), plan.divHeight(), accent, accentDim);
+                if (plan.scrollOutputs()) {
+                    int scrollH = plan.scrollRows() * SLOT_STEP;
+                    graphics.fill(plan.scrollX() - 1, plan.scrollY() - 1,
+                            plan.scrollX() + SCROLL_OUT_WIDTH + 1, plan.scrollY() + scrollH + 1, outputBorder);
+                    graphics.fill(plan.scrollX(), plan.scrollY(),
+                            plan.scrollX() + SCROLL_OUT_WIDTH, plan.scrollY() + scrollH, 0xFF0E1520);
+                } else {
+                    drawCompactGrid(graphics, plan.outX(), plan.outY(),
+                            plan.outCols(), plan.outRows(), totalOutputs, outputBorder);
+                }
+            }
+            case STANDARD -> {
+                int inputCount = Math.min(displayedInputs, MAX_STD_INPUTS);
+                for (int i = 0; i < MAX_STD_INPUTS; i++) {
+                    int sx = INPUT_X + (i % INPUT_COLS) * SLOT_STEP;
+                    int sy = INPUT_Y + (i / INPUT_COLS) * SLOT_STEP;
+                    drawSlotFrame(graphics, sx, sy, i < inputCount, 0xFF284257);
+                }
 
-        // 常规模式：输入槽底框（4×3）
-        int inputCount = Math.min(displayedInputs, MAX_STD_INPUTS);
-        for (int i = 0; i < MAX_STD_INPUTS; i++) {
-            int sx = INPUT_X + (i % INPUT_COLS) * SLOT_STEP;
-            int sy = INPUT_Y + (i / INPUT_COLS) * SLOT_STEP;
-            drawSlotFrame(graphics, sx, sy, i < inputCount, 0xFF284257);
-        }
+                int outputCount = Math.min(totalOutputs, MAX_STD_OUTPUTS);
+                for (int i = 0; i < MAX_STD_OUTPUTS; i++) {
+                    int sx = OUTPUT_X + (i % OUTPUT_COLS) * SLOT_STEP;
+                    int sy = OUTPUT_Y + (i / OUTPUT_COLS) * SLOT_STEP;
+                    drawSlotFrame(graphics, sx, sy, i < outputCount, outputBorder);
+                }
 
-        // 输出槽底框（3×3）
-        int outputCount = Math.min(recipe.outputs().size(), MAX_STD_OUTPUTS);
-        for (int i = 0; i < MAX_STD_OUTPUTS; i++) {
-            int sx = OUTPUT_X + (i % OUTPUT_COLS) * SLOT_STEP;
-            int sy = OUTPUT_Y + (i / OUTPUT_COLS) * SLOT_STEP;
-            drawSlotFrame(graphics, sx, sy, i < outputCount, multiblock ? 0xFF6B5326 : 0xFF225C6A);
+                drawArrow(graphics, ARROW_X, ARROW_Y, accent, accentDim);
+                String inf = "∞";
+                int infW = font.width(inf);
+                graphics.drawString(font, inf, ARROW_X + (32 - infW) / 2, ARROW_Y - 12, accent, false);
+            }
         }
-
-        // 中央全息进度箭头 + ∞ 标识
-        drawArrow(graphics, ARROW_X, ARROW_Y, accent, accentDim);
-        String inf = "∞";
-        int infW = font.width(inf);
-        graphics.drawString(font, inf, ARROW_X + (32 - infW) / 2, ARROW_Y - 12, accent, false);
     }
 
     @Override
     public void getTooltip(ITooltipBuilder tooltip, AstralJeiRecipe recipe,
                            IRecipeSlotsView recipeSlotsView, double mouseX, double mouseY) {
-        boolean matrixMode = recipeSlotsView.getSlotViews(RecipeIngredientRole.INPUT).size() > MAX_STD_INPUTS;
+        int displayedInputs = recipeSlotsView.getSlotViews(RecipeIngredientRole.INPUT).size();
+        LayoutPlan plan = computeLayout(displayedInputs, recipe.outputs().size(), isScrollGridSupported());
         boolean inHeader = mouseY >= 0 && mouseY <= 17;
-        boolean inArrow = matrixMode
-                ? (mouseX >= 2 && mouseX <= 46 && mouseY >= 100 && mouseY <= HEIGHT)
-                : (mouseX >= 77 && mouseX <= 115 && mouseY >= 36 && mouseY <= 92);
+        boolean inArrow = switch (plan.mode()) {
+            case INPUT_MATRIX -> mouseX >= 2 && mouseX <= 46 && mouseY >= 100 && mouseY <= HEIGHT;
+            case OUTPUT_EXPANDED -> mouseX >= 54 && mouseX <= 75 && mouseY >= 36 && mouseY <= 102;
+            case DUAL_MATRIX -> mouseX >= 6 && mouseX <= WIDTH - 6
+                    && mouseY >= plan.divY() - 1 && mouseY <= plan.divY() + plan.divHeight() + 1;
+            case STANDARD -> mouseX >= 77 && mouseX <= 115 && mouseY >= 36 && mouseY <= 92;
+        };
         if (!inHeader && !inArrow) {
             return;
         }
@@ -446,8 +623,8 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("jei.ae2_lunyi.astral.tooltip.id", recipe.id())
                 .withStyle(ChatFormatting.DARK_GRAY));
-        int maxIn = matrixMode ? MAX_MATRIX_INPUTS : MAX_STD_INPUTS;
-        int maxOut = matrixMode ? MAX_MATRIX_OUTPUTS : MAX_STD_OUTPUTS;
+        int maxIn = plan.inputCapacity();
+        int maxOut = plan.outputCapacity();
         if (recipe.inputs().size() > maxIn) {
             tooltip.add(Component.translatable("jei.ae2_lunyi.astral.tooltip.more_inputs",
                             recipe.inputs().size() - maxIn)
@@ -467,6 +644,22 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         graphics.fill(x + 1, y + 1, x + 17, y + 17, bg);
     }
 
+    private static void drawCompactGrid(GuiGraphics graphics, int x, int y,
+                                        int cols, int rows, int occupiedCount, int borderColor) {
+        int w = cols * MATRIX_STEP;
+        int h = rows * MATRIX_STEP;
+        graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, borderColor);
+        graphics.fill(x, y, x + w, y + h, 0xFF0E1520);
+        int limit = Math.min(occupiedCount, cols * rows);
+        for (int i = 0; i < limit; i++) {
+            int sx = x + (i % cols) * MATRIX_STEP;
+            int sy = y + (i / cols) * MATRIX_STEP;
+            graphics.fill(sx, sy, sx + MATRIX_STEP, sy + MATRIX_STEP, 0xFF162231);
+            graphics.fill(sx, sy, sx + MATRIX_STEP, sy + 1, 0xFF1E2E40);
+            graphics.fill(sx, sy, sx + 1, sy + MATRIX_STEP, 0xFF1E2E40);
+        }
+    }
+
     private static void drawArrow(GuiGraphics graphics, int x, int y, int accent, int dim) {
         // 杆身
         graphics.fill(x + 2, y + 3, x + 23, y + 7, dim);
@@ -476,6 +669,35 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         graphics.fill(x + 25, y + 2, x + 27, y + 8, accent);
         graphics.fill(x + 27, y + 3, x + 29, y + 7, accent);
         graphics.fill(x + 29, y + 4, x + 31, y + 6, accent);
+    }
+
+    private static void drawCompactArrow(GuiGraphics graphics, int x, int y, int accent, int dim) {
+        graphics.fill(x + 1, y + 2, x + 10, y + 6, dim);
+        graphics.fill(x + 1, y + 3, x + 10, y + 5, accent);
+        graphics.fill(x + 10, y, x + 11, y + 8, accent);
+        graphics.fill(x + 11, y + 1, x + 12, y + 7, accent);
+        graphics.fill(x + 12, y + 2, x + 13, y + 6, accent);
+        graphics.fill(x + 13, y + 3, x + 15, y + 5, accent);
+    }
+
+    private static void drawDualDivider(GuiGraphics graphics, Font font, int divY, int divHeight,
+                                        int accent, int dim) {
+        int centerX = WIDTH / 2;
+        if (divHeight < 8) {
+            int lineY = divY + Math.max(0, divHeight / 2);
+            graphics.fill(8, lineY, WIDTH - 8, lineY + 1, dim);
+            graphics.fill(centerX - 8, lineY, centerX + 8, lineY + 1, accent);
+            return;
+        }
+        int midY = divY + divHeight / 2;
+        graphics.fill(8, midY, centerX - 12, midY + 1, dim);
+        graphics.fill(centerX + 12, midY, WIDTH - 8, midY + 1, dim);
+        // 向下小箭头
+        graphics.fill(centerX - 1, midY - 3, centerX + 1, midY, accent);
+        graphics.fill(centerX - 3, midY, centerX + 3, midY + 1, accent);
+        graphics.fill(centerX - 2, midY + 1, centerX + 2, midY + 2, accent);
+        graphics.fill(centerX - 1, midY + 2, centerX + 1, midY + 3, accent);
+        graphics.drawString(font, "∞", centerX - 20, midY - 4, accent, false);
     }
 
     private IIngredientManager activeIngredientManager() {

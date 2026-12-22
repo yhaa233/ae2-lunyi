@@ -89,7 +89,9 @@ public class WheelchairClusterMixin implements SplitCraftingJobs.Cluster {
 
     @Inject(method = "getCoProcessors", at = @At("RETURN"), cancellable = true)
     private void ae2lunyi$applyConfiguredThreads(CallbackInfoReturnable<Integer> cir) {
-        if (ae2lunyi$host != null) {
+        if (ae2lunyi$job && storage == Long.MAX_VALUE) {
+            cir.setReturnValue(Integer.MAX_VALUE);
+        } else if (ae2lunyi$host != null) {
             cir.setReturnValue(ae2lunyi$host.coProcessors());
         } else if (ae2lunyi$job) {
             cir.setReturnValue(Config.getWheelchairCpuThreadsInt());

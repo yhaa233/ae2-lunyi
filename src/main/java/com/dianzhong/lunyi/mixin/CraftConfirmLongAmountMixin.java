@@ -1,14 +1,18 @@
 package com.dianzhong.lunyi.mixin;
 
 import appeng.api.networking.crafting.CalculationStrategy;
+import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.crafting.ICraftingSimulationRequester;
 import appeng.api.stacks.AEKey;
 import appeng.menu.AEBaseMenu;
+import appeng.menu.guisync.GuiSync;
 import appeng.menu.me.crafting.CraftConfirmMenu;
+import com.dianzhong.lunyi.compat.ae2.FastCraftJob;
 import com.dianzhong.lunyi.compat.ae2.LongCraftAmountHelper;
 import com.dianzhong.lunyi.compat.ae2.LongCraftConfirmMenu;
+import com.dianzhong.lunyi.compat.ae2.LunyiAe2PlannerBridge;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,6 +39,30 @@ public abstract class CraftConfirmLongAmountMixin extends AEBaseMenu implements 
 
     @Shadow
     private AEKey whatToCraft;
+
+    @Shadow
+    private Future<ICraftingPlan> job;
+
+    @Unique
+    @GuiSync(31241)
+    private boolean ae2lunyi$lunyiPlanner;
+
+    @Shadow
+    private ICraftingCPU selectedCpu;
+
+    @Unique
+    @GuiSync(31242)
+    private boolean ae2lunyi$unlimitedCpu;
+
+    @Inject(method = "onCPUSelectionChanged", at = @At("TAIL"))
+    private void ae2lunyi$syncCpuType(CallbackInfo ci) {
+        this.ae2lunyi$unlimitedCpu = this.selectedCpu instanceof FastCraftJob;
+    }
+
+    @Override
+    public boolean ae2lunyi$hasUnlimitedCpu() {
+        return this.ae2lunyi$unlimitedCpu;
+    }
 
     @Shadow
     public abstract boolean planJob(AEKey what, int amount, CalculationStrategy strategy);
@@ -69,6 +97,19 @@ public abstract class CraftConfirmLongAmountMixin extends AEBaseMenu implements 
     @Override
     public long ae2lunyi$getLongAmount() {
         return this.ae2lunyi$longAmount;
+    }
+
+    @Override
+    public boolean ae2lunyi$usesLunyiPlanner() {
+        return this.ae2lunyi$lunyiPlanner;
+    }
+
+    // AE2 syncs fields before consuming the job, then clears it while the preview stays open.
+    @Inject(method = "broadcastChanges", at = @At("HEAD"))
+    private void ae2lunyi$syncPlanner(CallbackInfo ci) {
+        if (!this.isClientSide() && this.job != null) {
+            this.ae2lunyi$lunyiPlanner = LunyiAe2PlannerBridge.isLunyiJob(this.job);
+        }
     }
 
     @Inject(method = "planJob", at = @At("HEAD"), require = 0, expect = 0)

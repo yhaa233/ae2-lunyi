@@ -67,13 +67,13 @@ public class Config {
             .comment("是否把「轮椅合成核心」作为 AE2 的合成 CPU 暴露出来（仅当网络里有核心或轮椅时生效）。默认：true")
             .define("wheelchairCpuEnabled", true);
 
-    /** 轮椅合成核心（含拆分 CPU）的并发协同线程上限。 */
+    /** 普通 AE2 拆分任务的并发协同线程上限。 */
     public static final long DEFAULT_WHEELCHAIR_CPU_THREADS = Long.MAX_VALUE;
     public static final long MIN_WHEELCHAIR_CPU_THREADS = 16L;
     public static final long MAX_WHEELCHAIR_CPU_THREADS = Long.MAX_VALUE;
 
     public static final ModConfigSpec.LongValue WHEELCHAIR_CPU_THREADS = BUILDER
-            .comment("轮椅合成核心（以及拆分 CPU 任务）的并发上限。本地批处理最高支持 Long.MAX_VALUE（9.22E），AE2 原生 int 接口自动饱和至 Integer.MAX_VALUE（2.14G）并在 tick 内防溢出。范围：16 ~ 9223372036854775807，默认：9223372036854775807（9.22E）")
+            .comment("轮椅合成核心普通 AE2 拆分任务的并发上限。默认无限，精确订单独立调度。")
             .defineInRange("wheelchairCpuThreads", DEFAULT_WHEELCHAIR_CPU_THREADS,
                     MIN_WHEELCHAIR_CPU_THREADS, MAX_WHEELCHAIR_CPU_THREADS);
 
@@ -155,7 +155,7 @@ public class Config {
         return SPEC.isLoaded() ? YAORI_LOOTING_ENABLED.get() : YAORI_LOOTING_ENABLED.getDefault();
     }
 
-    /** 轮椅合成核心与拆分 CPU 的并发上限（long，最高 Long.MAX_VALUE / 9.22E）。 */
+    /** 普通拆分任务的并发上限。 */
     public static long getWheelchairCpuThreads() {
         long raw = SPEC.isLoaded() ? WHEELCHAIR_CPU_THREADS.get() : DEFAULT_WHEELCHAIR_CPU_THREADS;
         return Math.max(MIN_WHEELCHAIR_CPU_THREADS, Math.min(MAX_WHEELCHAIR_CPU_THREADS, raw));

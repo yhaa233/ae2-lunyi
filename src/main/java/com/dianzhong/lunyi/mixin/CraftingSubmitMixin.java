@@ -170,9 +170,6 @@ public class CraftingSubmitMixin {
         }
 
         switch (outcome) {
-            case SubmitOutcome.InsufficientStorage insufficient -> {
-                return CraftingSubmitResult.CPU_TOO_SMALL;
-            }
             case SubmitOutcome.Busy busy -> {
                 return CraftingSubmitResult.CPU_BUSY;
             }
@@ -220,16 +217,7 @@ public class CraftingSubmitMixin {
             return target != null ? CraftingSubmitResult.INCOMPLETE_PLAN : null;
         }
         if (useAstralCpu) {
-            HolographicCoreAeNode chosen = null;
-            for (var core : grid.getActiveMachines(HolographicCoreAeNode.class)) {
-                if (!core.isIntegrated()) continue;
-                var node = core.getActionableNode();
-                if (node == null || !node.isActive()) continue;
-                if (chosen == null || core.isPrimaryCore()) {
-                    chosen = core;
-                    if (core.isPrimaryCore()) break;
-                }
-            }
+            var chosen = HolographicCoreAeNode.activeJobHost(grid);
             if (chosen != null) {
                 var result = chosen.splitJobs().submit(grid, plan, src, requester);
                 ae2lunyi.LOGGER.info("Astral CPU: AE2 split on {} for {}: {}", chosen.pos(), plan.finalOutput(), result.errorCode());

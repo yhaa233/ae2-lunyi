@@ -212,4 +212,98 @@ class AstralJeiRecipeTest {
         assertEquals("ae2_lunyi:astral_catalysis/minecraft/amethyst_block",
                 category.getRegistryName(amethystRecipe).toString());
     }
+
+    @Test
+    void layoutShowsAllOutputsBeyondNineWithoutClippingOrOverlap() {
+        // 1. 常规配方保持 4×3 输入 + 3×3 输出
+        var std = AstralJeiCategory.computeLayout(12, 9, true);
+        assertEquals(AstralJeiCategory.LayoutMode.STANDARD, std.mode());
+        assertEquals(12, std.inputCapacity());
+        assertEquals(9, std.outputCapacity());
+        assertFalse(std.scrollOutputs());
+
+        // 2. 输出 > 9（如 UFO / 多方块 10..36 项输出）自动切换 6×6 扩展输出模式，全部直接可见
+        for (int outputs : new int[]{10, 12, 16, 24, 36}) {
+            var expanded = AstralJeiCategory.computeLayout(6, outputs, true);
+            assertEquals(AstralJeiCategory.LayoutMode.OUTPUT_EXPANDED, expanded.mode());
+            assertFalse(expanded.scrollOutputs());
+            assertTrue(expanded.inputCapacity() >= 6);
+            assertTrue(expanded.outputCapacity() >= outputs);
+        }
+
+        // 3. 输入 > 12 且输出 <= 7 保持原有 10×5 输入矩阵 + 7 输出栏
+        var inMatrix = AstralJeiCategory.computeLayout(48, 1, true);
+        assertEquals(AstralJeiCategory.LayoutMode.INPUT_MATRIX, inMatrix.mode());
+        assertEquals(50, inMatrix.inputCapacity());
+        assertEquals(7, inMatrix.outputCapacity());
+
+        // 4. 多输入 + 多输出（如 16 输入 + 12 输出、10 输入 + 50 输出）进入双矩阵模式，全部输出可见
+        var dualBoth = AstralJeiCategory.computeLayout(16, 12, true);
+        assertEquals(AstralJeiCategory.LayoutMode.DUAL_MATRIX, dualBoth.mode());
+        assertFalse(dualBoth.scrollOutputs());
+        assertTrue(dualBoth.inputCapacity() >= 16);
+        assertTrue(dualBoth.outputCapacity() >= 12);
+
+        var fiftyOut = AstralJeiCategory.computeLayout(10, 50, true);
+        assertEquals(AstralJeiCategory.LayoutMode.DUAL_MATRIX, fiftyOut.mode());
+        assertFalse(fiftyOut.scrollOutputs());
+        assertTrue(fiftyOut.outputCapacity() >= 50);
+
+        // 5. 超大量输出（> 50 项或与多输入共存 > 40 项）自动启用 JEI 滚动输出网格，支持无限种输出
+        var hugeOut = AstralJeiCategory.computeLayout(4, 72, true);
+        assertEquals(AstralJeiCategory.LayoutMode.DUAL_MATRIX, hugeOut.mode());
+        assertTrue(hugeOut.scrollOutputs());
+        assertEquals(Integer.MAX_VALUE, hugeOut.outputCapacity());
+
+        var hugeBoth = AstralJeiCategory.computeLayout(24, 48, true);
+        assertEquals(AstralJeiCategory.LayoutMode.DUAL_MATRIX, hugeBoth.mode());
+        assertTrue(hugeBoth.scrollOutputs());
+        assertEquals(Integer.MAX_VALUE, hugeBoth.outputCapacity());
+
+        // 6. 穷举校验 1..80 × 1..80：全部边界严格落在 176×122 面板内、输入输出不重叠、且 setRecipe/draw 判定完全幂等
+        for (boolean scrollSupported : new boolean[]{true, false}) {
+            for (int in = 1; in <= 80; in++) {
+                for (int out = 1; out <= 80; out++) {
+                    var plan = AstralJeiCategory.computeLayout(in, out, scrollSupported);
+                    int displayedIn = Math.min(in, plan.inputCapacity());
+                    var drawPlan = AstralJeiCategory.computeLayout(displayedIn, out, scrollSupported);
+                    assertEquals(plan, drawPlan,
+                            "Layout mismatch between setRecipe and draw for in=" + in + ", out=" + out + ", scroll=" + scrollSupported);
+
+                    // 启用滚动支持时，任何数量的输出都不会被截断隐藏
+                    if (scrollSupported) {
+                        assertTrue(plan.outputCapacity() >= out,
+                                "Output truncated for in=" + in + ", out=" + out);
+                    }
+
+                    // 校验输入区域不越界（面板内框 x: 1..175, y: 17..121）
+                    int inRight = plan.inX() + plan.inCols() * plan.inStep();
+                    int inBottom = plan.inY() + plan.inRows() * plan.inStep();
+                    assertTrue(plan.inX() >= 1 && inRight <= AstralJeiCategory.WIDTH - 1,
+                            "Input X out of bounds for in=" + in + ", out=" + out + ": " + plan);
+                    assertTrue(plan.inY() >= 18 && inBottom <= AstralJeiCategory.HEIGHT - 1,
+                            "Input Y out of bounds for in=" + in + ", out=" + out + ": " + plan);
+
+                    // 校验输出区域不越界，且与输入区域完全不重叠
+                    int outLeft = plan.scrollOutputs() ? plan.scrollX() : plan.outX();
+                    int outTop = plan.scrollOutputs() ? plan.scrollY() : plan.outY();
+                    int outRight = plan.scrollOutputs()
+                            ? plan.scrollX() + plan.scrollCols() * 18 + 16
+                            : plan.outX() + plan.outCols() * plan.outStep();
+                    int outBottom = plan.scrollOutputs()
+                            ? plan.scrollY() + plan.scrollRows() * 18
+                            : plan.outY() + plan.outRows() * plan.outStep();
+                    assertTrue(outLeft >= 1 && outRight <= AstralJeiCategory.WIDTH - 1,
+                            "Output X out of bounds for in=" + in + ", out=" + out + ": " + plan);
+                    assertTrue(outTop >= 18 && outBottom <= AstralJeiCategory.HEIGHT - 1,
+                            "Output Y out of bounds for in=" + in + ", out=" + out + ": " + plan);
+
+                    boolean separatedX = inRight < outLeft || outRight < plan.inX();
+                    boolean separatedY = inBottom < outTop || outBottom < plan.inY();
+                    assertTrue(separatedX || separatedY,
+                            "Input and output areas overlap for in=" + in + ", out=" + out + ": " + plan);
+                }
+            }
+        }
+    }
 }

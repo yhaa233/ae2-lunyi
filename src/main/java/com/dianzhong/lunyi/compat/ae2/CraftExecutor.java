@@ -160,10 +160,15 @@ public final class CraftExecutor {
             return new SubmitOutcome.PlanFailed(plan);
         }
 
+        return submitPlanned(grid, output, planBytes, useAstralCpu, plan, cellSession, machine);
+    }
+
+    static SubmitOutcome submitPlanned(IGrid grid, GenericStack output, long planBytes, boolean useAstralCpu,
+                                       CraftPlan plan, MeInfiniteCellBridge.Session cellSession,
+                                       @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
         FastCraftJob job = useAstralCpu
                 ? AstralCpu.pool(grid).reserve(output, planBytes)
                 : WheelchairCpu.pool(grid).reserve(output, planBytes);
-        if (job == null) return new SubmitOutcome.InsufficientStorage();
         boolean queued = false;
         try {
             SubmitOutcome result = extractAndQueue(grid, plan, cellSession, job, machine);

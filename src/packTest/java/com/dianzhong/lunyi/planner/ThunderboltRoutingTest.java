@@ -173,14 +173,14 @@ class ThunderboltRoutingTest {
         jobs.restore();
         refresh.invoke(service);
         assertEquals(2, service.getCpus().stream().filter(ICraftingCPU::isBusy).count());
-        assertEquals(Long.MAX_VALUE - 128, idle.getAvailableStorage());
+        assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
         when(inventory.insert(eq(key), anyLong(), any(), any())).thenAnswer(call -> call.getArgument(1));
         for (int remaining = 1; remaining >= 0; remaining--) {
             assertEquals(1, service.insertIntoCpus(key, 1, Actionable.MODULATE));
             jobs.prune();
             refresh.invoke(service);
             assertEquals(remaining, service.getCpus().stream().filter(ICraftingCPU::isBusy).count());
-            assertEquals(Long.MAX_VALUE - remaining * 64L, idle.getAvailableStorage());
+            assertEquals(Long.MAX_VALUE, idle.getAvailableStorage());
         }
         assertTrue(first.link().isDone());
         assertTrue(second.link().isDone());

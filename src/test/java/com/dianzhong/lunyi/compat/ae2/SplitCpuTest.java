@@ -79,14 +79,17 @@ class SplitCpuTest {
     }
 
     @Test
-    void splitJobsHoldIndependentCapacityUntilTheirOwnDeliveryCompletes() {
+    void concurrentJobsDoNotReduceUnlimitedCapacity() {
         IGrid grid = mock(IGrid.class);
         var pool = WheelchairCpu.pool(grid);
         AEKey key = mock(AEKey.class);
         var large = pool.reserve(new GenericStack(key, 3), Long.MAX_VALUE - 2);
         var small = pool.reserve(new GenericStack(key, 1), 2);
-        assertEquals(0, pool.available().getAvailableStorage());
-        assertNull(pool.reserve(new GenericStack(key, 1), 1));
+        assertEquals(Long.MAX_VALUE, pool.available().getAvailableStorage());
+        assertEquals(Integer.MAX_VALUE, pool.available().getCoProcessors());
+        var extra = pool.reserve(new GenericStack(key, 1), Long.MAX_VALUE);
+        assertTrue(extra.isBusy());
+        extra.cancelJob();
         assertEquals(2, pool.jobs().size());
         assertEquals(Long.MAX_VALUE, WheelchairCpu.pool(mock(IGrid.class)).available().getAvailableStorage());
 
@@ -103,14 +106,14 @@ class SplitCpuTest {
         PendingDeliveries.flush(5, warnings::add);
         assertFalse(small.isBusy());
         assertEquals(1, large.getJobStatus().progress());
-        assertEquals(2, pool.available().getAvailableStorage());
+        assertEquals(Long.MAX_VALUE, pool.available().getAvailableStorage());
         var replacement = pool.reserve(new GenericStack(key, 1), 2);
         large.cancelJob();
         assertTrue(replacement.isBusy());
         assertFalse(large.isBusy());
         PendingDeliveries.flush(10, warnings::add);
         verify(storage).insert(eq(key), eq(2L), eq(Actionable.MODULATE), any());
-        assertEquals(Long.MAX_VALUE - 2, pool.available().getAvailableStorage());
+        assertEquals(Long.MAX_VALUE, pool.available().getAvailableStorage());
         replacement.cancelJob();
         assertEquals(Long.MAX_VALUE, pool.available().getAvailableStorage());
         assertTrue(warnings.isEmpty());
@@ -301,7 +304,6 @@ class SplitCpuTest {
         when(astralCore.isPrimaryCore()).thenReturn(true);
         when(astralCore.pos()).thenReturn(BlockPos.ZERO);
         when(astralCore.level()).thenReturn(level);
-        when(astralCore.unlimitedCapacity()).thenReturn(true);
         when(astralCore.coProcessors()).thenReturn(Integer.MAX_VALUE);
         when(astralCore.jobName(anyLong())).thenAnswer(inv ->
                 net.minecraft.network.chat.Component.translatable("gui.ae2_lunyi.astral_job", (Long) inv.getArgument(0)));

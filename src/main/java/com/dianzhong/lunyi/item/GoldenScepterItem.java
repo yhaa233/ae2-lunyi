@@ -2516,7 +2516,8 @@ public class GoldenScepterItem extends PickaxeItem {
                 }
             }
             if (!cs.structureId().isEmpty()) {
-                lines.add(Component.translatable("item.ae2_lunyi.scepter.creation_selected", cs.structureId())
+                lines.add(Component.translatable("item.ae2_lunyi.scepter.creation_selected",
+                        StructureNameLocalizer.displayName(cs.structureId()))
                         .withStyle(ChatFormatting.GRAY));
             }
             DestructionSettings ds = readDestructionSettings(stack);

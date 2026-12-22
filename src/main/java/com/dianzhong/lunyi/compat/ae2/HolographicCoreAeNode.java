@@ -121,11 +121,6 @@ public final class HolographicCoreAeNode implements IInWorldGridNodeHost, SplitC
     }
 
     @Override
-    public boolean unlimitedCapacity() {
-        return true;
-    }
-
-    @Override
     public int coProcessors() {
         return Integer.MAX_VALUE;
     }
@@ -307,7 +302,21 @@ public final class HolographicCoreAeNode implements IInWorldGridNodeHost, SplitC
         return false;
     }
 
-    /** 检查该 AE2 网络中是否存在已成型且在线的星渊仪全息矩阵核心。 */
+    /** 优先选择在线的主核心来保存和执行拆分任务。 */
+    @Nullable
+    public static HolographicCoreAeNode activeJobHost(IGrid grid) {
+        HolographicCoreAeNode chosen = null;
+        for (var core : grid.getActiveMachines(HolographicCoreAeNode.class)) {
+            if (!core.isIntegrated()) continue;
+            var node = core.getActionableNode();
+            if (node == null || !node.isActive()) continue;
+            if (core.isPrimaryCore()) return core;
+            if (chosen == null) chosen = core;
+        }
+        return chosen;
+    }
+
+    /** 检查该 AE2 网络中是否存在已成型的星渊仪全息矩阵核心。 */
     public static boolean hasActiveAstralCore(@Nullable IGrid grid) {
         if (grid == null) {
             return false;

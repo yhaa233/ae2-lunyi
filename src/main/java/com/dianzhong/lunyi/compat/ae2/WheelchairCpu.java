@@ -34,22 +34,10 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
     }
 
     public static final class Pool {
-        private final java.lang.ref.WeakReference<IGrid> grid;
-        private Pool(IGrid grid) { this.grid = new java.lang.ref.WeakReference<>(grid); }
+        private Pool(IGrid ignored) {}
 
-        private synchronized long availableBytes() {
-            long remaining = freeBytes;
-            var network = grid.get();
-            if (network != null) {
-                for (var core : network.getMachines(com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.class)) {
-                    remaining = core.splitJobs().remaining(remaining);
-                }
-            }
-            return remaining;
-        }
         private final WheelchairCpu available = new WheelchairCpu(this, null, 0, 0);
         private final Set<WheelchairCpu> jobs = new LinkedHashSet<>();
-        private long freeBytes = Long.MAX_VALUE;
         private long nextId = 1;
 
         public synchronized List<WheelchairCpu> jobs() {
@@ -64,18 +52,15 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
             return available == cpu || jobs.contains(cpu);
         }
 
-        @Nullable
         synchronized WheelchairCpu reserve(GenericStack output, long bytes) {
             long needed = Math.max(1, bytes);
-            if (needed > availableBytes()) return null;
             WheelchairCpu cpu = new WheelchairCpu(this, output, needed, nextId++);
-            freeBytes -= needed;
             jobs.add(cpu);
             return cpu;
         }
 
         private synchronized void release(WheelchairCpu cpu) {
-            if (jobs.remove(cpu)) freeBytes += cpu.bytes;
+            jobs.remove(cpu);
         }
     }
 
@@ -146,11 +131,10 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
         pool.release(this);
     }
     @Override public long getAvailableStorage() {
-        synchronized (pool) {
-            return output == null ? pool.availableBytes() : bytes;
-        }
+        // AE2TS treats exactly Long.MAX_VALUE as unlimited, even while other jobs run.
+        return output == null ? Long.MAX_VALUE : bytes;
     }
-    @Override public int getCoProcessors() { return com.dianzhong.lunyi.Config.getWheelchairCpuThreadsInt(); }
+    @Override public int getCoProcessors() { return Integer.MAX_VALUE; }
     @Override public Component getName() {
         return output == null ? Component.translatable("block.ae2_lunyi.wheelchair_cpu")
                 : Component.translatable("gui.ae2_lunyi.split_job", id);

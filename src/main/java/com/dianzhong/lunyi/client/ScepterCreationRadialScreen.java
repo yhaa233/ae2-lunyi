@@ -2,6 +2,7 @@ package com.dianzhong.lunyi.client;
 
 import com.dianzhong.lunyi.item.GoldenScepterItem;
 import com.dianzhong.lunyi.item.GoldenScepterItem.CreationAuthority;
+import com.dianzhong.lunyi.item.StructureNameLocalizer;
 import com.dianzhong.lunyi.network.ScepterCreationConfigPayload;
 import com.dianzhong.lunyi.registry.ModItems;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -274,7 +275,7 @@ public final class ScepterCreationRadialScreen extends Screen {
             }
             case CREATION -> settings.structureId().isEmpty()
                     ? Component.translatable("gui.ae2_lunyi.scepter.right_click_cfg")
-                    : trimText(shortStructureName(settings.structureId()), 8);
+                    : trimText(StructureNameLocalizer.displayName(settings.structureId()), 8);
             case DESTRUCTION -> {
                 var ds = GoldenScepterItem.readDestructionSettings(currentStack());
                 if (ds.hasFullSelection()) {
@@ -339,7 +340,8 @@ public final class ScepterCreationRadialScreen extends Screen {
             }
             case CREATION -> settings.structureId().isEmpty()
                     ? Component.translatable("gui.ae2_lunyi.scepter.creation_empty")
-                    : Component.translatable("gui.ae2_lunyi.scepter.creation_summary", settings.structureId());
+                    : Component.translatable("gui.ae2_lunyi.scepter.creation_summary",
+                            StructureNameLocalizer.displayName(settings.structureId()));
             case DESTRUCTION -> {
                 var ds = GoldenScepterItem.readDestructionSettings(currentStack());
                 String execKey = ClientSettings.keyName(ClientSettings.scepterExecuteKey);

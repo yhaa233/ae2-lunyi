@@ -6,12 +6,12 @@ import appeng.api.networking.crafting.*;
 import appeng.api.networking.events.GridCraftingCpuChange;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
-import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.dianzhong.lunyi.Config;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -28,7 +28,6 @@ public final class SplitCraftingJobs {
         BlockPos pos();
         @Nullable Level level();
         void markHostDirty();
-        boolean unlimitedCapacity();
         int coProcessors();
         Component jobName(long id);
     }
@@ -52,7 +51,6 @@ public final class SplitCraftingJobs {
             @Override public BlockPos pos() { return core.getBlockPos(); }
             @Override public @Nullable Level level() { return core.getLevel(); }
             @Override public void markHostDirty() { core.setChanged(); }
-            @Override public boolean unlimitedCapacity() { return false; }
             @Override public int coProcessors() { return Config.getWheelchairCpuThreadsInt(); }
             @Override public Component jobName(long id) { return Component.translatable("gui.ae2_lunyi.split_job", id); }
             @Override public @Nullable IGridNode getActionableNode() { return core.getActionableNode(); }
@@ -77,14 +75,19 @@ public final class SplitCraftingJobs {
     }
 
     public ICraftingSubmitResult submit(IGrid grid, ICraftingPlan plan, IActionSource source, ICraftingRequester requester) {
-        long bytes = Math.max(1, plan.bytes());
-        if (!host.unlimitedCapacity() && bytes > WheelchairCpu.pool(grid).available().getAvailableStorage()) {
-            return CraftingSubmitResult.CPU_TOO_SMALL;
-        }
+        return submitChild(Math.max(1, plan.bytes()), cpu -> cpu.submitJob(grid, plan, source, requester));
+    }
+
+    // Give AE2TS a real CraftingCpuLogic with its own persistent exact ledger.
+    public ICraftingSubmitResult submitExact(Function<ICraftingCPU, ICraftingSubmitResult> submit) {
+        return submitChild(Long.MAX_VALUE, submit);
+    }
+
+    private ICraftingSubmitResult submitChild(long bytes, Function<? super CraftingCPUCluster, ICraftingSubmitResult> submit) {
         var job = create(++nextId, bytes);
         jobs.add(job);
         try {
-            return job.cpu.submitJob(grid, plan, source, requester);
+            return submit.apply(job.cpu);
         } finally {
             if (drained(job)) jobs.remove(job);
             else changed();
@@ -105,11 +108,6 @@ public final class SplitCraftingJobs {
 
     public void forEach(java.util.function.Consumer<CraftingCPUCluster> action) {
         jobs.forEach(job -> action.accept(job.cpu));
-    }
-
-    public long remaining(long free) {
-        for (var job : jobs) free = Math.max(0, free - job.cpu.getAvailableStorage());
-        return free;
     }
 
     public void save(CompoundTag data, HolderLookup.Provider registries) {

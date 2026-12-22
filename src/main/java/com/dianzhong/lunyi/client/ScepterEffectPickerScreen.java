@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -54,8 +53,8 @@ public final class ScepterEffectPickerScreen extends Screen {
     private static final int[] LEVEL_PRESETS = {1, 5, 20, 100, 255};
     private static final int[] DURATION_PRESETS = {30, 180, 600, GoldenScepterItem.INFINITE_EFFECT_DURATION_SEC};
 
-    private record PotionMeta(String id, String displayName, int color, MobEffectCategory category, String searchKey) {}
-    private record EnchantMeta(String id, String displayName, int vanillaMaxLevel, String searchKey) {}
+    private record PotionMeta(String id, String displayName, int color, MobEffectCategory category, PinyinSearch.Target searchTarget) {}
+    private record EnchantMeta(String id, String displayName, int vanillaMaxLevel, PinyinSearch.Target searchTarget) {}
 
     private final InteractionHand hand;
     private final GoldenScepterItem.CreationSettings initialSettings;
@@ -116,7 +115,7 @@ public final class ScepterEffectPickerScreen extends Screen {
             String idStr = key.toString();
             String name = effect.getDisplayName().getString();
             PotionMeta e = new PotionMeta(idStr, name, effect.getColor(), effect.getCategory(),
-                    (name + " " + idStr).toLowerCase(Locale.ROOT));
+                    PinyinSearch.compile(name, idStr));
             allPotions.add(e);
             potionById.put(idStr, e);
         }
@@ -137,7 +136,7 @@ public final class ScepterEffectPickerScreen extends Screen {
                 String idStr = key.toString();
                 String name = ench.description().getString();
                 EnchantMeta meta = new EnchantMeta(idStr, name, ench.getMaxLevel(),
-                        (name + " " + idStr).toLowerCase(Locale.ROOT));
+                        PinyinSearch.compile(name, idStr));
                 allEnchants.add(meta);
                 enchantById.put(idStr, meta);
             }
@@ -250,29 +249,21 @@ public final class ScepterEffectPickerScreen extends Screen {
     }
 
     private void rebuildFilter(String query) {
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        String[] terms = q.isEmpty() ? new String[0] : q.split("\\s+");
+        String[] terms = PinyinSearch.splitTerms(query);
 
         filteredPotions.clear();
         for (PotionMeta e : allPotions) {
-            if (matchesTerms(e.searchKey, terms)) filteredPotions.add(e);
+            if (PinyinSearch.matchesAll(e.searchTarget, terms)) filteredPotions.add(e);
         }
 
         filteredEnchants.clear();
         for (EnchantMeta e : allEnchants) {
-            if (matchesTerms(e.searchKey, terms)) filteredEnchants.add(e);
+            if (PinyinSearch.matchesAll(e.searchTarget, terms)) filteredEnchants.add(e);
         }
 
         int total = isEnchantTab() ? filteredEnchants.size() : filteredPotions.size();
         int maxScroll = Math.max(0, total - visibleRows());
         leftScroll = Mth.clamp(leftScroll, 0, maxScroll);
-    }
-
-    private static boolean matchesTerms(String haystack, String[] terms) {
-        for (String term : terms) {
-            if (!haystack.contains(term)) return false;
-        }
-        return true;
     }
 
     private int indexOfSelectedEffect(String effectId) {

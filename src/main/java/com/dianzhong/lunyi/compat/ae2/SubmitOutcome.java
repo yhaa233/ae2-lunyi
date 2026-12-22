@@ -13,7 +13,6 @@ public sealed interface SubmitOutcome {
 
     /** The grid has reached its short-term request limit for this output. */
     record Busy() implements SubmitOutcome {}
-    record InsufficientStorage() implements SubmitOutcome {}
 
     /** CraftPlanner2 could not build a valid plan (missing materials or validation errors). */
     record PlanFailed(CraftPlan plan) implements SubmitOutcome {}

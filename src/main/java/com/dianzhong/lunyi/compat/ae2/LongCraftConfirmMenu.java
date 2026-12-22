@@ -11,4 +11,8 @@ public interface LongCraftConfirmMenu {
     boolean ae2lunyi$planLongJob(AEKey what, long amount, CalculationStrategy strategy);
 
     long ae2lunyi$getLongAmount();
+
+    boolean ae2lunyi$usesLunyiPlanner();
+
+    boolean ae2lunyi$hasUnlimitedCpu();
 }
