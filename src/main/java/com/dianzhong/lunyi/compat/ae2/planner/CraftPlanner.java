@@ -4,8 +4,8 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,17 +15,11 @@ import java.util.Set;
 /**
  * 合成规划器（纯计算，不读写网络）。
  * <p>
- * 与旧 {@code expand} 的区别：
- * <ul>
- *   <li>数量按 {@code ceil(需求 / 单次产出)} 计算合成次数，余量记入 {@link Plan#surplus()}；</li>
- *   <li>库存够的部分直接用库存，缺的部分再展开补做；</li>
- *   <li>每个候选样板先校验，失败原因挂在对应材料上；</li>
- *   <li>失败不产生副作用，一次性返回完整明细。</li>
- * </ul>
+ * 已取消深度上限限制，并支持自递归增殖配方与无溢出的大数计算。
  */
 public final class CraftPlanner {
-    /** 展开深度上限，防止配方互相引用导致栈溢出。 */
-    public static final int MAX_DEPTH = 16;
+    /** 展开深度无限制（保留常量名兼容旧引用）。 */
+    public static final int MAX_DEPTH = Integer.MAX_VALUE;
 
     private CraftPlanner() {
     }
@@ -81,33 +75,31 @@ public final class CraftPlanner {
 
     /**
      * 生成规划。
-     *
-     * @param target    目标物品
-     * @param amount    目标数量
-     * @param stock     库存查询（返回现有数量）
-     * @param resolver  候选样板解析器
-     * @param validator 样板校验器
      */
     public static Plan plan(AEKey target, long amount, StockView stock,
                             Resolver resolver, PatternValidator validator) {
         State state = new State(stock, resolver, validator);
-        boolean ok = state.expand(target, amount, new HashSet<>(), 0);
+        boolean ok = state.expand(target, BigInteger.valueOf(amount), new HashSet<>(), 0);
         if (!ok) {
             return Plan.failure(state.toNeeds(), state.errors);
         }
-        // 汇总缺口
         List<Need> missing = new ArrayList<>();
-        for (Map.Entry<AEKey, Long> entry : state.baseNeeds.entrySet()) {
-            long have = stock.count(entry.getKey());
-            if (have < entry.getValue()) {
-                missing.add(new Need(entry.getKey(), entry.getValue(), have,
+        for (Map.Entry<AEKey, BigInteger> entry : state.baseNeeds.entrySet()) {
+            BigInteger have = state.stockBig(entry.getKey());
+            if (have != null && have.compareTo(entry.getValue()) < 0) {
+                missing.add(new Need(entry.getKey(),
+                        CraftPlan.clampToLong(entry.getValue()),
+                        CraftPlan.clampToLong(have),
                         "库存不足"));
             }
         }
         if (!missing.isEmpty() || !state.errors.isEmpty()) {
             return Plan.failure(missing, state.errors);
         }
-        return new Plan(true, state.baseNeeds, state.surplus, state.crafts,
+        return new Plan(true,
+                CraftPlan.clampMapToLong(state.baseNeeds),
+                CraftPlan.clampMapToLong(state.surplus),
+                CraftPlan.clampMapToLong(state.crafts),
                 List.of(), List.of());
     }
 
@@ -123,9 +115,9 @@ public final class CraftPlanner {
         private final Resolver resolver;
         private final PatternValidator validator;
 
-        private final Map<AEKey, Long> baseNeeds = new LinkedHashMap<>();
-        private final Map<AEKey, Long> surplus = new LinkedHashMap<>();
-        private final Map<AEKey, Long> crafts = new LinkedHashMap<>();
+        private final Map<AEKey, BigInteger> baseNeeds = new LinkedHashMap<>();
+        private final Map<AEKey, BigInteger> surplus = new LinkedHashMap<>();
+        private final Map<AEKey, BigInteger> crafts = new LinkedHashMap<>();
         private final List<PlanError> errors = new ArrayList<>();
 
         private State(StockView stock, Resolver resolver, PatternValidator validator) {
@@ -134,49 +126,50 @@ public final class CraftPlanner {
             this.validator = validator;
         }
 
+        private BigInteger stockBig(AEKey key) {
+            if (stock instanceof CraftPlanner2.BigStockView big) {
+                return big.countBig(key);
+            }
+            return BigInteger.valueOf(Math.max(0L, stock.count(key)));
+        }
+
         private List<Need> toNeeds() {
             List<Need> out = new ArrayList<>();
-            for (Map.Entry<AEKey, Long> entry : baseNeeds.entrySet()) {
-                long have = stock.count(entry.getKey());
-                if (have < entry.getValue()) {
-                    out.add(new Need(entry.getKey(), entry.getValue(), have, "库存不足"));
+            for (Map.Entry<AEKey, BigInteger> entry : baseNeeds.entrySet()) {
+                BigInteger have = stockBig(entry.getKey());
+                if (have != null && have.compareTo(entry.getValue()) < 0) {
+                    out.add(new Need(entry.getKey(),
+                            CraftPlan.clampToLong(entry.getValue()),
+                            CraftPlan.clampToLong(have),
+                            "库存不足"));
                 }
             }
             return out;
         }
 
-        /**
-         * 展开一个物品。
-         *
-         * @param what   物品
-         * @param amount 需要多少个（成品数量，不是合成次数）
-         * @param path   当前链路（防环）
-         * @param depth  深度
-         */
-        private boolean expand(AEKey what, long amount, Set<AEKey> path, int depth) {
-            if (depth > MAX_DEPTH) {
-                errors.add(new PlanError(what, "配方嵌套过深"));
-                return false;
-            }
-            if (amount <= 0) {
+        private boolean expand(AEKey what, BigInteger amount, Set<AEKey> path, int depth) {
+            if (amount.signum() <= 0) {
                 return true;
             }
 
-            // 1. 库存要么足够、整份直接用；不够就完全自己重做，不用零散库存
-            // 顶层目标永远重新制作（下单 N 个就做 N 个）；中间材料库存够则整份使用
             if (depth > 0) {
-                long have = stock.count(what);
-                if (have >= amount) {
-                    baseNeeds.merge(what, amount, Long::sum);
+                BigInteger have = stockBig(what);
+                if (have == null || have.compareTo(amount) >= 0) {
+                    baseNeeds.merge(what, amount, BigInteger::add);
                     return true;
                 }
             }
-            long remaining = amount;
+            BigInteger remaining = amount;
 
-            // 2. 选一条可用样板（跳过成环的）
             IPatternDetails pattern = null;
+            BigInteger selfInput = BigInteger.ZERO;
             for (IPatternDetails candidate : resolver.resolve(what)) {
-                if (loops(candidate, path)) {
+                BigInteger candidateSelf = selfInputAmount(candidate, what);
+                if (loopsOther(candidate, what, path)) {
+                    continue;
+                }
+                BigInteger outPer = BigInteger.valueOf(primaryOutput(candidate));
+                if (candidateSelf.signum() > 0 && outPer.compareTo(candidateSelf) <= 0) {
                     continue;
                 }
                 Validation validation = validator.validate(candidate, what);
@@ -186,26 +179,29 @@ public final class CraftPlanner {
                     continue;
                 }
                 pattern = candidate;
+                selfInput = candidateSelf;
                 break;
             }
             if (pattern == null) {
-                // 没有可用样板：剩下的部分记为缺口
-                baseNeeds.merge(what, remaining, Long::sum);
+                baseNeeds.merge(what, remaining, BigInteger::add);
                 return true;
             }
 
-            // 3. 数量：合成次数按单次产出取整，余量记入 surplus
-            long outPerCraft = Math.max(1L, primaryOutput(pattern));
-            long craftCount = ceilDiv(remaining, outPerCraft);
-            crafts.merge(what, craftCount, Long::sum);
-            long leftover = craftCount * outPerCraft - remaining;
-            if (leftover > 0) {
-                surplus.merge(what, leftover, Long::sum);
+            BigInteger outPerCraft = BigInteger.valueOf(Math.max(1L, primaryOutput(pattern)));
+            BigInteger netPerCraft = outPerCraft.subtract(selfInput);
+            BigInteger craftCount = CraftPlanner2.ceilDiv(remaining, netPerCraft);
+            crafts.merge(what, craftCount, BigInteger::add);
+            if (selfInput.signum() > 0) {
+                baseNeeds.merge(what, selfInput, BigInteger::add);
+                surplus.merge(what, selfInput, BigInteger::add);
+            }
+            BigInteger leftover = craftCount.multiply(netPerCraft).subtract(remaining);
+            if (leftover.signum() > 0) {
+                surplus.merge(what, leftover, BigInteger::add);
             }
 
-            // 4. 递归输入
             if (!path.add(what)) {
-                baseNeeds.merge(what, remaining, Long::sum);
+                baseNeeds.merge(what, remaining, BigInteger::add);
                 return true;
             }
             try {
@@ -215,7 +211,12 @@ public final class CraftPlanner {
                         errors.add(new PlanError(what, "样板输入为空"));
                         return false;
                     }
-                    long need = possible[0].amount() * Math.max(1L, input.getMultiplier()) * craftCount;
+                    if (possible[0].what().equals(what)) {
+                        continue; // self-input accounted for via netPerCraft & seed
+                    }
+                    BigInteger need = BigInteger.valueOf(possible[0].amount())
+                            .multiply(BigInteger.valueOf(Math.max(1L, input.getMultiplier())))
+                            .multiply(craftCount);
                     if (!expand(possible[0].what(), need, path, depth + 1)) {
                         return false;
                     }
@@ -226,11 +227,26 @@ public final class CraftPlanner {
             return true;
         }
 
-        private boolean loops(IPatternDetails pattern, Set<AEKey> path) {
+        private static BigInteger selfInputAmount(IPatternDetails pattern, AEKey what) {
+            BigInteger total = BigInteger.ZERO;
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 GenericStack[] possible = input.getPossibleInputs();
-                if (possible.length > 0 && path.contains(possible[0].what())) {
-                    return true;
+                if (possible.length > 0 && what.equals(possible[0].what())) {
+                    total = total.add(BigInteger.valueOf(possible[0].amount())
+                            .multiply(BigInteger.valueOf(Math.max(1L, input.getMultiplier()))));
+                }
+            }
+            return total;
+        }
+
+        private static boolean loopsOther(IPatternDetails pattern, AEKey what, Set<AEKey> path) {
+            for (IPatternDetails.IInput input : pattern.getInputs()) {
+                GenericStack[] possible = input.getPossibleInputs();
+                if (possible.length > 0) {
+                    AEKey k = possible[0].what();
+                    if (!k.equals(what) && path.contains(k)) {
+                        return true;
+                    }
                 }
             }
             return false;

@@ -1,12 +1,19 @@
 package com.dianzhong.lunyi.mixin;
 
 import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.crafting.ICraftingCPU;
+import appeng.api.networking.crafting.ICraftingPlan;
+import appeng.api.networking.crafting.ICraftingSimulationRequester;
+import appeng.api.stacks.AEKey;
 import appeng.me.service.CraftingService;
 import appeng.crafting.CraftingLink;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.dianzhong.lunyi.compat.ae2.LunyiAe2PlannerBridge;
 import com.dianzhong.lunyi.compat.ae2.SplitCraftingJobs;
+import net.minecraft.world.level.Level;
+import java.util.concurrent.Future;
 
 import com.dianzhong.lunyi.Config;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
@@ -103,6 +110,19 @@ public abstract class CraftingServiceMixin {
             result.add(astralPool.available());
         }
         return result.build();
+    }
+
+    @WrapMethod(method = "beginCraftingCalculation")
+    private Future<ICraftingPlan> ae2lunyi$planWithLunyi(
+            Level level,
+            ICraftingSimulationRequester simRequester,
+            AEKey what,
+            long amount,
+            CalculationStrategy strategy,
+            Operation<Future<ICraftingPlan>> original) {
+        Future<ICraftingPlan> fast = LunyiAe2PlannerBridge.tryPlan(
+                this.grid, (CraftingService) (Object) this, level, simRequester, what, amount, strategy);
+        return fast != null ? fast : original.call(level, simRequester, what, amount, strategy);
     }
 
     @Inject(method = "hasCpu", at = @At("HEAD"), cancellable = true)

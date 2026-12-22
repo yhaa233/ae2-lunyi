@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "extendedae_plus"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "extendedae_plus:infinity_biginteger_cell"
+    }
+  ],
+  "result": {
+    "id": "ae2_lunyi:infinite_storage_cell",
+    "count": 1
+  }
+}

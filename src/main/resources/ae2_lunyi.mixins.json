@@ -25,6 +25,7 @@
     "CraftingSubmitMixin",
     "TooltipsMixin",
     "VariantCounterMixin",
+    "NetworkCraftingSimulationStateMixin",
     "InventorySaveMixin",
     "FriendlyByteBufNbtMixin",
     "Ae2ctPlanSummaryCompatMixin",

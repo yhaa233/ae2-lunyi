@@ -97,6 +97,22 @@ public final class PendingDeliveries {
         outputs.forEach((key, amount) -> ENTRIES.add(new Entry(grid, key, amount, null, tick, tick, 0, job)));
     }
 
+    static synchronized void addJobBig(IGrid grid, FastCraftJob job, java.util.Map<AEKey, BigInteger> outputs, long tick) {
+        int count = 0;
+        for (BigInteger amount : outputs.values()) {
+            if (amount != null && amount.signum() > 0) count++;
+        }
+        job.awaiting(count);
+        outputs.forEach((key, amount) -> {
+            if (amount == null || amount.signum() <= 0) return;
+            if (amount.bitLength() <= 63) {
+                ENTRIES.add(new Entry(grid, key, amount.longValueExact(), null, tick, tick, 0, job));
+            } else {
+                ENTRIES.add(new Entry(grid, key, Long.MAX_VALUE, amount, tick, tick, 0, job));
+            }
+        });
+    }
+
     /** 每 tick 调用一次：把这批已经结束的产物写进网络。 */
     public static synchronized void flush(long tick, java.util.function.Consumer<String> log) {
         List<Entry> ready = new ArrayList<>();
@@ -149,9 +165,22 @@ public final class PendingDeliveries {
     private static void flushBigEntry(Entry entry, long tick, java.util.function.Consumer<String> log) {
         BigInteger total = entry.effectiveAmount();
         BigInteger remaining = total;
+        boolean finished = true;
         try {
-            BigInteger direct = insertBigDirectly(entry.grid(), entry.key(), remaining);
-            remaining = remaining.subtract(direct);
+            if (entry.job() != null && remaining.signum() > 0) {
+                long cap = remaining.min(MAX_LONG).longValueExact();
+                long requested = entry.job().requestedPortion(entry.key(), cap);
+                if (requested > 0) {
+                    long sent = entry.job().sendToRequester(entry.key(), requested);
+                    if (sent > 0) {
+                        remaining = remaining.subtract(BigInteger.valueOf(sent));
+                    }
+                }
+            }
+            if (remaining.signum() > 0) {
+                BigInteger direct = insertBigDirectly(entry.grid(), entry.key(), remaining);
+                remaining = remaining.subtract(direct);
+            }
             if (remaining.signum() > 0) {
                 long chunk = remaining.min(MAX_LONG).longValueExact();
                 long fallback = entry.grid().getStorageService().getInventory().insert(entry.key(), chunk,
@@ -163,16 +192,23 @@ public final class PendingDeliveries {
         } catch (RuntimeException e) {
             log.accept("pending big delivery deferred: " + e);
         }
+        BigInteger deliveredBig = total.subtract(remaining);
         if (remaining.signum() > 0) {
-            if (entry.retries() + 1 >= MAX_RETRIES) {
+            if (entry.job() == null && entry.retries() + 1 >= MAX_RETRIES) {
                 log.accept("pending delivery dropped after " + MAX_RETRIES + " retries: " + remaining + "x " + entry.key());
             } else if (remaining.bitLength() <= 63) {
                 ENTRIES.add(new Entry(entry.grid(), entry.key(), remaining.longValueExact(), null, tick, tick,
-                        entry.retries() + 1, null));
+                        entry.retries() + 1, entry.job()));
+                finished = false;
             } else {
                 ENTRIES.add(new Entry(entry.grid(), entry.key(), Long.MAX_VALUE, remaining, tick, tick,
-                        entry.retries() + 1, null));
+                        entry.retries() + 1, entry.job()));
+                finished = false;
             }
+        }
+        if (entry.job() != null) {
+            long deliveredLong = deliveredBig.min(MAX_LONG).longValue();
+            entry.job().onDelivery(entry.key(), deliveredLong, finished);
         }
     }
 

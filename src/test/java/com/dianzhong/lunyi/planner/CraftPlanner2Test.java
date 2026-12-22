@@ -29,14 +29,17 @@ import appeng.api.storage.MEStorage;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftPlan;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftPlanner;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftPlanner2;
 import com.dianzhong.lunyi.compat.ae2.planner.PatternIndex;
 import com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator;
 import com.dianzhong.lunyi.compat.ae2.CraftExecutor;
+import com.dianzhong.lunyi.compat.ae2.MeInfiniteCellBridge;
 import com.dianzhong.lunyi.compat.ae2.PendingDeliveries;
 import com.dianzhong.lunyi.compat.ae2.SubmitOutcome;
 import com.dianzhong.lunyi.compat.ae2.WheelchairCpu;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -566,10 +569,26 @@ class CraftPlanner2Test {
         recipe(t, 1, in(raw, Long.MAX_VALUE));
         stock.put(raw, Long.MAX_VALUE);
 
+        // BigInteger arithmetic never wraps 4 * Long.MAX_VALUE: shortage is detected accurately.
         CraftPlan plan = plan(t, 4);
-
         assertFalse(plan.success());
-        assertFalse(plan.errors().isEmpty());
+        assertFalse(plan.missing().isEmpty());
+
+        // With BigStockView providing exact BigInteger stock (> Long.MAX_VALUE), planning succeeds!
+        BigInteger hugeNeed = BigInteger.valueOf(Long.MAX_VALUE).multiply(BigInteger.valueOf(4));
+        CraftPlanner2.BigStockView bigStock = k -> k.equals(raw) ? hugeNeed : BigInteger.ZERO;
+        CraftPlan bigPlan = CraftPlanner2.plan(new GenericStack(t, 4), 4, bigStock,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(bigPlan.success());
+        assertEquals(hugeNeed, bigPlan.bigBaseNeeds().get(raw));
+
+        // With BigStockView infinite supply (null), planning succeeds with zero overflow!
+        CraftPlanner2.BigStockView infStock = k -> k.equals(raw) ? null : BigInteger.ZERO;
+        CraftPlan infPlan = CraftPlanner2.plan(new GenericStack(t, 4), 4, infStock,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(infPlan.success());
+        assertTrue(infPlan.infiniteNeeds().contains(raw));
+        assertEquals(hugeNeed, infPlan.bigBaseNeeds().get(raw));
     }
 
     @Test
@@ -819,6 +838,325 @@ class CraftPlanner2Test {
             verifyNoMoreInteractions(storage);
         } finally {
             PendingDeliveries.clear();
+        }
+    }
+
+    @Test
+    void selfRecursiveDuplicationRecipeUsesSeedAndConservesMass() {
+        AEKey template = key("netherite_template");
+        AEKey diamond = key("diamond");
+        AEKey netherrack = key("netherrack");
+        recipe(template, 2, in(template, 1), in(diamond, 7), in(netherrack, 1));
+        stock.put(diamond, 10_000L);
+        stock.put(netherrack, 10_000L);
+
+        // Cannot bootstrap from 0 templates
+        CraftPlan zeroSeed = plan(template, 100);
+        assertFalse(zeroSeed.success());
+        assertEquals(List.of(new CraftPlan.Missing(template, 1L, 0L)), zeroSeed.missing());
+
+        // 1 seed template -> 100 crafts -> delivers 101 templates (100 net new + 1 returned seed)
+        stock.put(template, 1L);
+        CraftPlan ok = plan(template, 100);
+        assertTrue(ok.success());
+        assertTrue(ok.hasCycleOrRecursion());
+        assertEquals(100L, n(ok.craftCounts(), template));
+        assertEquals(Map.of(template, 1L, diamond, 700L, netherrack, 100L), ok.baseNeeds());
+        assertEquals(Map.of(template, 101L), ok.deliveries());
+
+        // Non-1:1 self-recursion: 2 seed + 1 quartz -> 5 seed (net +3)
+        table.clear();
+        stock.clear();
+        AEKey seed = key("crystal_seed");
+        AEKey quartz = key("quartz");
+        recipe(seed, 5, in(seed, 2), in(quartz, 1));
+        stock.put(quartz, 100L);
+        stock.put(seed, 1L);
+        CraftPlan shortSeed = plan(seed, 10);
+        assertFalse(shortSeed.success());
+        assertEquals(List.of(new CraftPlan.Missing(seed, 2L, 1L)), shortSeed.missing());
+
+        stock.put(seed, 2L);
+        CraftPlan okBatch = plan(seed, 10);
+        assertTrue(okBatch.success());
+        assertEquals(4L, n(okBatch.craftCounts(), seed));
+        assertEquals(Map.of(seed, 2L, quartz, 4L), okBatch.baseNeeds());
+        assertEquals(Map.of(seed, 14L), okBatch.deliveries());
+    }
+
+    @Test
+    void selfRecursiveIntermediateAndSeedFallbackWorkCorrectly() {
+        // Intermediate self-recursion: target needs 100 template, stock already has 5 template
+        AEKey target = key("netherite_gear");
+        AEKey template = key("template");
+        AEKey diamond = key("diamond");
+        recipe(target, 1, in(template, 100));
+        recipe(template, 2, in(template, 1), in(diamond, 7));
+        stock.put(template, 5L);
+        stock.put(diamond, 10_000L);
+
+        CraftPlan midPlan = plan(target, 1);
+        assertTrue(midPlan.success());
+        assertEquals(95L, n(midPlan.craftCounts(), template));
+        assertEquals(Map.of(template, 5L, diamond, 665L), midPlan.baseNeeds());
+        assertEquals(Map.of(target, 1L), midPlan.deliveries());
+
+        // Zero stock with fallback non-cyclic seed recipe: 10 gold -> 1 template, then duplicate 99 times
+        table.clear();
+        stock.clear();
+        AEKey gold = key("gold");
+        recipe(template, 2, in(template, 1), in(diamond, 7));
+        recipe(template, 1, in(gold, 10));
+        stock.put(gold, 100L);
+        stock.put(diamond, 10_000L);
+
+        CraftPlan bootstrapped = plan(template, 100);
+        assertTrue(bootstrapped.success());
+        assertEquals(100L, n(bootstrapped.craftCounts(), template));
+        assertEquals(Map.of(gold, 10L, diamond, 693L), bootstrapped.baseNeeds());
+        assertEquals(Map.of(template, 100L), bootstrapped.deliveries());
+    }
+
+    @Test
+    void multiStepAmplifyingCyclesSupportAnySeedAndFastForwardHugeOrders() {
+        // 2-step cycle: 1 B + 1 Y -> 2 A, 1 A + 1 X -> 1 B
+        AEKey a = key("a");
+        AEKey b = key("b");
+        AEKey x = key("x");
+        AEKey y = key("y");
+        recipe(a, 2, in(b, 1), in(y, 1));
+        recipe(b, 1, in(a, 1), in(x, 1));
+        stock.put(x, 10_000_000_000L);
+        stock.put(y, 10_000_000_000L);
+
+        // No seed -> fails
+        CraftPlan noSeed = plan(a, 100);
+        assertFalse(noSeed.success());
+        assertFalse(noSeed.missing().isEmpty());
+
+        // Seed with 1 A
+        stock.put(a, 1L);
+        CraftPlan fromA = plan(a, 100);
+        assertTrue(fromA.success());
+        assertTrue(fromA.hasCycleOrRecursion());
+        assertEquals(100L, n(fromA.craftCounts(), a));
+        assertEquals(100L, n(fromA.craftCounts(), b));
+        assertEquals(Map.of(a, 1L, x, 100L, y, 100L), fromA.baseNeeds());
+        assertEquals(Map.of(a, 101L), fromA.deliveries());
+
+        // Seed with 1 B instead of A
+        stock.put(a, 0L);
+        stock.put(b, 1L);
+        CraftPlan fromB = plan(a, 100);
+        assertTrue(fromB.success());
+        assertEquals(100L, n(fromB.craftCounts(), a));
+        assertEquals(100L, n(fromB.craftCounts(), b));
+        assertEquals(Map.of(b, 1L, x, 100L, y, 100L), fromB.baseNeeds());
+        assertEquals(Map.of(a, 100L, b, 1L), fromB.deliveries());
+
+        // Huge order (1 billion) fast-forwards in O(1)
+        stock.put(a, 1L);
+        stock.put(b, 0L);
+        CraftPlan billion = plan(a, 1_000_000_000L);
+        assertTrue(billion.success());
+        assertEquals(1_000_000_000L, n(billion.craftCounts(), a));
+        assertEquals(1_000_000_000L, n(billion.craftCounts(), b));
+        assertEquals(1_000_000_001L, n(billion.deliveries(), a));
+
+        // Non-1:1 ratio amplifying cycle: 2 B + 1 Y -> 5 A, 3 A + 1 X -> 4 B (gain 20/6 > 1)
+        table.clear();
+        stock.clear();
+        recipe(a, 5, in(b, 2), in(y, 1));
+        recipe(b, 4, in(a, 3), in(x, 1));
+        stock.put(a, 3L);
+        stock.put(x, 100L);
+        stock.put(y, 100L);
+        CraftPlan ratioPlan = plan(a, 10);
+        assertTrue(ratioPlan.success());
+        assertEquals(4L, n(ratioPlan.craftCounts(), a));
+        assertEquals(2L, n(ratioPlan.craftCounts(), b));
+        assertEquals(Map.of(a, 3L, x, 2L, y, 4L), ratioPlan.baseNeeds());
+        assertEquals(Map.of(a, 17L), ratioPlan.deliveries());
+
+        // 3-step cycle: C + Z -> 2 A, B + Y -> C, A + X -> B
+        table.clear();
+        stock.clear();
+        AEKey c = key("c");
+        AEKey z = key("z");
+        recipe(a, 2, in(c, 1), in(z, 1));
+        recipe(c, 1, in(b, 1), in(y, 1));
+        recipe(b, 1, in(a, 1), in(x, 1));
+        stock.put(a, 1L);
+        stock.put(x, 1000L);
+        stock.put(y, 1000L);
+        stock.put(z, 1000L);
+        CraftPlan triPlan = plan(a, 50);
+        assertTrue(triPlan.success());
+        assertEquals(50L, n(triPlan.craftCounts(), a));
+        assertEquals(50L, n(triPlan.craftCounts(), b));
+        assertEquals(50L, n(triPlan.craftCounts(), c));
+        assertEquals(Map.of(a, 51L), triPlan.deliveries());
+    }
+
+    @Test
+    void plannerHasNoDefaultNodeOrDepthCap() {
+        // 1,000-node deep chain (far above previous 512 node limit and 16 depth limit)
+        int length = 1000;
+        AEKey[] chain = new AEKey[length];
+        for (int i = 0; i < length; i++) {
+            chain[i] = key("node_" + i);
+        }
+        for (int i = 0; i < length - 1; i++) {
+            recipe(chain[i], 1, in(chain[i + 1], 1));
+        }
+        stock.put(chain[length - 1], 10L);
+
+        CraftPlan deep = plan(chain[0], 5);
+        assertTrue(deep.success());
+        assertEquals(5L, n(deep.baseNeeds(), chain[length - 1]));
+        assertEquals(Map.of(chain[0], 5L), deep.deliveries());
+
+        // Legacy CraftPlanner also handles depth > 16 cleanly
+        int legacyLen = 40;
+        Map<AEKey, List<IPatternDetails>> byOut = new HashMap<>();
+        for (int i = 0; i < legacyLen - 1; i++) {
+            byOut.put(chain[i], List.of(table.get(chain[i]).getFirst().pattern()));
+        }
+        CraftPlanner.Plan legacyPlan = CraftPlanner.plan(
+                chain[0], 2,
+                k -> k.equals(chain[legacyLen - 1]) ? 10L : 0L,
+                k -> byOut.getOrDefault(k, List.of()),
+                (p, item) -> CraftPlanner.Validation.ok()
+        );
+        assertTrue(legacyPlan.success());
+        assertEquals(2L, legacyPlan.baseNeeds().get(chain[legacyLen - 1]));
+    }
+
+    @Test
+    void meInfiniteCellBridgeExpandsIntMaxCapAndSupportsBeyondLongMaxExtraction() {
+        // 1. Expanding Integer.MAX_VALUE cap in AE2 KeyCounter (e.g. ExtendedAE Infinity Cell / AE2 Creative Cell)
+        AEKey cobble = key("cobblestone");
+        MEStorage storage = mock(MEStorage.class);
+        when(storage.extract(eq(cobble), eq(Long.MAX_VALUE), eq(Actionable.SIMULATE), any()))
+                .thenReturn(Long.MAX_VALUE);
+        var counter = new appeng.api.stacks.KeyCounter();
+        counter.add(cobble, Integer.MAX_VALUE);
+
+        MeInfiniteCellBridge.expandInfiniteEntries(storage, IActionSource.empty(), counter);
+        assertEquals(Long.MAX_VALUE, counter.get(cobble));
+
+        // 2. End-to-end CraftExecutor with a mounted infinite-supply cell (class name containing Infinity)
+        // requiring 4 * Long.MAX_VALUE (> Long.MAX_VALUE!) cobblestone!
+        AEKey compressed = key("ultra_compressed_cobble");
+        recipe(compressed, 1, in(cobble, Long.MAX_VALUE));
+
+        Level level = mock(Level.class);
+        IGrid grid = gridWithRecipes(level, storage);
+        var drive = mock(appeng.api.implementations.blockentities.IChestOrDrive.class);
+        var fakeInfCell = new FakeInfinitySupplyCell(cobble);
+        when(drive.isPowered()).thenReturn(true);
+        when(drive.getCellCount()).thenReturn(1);
+        when(drive.getOriginalCellInventory(0)).thenReturn(fakeInfCell);
+        when(grid.getMachines(appeng.api.implementations.blockentities.IChestOrDrive.class)).thenReturn(Set.of(drive));
+        when(storage.insert(eq(compressed), eq(4L), eq(Actionable.MODULATE), any())).thenReturn(4L);
+
+        try (var validation = mockStatic(RecipeValidator.class)) {
+            validation.when(() -> RecipeValidator.check(eq(level), any())).thenReturn(RecipeValidator.Check.OK);
+            var outcome = CraftExecutor.execute(grid, new GenericStack(compressed, 4), null, 64,
+                    PatternIndex.ofCandidates(table));
+            assertInstanceOf(SubmitOutcome.Success.class, outcome);
+            PendingDeliveries.flush(Long.MAX_VALUE, msg -> { throw new AssertionError(msg); });
+            verify(storage).insert(eq(compressed), eq(4L), eq(Actionable.MODULATE), any());
+        } finally {
+            PendingDeliveries.clear();
+            CraftExecutor.clearAll();
+        }
+    }
+
+    @Test
+    void ae2BeginCraftingCalculationPlansAndSubmitsRecursiveRecipeViaLunyiBridge() throws Exception {
+        AEKey template = key("smithing_template");
+        AEKey diamond = key("diamond");
+        recipe(template, 2, in(template, 1), in(diamond, 7));
+
+        Level level = mock(Level.class);
+        MEStorage storage = mock(MEStorage.class);
+        IGrid grid = gridWithRecipes(level, storage);
+        var service = new CraftingService(grid, grid.getStorageService(), mock(IEnergyService.class));
+        when(grid.getCraftingService()).thenReturn(service);
+
+        var selected = table.get(template).getFirst().pattern();
+        var coreProvider = mock(com.dianzhong.lunyi.compat.ae2.CoreCraftingProvider.class);
+        when(coreProvider.getAvailablePatterns()).thenReturn(List.of(selected));
+        when(grid.getMachines(ICraftingProvider.class)).thenReturn(Set.of(coreProvider));
+        service.addGlobalCraftingProvider(coreProvider);
+
+        when(storage.extract(eq(template), anyLong(), eq(Actionable.SIMULATE), any())).thenReturn(1L);
+        when(storage.extract(eq(diamond), anyLong(), eq(Actionable.SIMULATE), any())).thenReturn(1000L);
+        when(storage.extract(eq(template), eq(1L), eq(Actionable.MODULATE), any())).thenReturn(1L);
+        when(storage.extract(eq(diamond), eq(700L), eq(Actionable.MODULATE), any())).thenReturn(700L);
+        when(storage.insert(eq(template), eq(101L), eq(Actionable.MODULATE), any())).thenReturn(101L);
+
+        var simRequester = mock(appeng.api.networking.crafting.ICraftingSimulationRequester.class);
+        when(simRequester.getActionSource()).thenReturn(IActionSource.empty());
+
+        try (var validation = mockStatic(RecipeValidator.class)) {
+            validation.when(() -> RecipeValidator.check(eq(level), any())).thenReturn(RecipeValidator.Check.OK);
+            var future = service.beginCraftingCalculation(
+                    level, simRequester, template, 100L,
+                    appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+            ICraftingPlan aePlan = future.get();
+            assertFalse(aePlan.simulation());
+            assertEquals(100L, aePlan.patternTimes().get(selected));
+            assertEquals(1L, aePlan.usedItems().get(template));
+            assertEquals(700L, aePlan.usedItems().get(diamond));
+
+            var submit = service.submitJob(aePlan, null, null, false, IActionSource.empty());
+            assertTrue(submit.successful());
+            PendingDeliveries.flush(Long.MAX_VALUE, msg -> { throw new AssertionError(msg); });
+            verify(storage).extract(eq(template), eq(1L), eq(Actionable.MODULATE), any());
+            verify(storage).extract(eq(diamond), eq(700L), eq(Actionable.MODULATE), any());
+            verify(storage).insert(eq(template), eq(101L), eq(Actionable.MODULATE), any());
+        } finally {
+            PendingDeliveries.clear();
+            CraftExecutor.clearAll();
+        }
+    }
+
+    /** Minimal stub mimicking ExtendedAE InfinityCellInventory (reports Integer.MAX_VALUE, extracts any long). */
+    private static final class FakeInfinitySupplyCell implements appeng.api.storage.cells.StorageCell {
+        private final AEKey key;
+
+        FakeInfinitySupplyCell(AEKey key) {
+            this.key = key;
+        }
+
+        @Override
+        public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
+            return key.equals(what) ? amount : 0L;
+        }
+
+        @Override
+        public void getAvailableStacks(appeng.api.stacks.KeyCounter out) {
+            out.add(key, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public appeng.api.storage.cells.CellState getStatus() {
+            return appeng.api.storage.cells.CellState.NOT_EMPTY;
+        }
+
+        @Override
+        public double getIdleDrain() {
+            return 0.0;
+        }
+
+        @Override
+        public void persist() {}
+
+        @Override
+        public net.minecraft.network.chat.Component getDescription() {
+            return net.minecraft.network.chat.Component.empty();
         }
     }
 }

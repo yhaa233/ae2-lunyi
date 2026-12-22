@@ -11,6 +11,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -281,6 +285,30 @@ class InfiniteStorageCellTest {
             assertEquals(0L, blackCell.insert(diamond, 5L, Actionable.MODULATE, IActionSource.empty()));
             assertEquals(5L, blackCell.insert(coal, 5L, Actionable.MODULATE, IActionSource.empty()));
             assertEquals(BigInteger.TEN, blackCell.insertBig(coal, BigInteger.TEN, false));
+        }
+    }
+
+    @Test
+    void galaxyHeartCraftingRecipeConvertsExtendedAePlusBigIntCell() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/data/ae2_lunyi/recipe/infinite_storage_cell.json")) {
+            assertNotNull(stream, "infinite_storage_cell.json recipe should exist");
+            JsonObject root = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            assertEquals("minecraft:crafting_shapeless", root.get("type").getAsString());
+            var conditions = root.getAsJsonArray("neoforge:conditions");
+            assertNotNull(conditions);
+            assertEquals(1, conditions.size());
+            assertEquals("neoforge:mod_loaded", conditions.get(0).getAsJsonObject().get("type").getAsString());
+            assertEquals("extendedae_plus", conditions.get(0).getAsJsonObject().get("modid").getAsString());
+
+            var ingredients = root.getAsJsonArray("ingredients");
+            assertEquals(1, ingredients.size());
+            assertEquals("extendedae_plus:infinity_biginteger_cell",
+                    ingredients.get(0).getAsJsonObject().get("item").getAsString());
+
+            var result = root.getAsJsonObject("result");
+            assertEquals("ae2_lunyi:infinite_storage_cell", result.get("id").getAsString());
+            assertEquals(1, result.get("count").getAsInt());
         }
     }
 }

@@ -1,19 +1,25 @@
 package com.dianzhong.lunyi.compat.ae2.planner;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingPlan;
+import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
 import appeng.me.service.CraftingService;
 import com.dianzhong.lunyi.compat.ae2.AstralCraftingProvider;
 import com.dianzhong.lunyi.compat.ae2.CoreCraftingProvider;
 import com.dianzhong.lunyi.compat.ae2.WheelchairProvider;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 
-/** Only the recipes selected by AE2 for this particular order. */
+/** Pattern candidate index for the Lunyi fast planner. */
 public final class PatternIndex {
     public record Candidate(IPatternDetails pattern, AEKey output, long perCraftYield, boolean fromCore) {}
     private final Map<AEKey, List<Candidate>> index;
@@ -23,7 +29,58 @@ public final class PatternIndex {
     }
 
     public static PatternIndex ofCandidates(Map<AEKey, List<Candidate>> candidates) {
-        return new PatternIndex(candidates);
+        Map<AEKey, List<Candidate>> copy = new LinkedHashMap<>(candidates.size() * 2);
+        candidates.forEach((k, v) -> copy.put(k, List.copyOf(v)));
+        return new PatternIndex(copy);
+    }
+
+    /** Build a PatternIndex directly from a collection of decoded patterns (e.g. Wheelchair terminal). */
+    public static PatternIndex ofPatterns(Iterable<IPatternDetails> patterns) {
+        Map<AEKey, List<Candidate>> candidates = new LinkedHashMap<>();
+        List<IPatternDetails> unique = new ArrayList<>();
+        Set<IPatternDetails> seen = new LinkedHashSet<>();
+        for (IPatternDetails pattern : patterns) {
+            if (pattern == null || !seen.add(pattern)) continue;
+            if (!hasConcreteSingleInputs(pattern)) continue;
+            var outputs = pattern.getOutputs();
+            if (outputs.isEmpty()) continue;
+            unique.add(pattern);
+            var primary = outputs.getFirst();
+            candidates.computeIfAbsent(primary.what(), ignored -> new ArrayList<>())
+                    .add(new Candidate(pattern, primary.what(), primary.amount(), true));
+        }
+        addSecondaryOutputs(unique, candidates, false);
+        return ofCandidates(candidates);
+    }
+
+    /**
+     * Build a PatternIndex from all local Lunyi crafting providers currently registered on the grid
+     * ({@link CoreCraftingProvider}, {@link AstralCraftingProvider}, {@link WheelchairProvider}).
+     */
+    public static @Nullable PatternIndex fromGridCoreProviders(IGrid grid, CraftingService service) {
+        if (grid == null || service == null) return null;
+        List<IPatternDetails> collected = new ArrayList<>();
+        Set<IPatternDetails> seen = new LinkedHashSet<>();
+        for (ICraftingProvider provider : grid.getMachines(ICraftingProvider.class)) {
+            if (!isLocalProvider(provider)) continue;
+            collectProviderPatterns(provider, seen, collected);
+        }
+        // Also scan patterns directly referenced by CraftingService in case providers are global (e.g. unit tests)
+        if (collected.isEmpty()) {
+            for (AEKey craftable : service.getCraftables(k -> true)) {
+                for (IPatternDetails pattern : service.getCraftingFor(craftable)) {
+                    if (seen.contains(pattern)) continue;
+                    for (ICraftingProvider provider : service.getProviders(pattern)) {
+                        if (isLocalProvider(provider)) {
+                            if (seen.add(pattern)) collected.add(pattern);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (collected.isEmpty()) return null;
+        return ofPatterns(collected);
     }
 
     /** A mixed or emitted job needs a real AE2 CPU to wait for its physical providers. */
@@ -34,27 +91,106 @@ public final class PatternIndex {
         for (var pattern : plan.patternTimes().keySet()) {
             boolean local = false;
             for (var provider : service.getProviders(pattern)) {
-                if (provider instanceof CoreCraftingProvider || provider instanceof WheelchairProvider
-                        || provider instanceof AstralCraftingProvider) {
+                if (isLocalProvider(provider)) {
                     local = true;
                     break;
                 }
             }
             if (!local) return null;
-            for (var input : pattern.getInputs()) {
-                // AE2 knows which substitution it reserved. The fast planner uses a single concrete input.
-                if (input.getPossibleInputs().length != 1) return null;
-            }
+            if (!hasConcreteSingleInputs(pattern)) return null;
             var outputs = pattern.getOutputs();
             if (outputs.isEmpty()) continue;
             patterns.add(pattern);
             var primary = outputs.getFirst();
             var list = candidates.computeIfAbsent(primary.what(), ignored -> new ArrayList<>());
-            if (!list.isEmpty()) return null;
+            if (!list.isEmpty()) {
+                // Allow multiple patterns for the same output when at least one is recursive/cyclic
+                // (e.g. seed pattern + duplication/cycle pattern); otherwise defer multi-path splits to AE2.
+                boolean allowsMulti = isSelfRecursive(pattern, primary.what())
+                        || list.stream().anyMatch(c -> isSelfRecursive(c.pattern(), primary.what()))
+                        || participatesInCycle(primary.what(), plan.patternTimes().keySet());
+                if (!allowsMulti) {
+                    return null;
+                }
+            }
             list.add(new Candidate(pattern, primary.what(), primary.amount(), true));
         }
         // Index secondary outputs only when no primary pattern already produces that item,
         // so byproduct-returning patterns do not conflict with dedicated seed recipes.
+        if (!addSecondaryOutputs(patterns, candidates, true)) {
+            return null;
+        }
+        return candidates.containsKey(plan.finalOutput().what()) ? ofCandidates(candidates) : null;
+    }
+
+    public static boolean isLocalProvider(@Nullable ICraftingProvider provider) {
+        return provider instanceof CoreCraftingProvider
+                || provider instanceof WheelchairProvider
+                || provider instanceof AstralCraftingProvider;
+    }
+
+    private static void collectProviderPatterns(ICraftingProvider provider,
+                                                Set<IPatternDetails> seen,
+                                                List<IPatternDetails> out) {
+        List<IPatternDetails> available = provider.getAvailablePatterns();
+        if (available == null) return;
+        for (IPatternDetails pattern : available) {
+            if (pattern != null && seen.add(pattern)) {
+                out.add(pattern);
+            }
+        }
+    }
+
+    private static boolean hasConcreteSingleInputs(IPatternDetails pattern) {
+        for (var input : pattern.getInputs()) {
+            if (input.getPossibleInputs().length != 1) return false;
+        }
+        return true;
+    }
+
+    private static boolean isSelfRecursive(IPatternDetails pattern, AEKey primaryKey) {
+        for (var input : pattern.getInputs()) {
+            GenericStack[] possible = input.getPossibleInputs();
+            if (possible.length > 0 && primaryKey.equals(possible[0].what())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean participatesInCycle(AEKey target, Set<IPatternDetails> patterns) {
+        Map<AEKey, List<AEKey>> adj = new LinkedHashMap<>();
+        for (IPatternDetails p : patterns) {
+            var outs = p.getOutputs();
+            if (outs.isEmpty()) continue;
+            AEKey outKey = outs.getFirst().what();
+            List<AEKey> edges = adj.computeIfAbsent(outKey, ignored -> new ArrayList<>());
+            for (var input : p.getInputs()) {
+                GenericStack[] possible = input.getPossibleInputs();
+                if (possible.length > 0) {
+                    edges.add(possible[0].what());
+                }
+            }
+        }
+        Set<AEKey> visited = new LinkedHashSet<>();
+        java.util.Deque<AEKey> queue = new java.util.ArrayDeque<>();
+        for (AEKey next : adj.getOrDefault(target, List.of())) {
+            if (next.equals(target)) return true;
+            if (visited.add(next)) queue.add(next);
+        }
+        while (!queue.isEmpty()) {
+            AEKey cur = queue.poll();
+            for (AEKey next : adj.getOrDefault(cur, List.of())) {
+                if (next.equals(target)) return true;
+                if (visited.add(next)) queue.add(next);
+            }
+        }
+        return false;
+    }
+
+    private static boolean addSecondaryOutputs(List<IPatternDetails> patterns,
+                                               Map<AEKey, List<Candidate>> candidates,
+                                               boolean rejectDuplicateSecondary) {
         Map<AEKey, List<Candidate>> secondary = new LinkedHashMap<>();
         for (var pattern : patterns) {
             var outputs = pattern.getOutputs();
@@ -63,15 +199,19 @@ public final class PatternIndex {
                 var output = outputs.get(i);
                 if (output.what().equals(primaryKey) || candidates.containsKey(output.what())) continue;
                 var list = secondary.computeIfAbsent(output.what(), ignored -> new ArrayList<>());
-                if (!list.isEmpty()) return null;
+                if (rejectDuplicateSecondary && !list.isEmpty()) return false;
                 list.add(new Candidate(pattern, output.what(), output.amount(), true));
             }
         }
         candidates.putAll(secondary);
-        return candidates.containsKey(plan.finalOutput().what()) ? new PatternIndex(candidates) : null;
+        return true;
     }
 
     public List<Candidate> forOutput(AEKey key) {
         return index.getOrDefault(key, List.of());
+    }
+
+    public boolean containsOutput(AEKey key) {
+        return !forOutput(key).isEmpty();
     }
 }

@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -124,6 +125,8 @@ public final class CraftExecutor {
 
         MEStorage storage = grid.getStorageService().getInventory();
         IActionSource source = IActionSource.empty();
+        MeInfiniteCellBridge.Session cellSession = MeInfiniteCellBridge.openSession(grid, storage, source);
+        CraftPlanner2.BigStockView stockView = cellSession::queryStock;
 
         ae2lunyi.LOGGER.debug("WheelchairCpu: planning {} x{}", targetKey, output.amount());
 
@@ -131,7 +134,7 @@ public final class CraftExecutor {
         CraftPlan plan = CraftPlanner2.plan(
                 output,
                 output.amount(),
-                key -> storage.extract(key, Long.MAX_VALUE / 4, Actionable.SIMULATE, source),
+                stockView,
                 index,
                 level,
                 CraftPlanner2.DEFAULT_NODE_LIMIT);
@@ -163,7 +166,7 @@ public final class CraftExecutor {
         if (job == null) return new SubmitOutcome.InsufficientStorage();
         boolean queued = false;
         try {
-            SubmitOutcome result = extractAndQueue(grid, plan, storage, source, job, machine);
+            SubmitOutcome result = extractAndQueue(grid, plan, cellSession, job, machine);
             queued = result instanceof SubmitOutcome.Success;
             return result;
         } finally {
@@ -171,33 +174,33 @@ public final class CraftExecutor {
         }
     }
 
-    private static SubmitOutcome extractAndQueue(IGrid grid, CraftPlan plan, MEStorage storage,
-                                                  IActionSource source, FastCraftJob job,
+    private static SubmitOutcome extractAndQueue(IGrid grid, CraftPlan plan, MeInfiniteCellBridge.Session cellSession,
+                                                  FastCraftJob job,
                                                   @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
-        Map<AEKey, Long> toExtract = plan.baseNeeds();
-        Map<AEKey, Long> extracted = new LinkedHashMap<>();
+        Map<AEKey, BigInteger> toExtract = plan.bigBaseNeeds();
+        Map<AEKey, BigInteger> extracted = new LinkedHashMap<>();
 
-        for (Map.Entry<AEKey, Long> entry : toExtract.entrySet()) {
+        for (Map.Entry<AEKey, BigInteger> entry : toExtract.entrySet()) {
             AEKey key = entry.getKey();
-            long need = entry.getValue();
-            if (need <= 0) continue;
-            long got = storage.extract(key, need, Actionable.MODULATE, source);
-            if (got > 0) extracted.put(key, got);
-            if (got < need) {
+            BigInteger need = entry.getValue();
+            if (need == null || need.signum() <= 0) continue;
+            BigInteger got = cellSession.extractBig(key, need);
+            if (got.signum() > 0) extracted.put(key, got);
+            if (got.compareTo(need) < 0) {
                 // Roll back everything already extracted
-                for (Map.Entry<AEKey, Long> rb : extracted.entrySet()) {
-                    storage.insert(rb.getKey(), rb.getValue(), Actionable.MODULATE, source);
+                for (Map.Entry<AEKey, BigInteger> rb : extracted.entrySet()) {
+                    cellSession.rollbackBig(rb.getKey(), rb.getValue());
                 }
                 String desc = key + " need " + need + " got " + got;
                 ae2lunyi.LOGGER.warn("WheelchairCpu: extraction failed mid-transaction ({}), rolled back", desc);
-                return new SubmitOutcome.MissingMaterials(key, need, got);
+                return new SubmitOutcome.MissingMaterials(key, CraftPlan.clampToLong(need), CraftPlan.clampToLong(got));
             }
         }
 
         // ---- Queue outputs -------------------------------------------------
         long tick = currentTick();
         var link = machine == null ? null : job.connectRequester((appeng.me.service.CraftingService) grid.getCraftingService(), machine);
-        PendingDeliveries.addJob(grid, job, plan.deliveries(), tick);
+        PendingDeliveries.addJobBig(grid, job, plan.bigDeliveries(), tick);
 
         ae2lunyi.LOGGER.debug("WheelchairCpu: crafted {} x{} from {} ingredient types",
                 plan.target().what(), plan.requestedAmount(), toExtract.size());

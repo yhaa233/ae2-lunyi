@@ -1,12 +1,15 @@
 package com.dianzhong.lunyi.compat.ae2;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftPlan;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftPlanner2;
+import com.dianzhong.lunyi.compat.ae2.planner.PatternIndex;
 
 import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.inventories.ISegmentedInventory;
-import appeng.api.inventories.InternalInventory;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
@@ -26,19 +29,18 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 在 AE2 合成终端的基础上，把"下单"换成轮椅自己的分配：
  * <ul>
  *   <li>不排队、不进任何合成 CPU；</li>
- *   <li>按样板仓里的样板<b>递归展开整棵合成树</b>，算出到底需要多少基础材料；</li>
- *   <li>材料够就一次性从 ME 网络扣掉，直接把最终产物塞回网络。</li>
+ *   <li>直接通过 {@link CraftPlanner2} 展开整棵合成树（无深度/节点上限，支持递归与循环配方以及 ME 无限元件）；</li>
+ *   <li>材料够就一次性事务扣料并交付全部产物与余量。</li>
  * </ul>
  * 因为没有中间产物、没有逐个派发，所以容量/并行/分裂都是"无限"的。
  */
@@ -47,9 +49,6 @@ public class WheelchairTermMenu extends CraftingTermMenu {
             .<WheelchairTermMenu, ITerminalHost>create(WheelchairTermMenu::new, ITerminalHost.class)
             .buildUnregistered(net.minecraft.resources.ResourceLocation
                     .fromNamespaceAndPath("ae2_lunyi", "wheelchair_terminal"));
-
-    /** 递归展开的最大深度，防样板互相指向。 */
-    private static final int MAX_DEPTH = 16;
 
     private final Slot keySlot;
     private final Ae2Terminal.Host aeHost;
@@ -96,99 +95,83 @@ public class WheelchairTermMenu extends CraftingTermMenu {
     }
 
     /**
-     * 用样板仓递归合成 1 个目标物品：把整棵树展开成基础材料，一次扣掉，直接把产物入网。
+     * 用样板仓通过 {@link CraftPlanner2} 瞬时合成目标物品（支持递归、循环、大深度、ME 无限元件）。
      */
     private boolean craftOne(AEKey requested) {
-        if (requested == null || this.aeHost == null) {
+        if (requested == null || this.aeHost == null || this.storage == null) {
             return false;
         }
         Level level = this.getPlayer().level();
 
-        // 输出 -> 样板
-        Map<AEKey, IPatternDetails> byOutput = new HashMap<>();
+        List<IPatternDetails> patterns = new ArrayList<>();
         for (ItemStack encoded : new ArrayList<>(this.aeHost.patterns())) {
             if (encoded.isEmpty()) {
                 continue;
             }
             IPatternDetails details = PatternDetailsHelper.decodePattern(encoded, level);
-            if (details == null) {
-                continue;
-            }
-            for (GenericStack out : details.getOutputs()) {
-                byOutput.putIfAbsent(out.what(), details);
+            if (details != null) {
+                patterns.add(details);
             }
         }
-        if (!byOutput.containsKey(requested)) {
-            return false;
-        }
-
-        Map<AEKey, Long> baseNeeds = new HashMap<>();
-        if (!this.expand(requested, 1L, byOutput, baseNeeds, new HashSet<>(), 0)) {
+        PatternIndex index = PatternIndex.ofPatterns(patterns);
+        if (!index.containsOutput(requested)) {
             return false;
         }
 
         IActionSource source = this.getActionSource();
+        IGrid grid = this.aeHost.getActionableNode() != null ? this.aeHost.getActionableNode().getGrid() : null;
+        MeInfiniteCellBridge.Session cellSession = MeInfiniteCellBridge.openSession(grid, this.storage, source);
+        CraftPlanner2.BigStockView stockView = cellSession::queryStock;
 
-        // 材料够不够
-        for (Map.Entry<AEKey, Long> need : baseNeeds.entrySet()) {
-            long have = this.storage.extract(need.getKey(), need.getValue(), Actionable.SIMULATE, source);
-            if (have < need.getValue()) {
+        CraftPlan plan = CraftPlanner2.plan(
+                new GenericStack(requested, 1L),
+                1L,
+                stockView,
+                index,
+                level,
+                CraftPlanner2.DEFAULT_NODE_LIMIT
+        );
+        if (!plan.success()) {
+            return false;
+        }
+
+        // 事务性扣除基础材料（支持无限元件与大数提取，失败回滚）
+        Map<AEKey, BigInteger> extracted = new LinkedHashMap<>();
+        for (Map.Entry<AEKey, BigInteger> need : plan.bigBaseNeeds().entrySet()) {
+            BigInteger qty = need.getValue();
+            if (qty == null || qty.signum() <= 0) continue;
+            BigInteger got = cellSession.extractBig(need.getKey(), qty);
+            if (got.signum() > 0) extracted.put(need.getKey(), got);
+            if (got.compareTo(qty) < 0) {
+                extracted.forEach(cellSession::rollbackBig);
                 return false;
             }
         }
 
-        // 扣材料
-        for (Map.Entry<AEKey, Long> need : baseNeeds.entrySet()) {
-            this.storage.extract(need.getKey(), need.getValue(), Actionable.MODULATE, source);
-        }
-
-        // 出最终产物
-        IPatternDetails pattern = byOutput.get(requested);
-        if (pattern != null) {
-            for (GenericStack out : pattern.getOutputs()) {
-                long inserted = this.storage.insert(out.what(), out.amount(), Actionable.MODULATE, source);
-                long leftover = out.amount() - inserted;
-                if (leftover > 0 && out.what() instanceof AEItemKey itemKey) {
-                    this.getPlayer().getInventory().placeItemBackInInventory(itemKey.toStack((int) leftover));
+        // 交付最终产物与余量
+        BigInteger maxLong = BigInteger.valueOf(Long.MAX_VALUE);
+        for (Map.Entry<AEKey, BigInteger> del : plan.bigDeliveries().entrySet()) {
+            AEKey key = del.getKey();
+            BigInteger remaining = del.getValue();
+            if (remaining == null || remaining.signum() <= 0) continue;
+            if (remaining.compareTo(maxLong) > 0 && grid != null) {
+                PendingDeliveries.addBig(grid, key, remaining, 0L);
+                continue;
+            }
+            while (remaining.signum() > 0) {
+                long chunk = remaining.min(maxLong).longValueExact();
+                long inserted = this.storage.insert(key, chunk, Actionable.MODULATE, source);
+                if (inserted <= 0L) break;
+                remaining = remaining.subtract(BigInteger.valueOf(inserted));
+            }
+            if (remaining.signum() > 0 && key instanceof AEItemKey itemKey) {
+                int drop = (int) Math.min(remaining.longValue(), Integer.MAX_VALUE);
+                if (drop > 0) {
+                    this.getPlayer().getInventory().placeItemBackInInventory(itemKey.toStack(drop));
                 }
             }
         }
-        ae2lunyi.LOGGER.info("Wheelchair crafted {} from {} base ingredients", requested, baseNeeds.size());
-        return true;
-    }
-
-    /**
-     * 递归展开：能由样板合成的就继续往下拆，拆不动的就是基础材料。
-     */
-    private boolean expand(AEKey what, long amount, Map<AEKey, IPatternDetails> byOutput,
-                           Map<AEKey, Long> baseNeeds, Set<AEKey> path, int depth) {
-        if (depth > MAX_DEPTH) {
-            return false;
-        }
-        IPatternDetails pattern = byOutput.get(what);
-        if (pattern == null) {
-            baseNeeds.merge(what, amount, Long::sum);
-            return true;
-        }
-        if (!path.add(what)) {
-            // 样板互相指向，直接当成基础材料，避免死循环
-            baseNeeds.merge(what, amount, Long::sum);
-            return true;
-        }
-        try {
-            for (IPatternDetails.IInput input : pattern.getInputs()) {
-                GenericStack[] possible = input.getPossibleInputs();
-                if (possible.length == 0) {
-                    return false;
-                }
-                long need = possible[0].amount() * input.getMultiplier() * amount;
-                if (!this.expand(possible[0].what(), need, byOutput, baseNeeds, path, depth + 1)) {
-                    return false;
-                }
-            }
-        } finally {
-            path.remove(what);
-        }
+        ae2lunyi.LOGGER.info("Wheelchair crafted {} from {} base ingredients", requested, plan.bigBaseNeeds().size());
         return true;
     }
 
