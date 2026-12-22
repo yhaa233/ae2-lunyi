@@ -10,12 +10,13 @@ import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 星渊仪无限容量神秘农业种子库 + 六阶耕地顺序研究系统的数据模型与持久化容器。
+ * 星渊仪种子库（单种上限 1,000 颗）+ 六阶顺序研究系统的数据模型与持久化容器。
  * <p>
  * 归属于 {@link AstralProjectorBlock.Projector}，同一座星渊仪的 8 个全息矩阵核心共享同一份种子库与研究进度。
  * <ul>
- *   <li>无容量上限，按种子物品 ID 聚合无限堆叠（{@code long} 计数），无需核心方块；</li>
- *   <li>六种耕地研究需从下级耕地按顺序逐级解锁到究极耕地，每种消耗 100 个；</li>
+ *   <li>每种可生长物（种子/树苗/作物）独立堆叠上限为 {@value #MAX_STACK_PER_TYPE} 颗，无需核心方块；</li>
+ *   <li>六阶研究需按顺序逐级解锁，每阶消耗 100 个：安装神秘农业时使用下级→究极六种耕地，
+ *       未安装神秘农业时自动使用原版草方块→泥土→紫水晶块→苔藓块→骨块→干草捆平替；</li>
  *   <li>产出间隔：默认 100t → 80t → 60t → 40t → 20t → 10t → 1t；</li>
  *   <li>产量倍率：默认 100%（1×）→ 400%（4×）→ 800%（8×）→ 1600%（16×）→ 3200%（32×）→ 6400%（64×）→ 12800%（128×）。</li>
  * </ul>
@@ -23,13 +24,14 @@ import org.jetbrains.annotations.Nullable;
 public final class AstralSeedVaultData {
     public static final int BASE_INTERVAL_TICKS = 100;
     public static final int REQ_PER_TIER = 100;
+    public static final long MAX_STACK_PER_TYPE = 1000L;
 
-    public static final int TIER_INFERIUM = 0;    // 下级耕地 -> 400% (4x), 80t
-    public static final int TIER_PRUDENTIUM = 1;  // 初级耕地 -> 800% (8x), 60t
-    public static final int TIER_TERTIUM = 2;     // 中级耕地 -> 1600% (16x), 40t
-    public static final int TIER_IMPERIUM = 3;    // 高级耕地 -> 3200% (32x), 20t
-    public static final int TIER_SUPREMIUM = 4;   // 终极耕地 -> 6400% (64x), 10t
-    public static final int TIER_INSANIUM = 5;    // 究极耕地 -> 12800% (128x), 1t
+    public static final int TIER_INFERIUM = 0;    // 下级耕地 / 草方块 -> 400% (4x), 80t
+    public static final int TIER_PRUDENTIUM = 1;  // 初级耕地 / 泥土 -> 800% (8x), 60t
+    public static final int TIER_TERTIUM = 2;     // 中级耕地 / 紫水晶块 -> 1600% (16x), 40t
+    public static final int TIER_IMPERIUM = 3;    // 高级耕地 / 苔藓块 -> 3200% (32x), 20t
+    public static final int TIER_SUPREMIUM = 4;   // 终极耕地 / 骨块 -> 6400% (64x), 10t
+    public static final int TIER_INSANIUM = 5;    // 究极耕地 / 干草捆 -> 12800% (128x), 1t
     public static final int TIER_COUNT = 6;
 
     public static final String[] FARMLAND_ITEM_IDS = {
@@ -41,21 +43,36 @@ public final class AstralSeedVaultData {
             "mysticalagradditions:insanium_farmland"
     };
 
+    public static final String[] FALLBACK_ITEM_IDS = {
+            "minecraft:grass_block",
+            "minecraft:dirt",
+            "minecraft:amethyst_block",
+            "minecraft:moss_block",
+            "minecraft:bone_block",
+            "minecraft:hay_block"
+    };
+
     private static final int[] TIER_INTERVALS = {80, 60, 40, 20, 10, 1};
     private static final int[] TIER_MULTIPLIERS = {4, 8, 16, 32, 64, 128};
 
-    /** 种子库内同种神秘农业种子的聚合条目（无限堆叠）。 */
+    /** 种子库内同种可生长物（神秘农业种子、树苗、作物种子等）的聚合条目（单种上限 1,000 颗）。 */
     public static final class SeedEntry {
         public final String seedItemId;
         public String essenceItemId;
         public String displayName;
         public long count;
+        public boolean outputSeed;
 
         public SeedEntry(String seedItemId, String essenceItemId, String displayName, long count) {
+            this(seedItemId, essenceItemId, displayName, count, false);
+        }
+
+        public SeedEntry(String seedItemId, String essenceItemId, String displayName, long count, boolean outputSeed) {
             this.seedItemId = seedItemId;
             this.essenceItemId = essenceItemId == null ? "" : essenceItemId;
             this.displayName = displayName == null || displayName.isEmpty() ? seedItemId : displayName;
-            this.count = Math.max(1L, count);
+            this.count = Math.max(1L, Math.min(MAX_STACK_PER_TYPE, count));
+            this.outputSeed = outputSeed;
         }
     }
 
@@ -65,10 +82,14 @@ public final class AstralSeedVaultData {
     private int revision;
 
     public static String farmlandItemId(int tier) {
+        return farmlandItemId(tier, true);
+    }
+
+    public static String farmlandItemId(int tier, boolean mysticalAgricultureLoaded) {
         if (tier < 0 || tier >= TIER_COUNT) {
             return "";
         }
-        return FARMLAND_ITEM_IDS[tier];
+        return mysticalAgricultureLoaded ? FARMLAND_ITEM_IDS[tier] : FALLBACK_ITEM_IDS[tier];
     }
 
     public static int tierIntervalTicks(int tier) {
@@ -163,21 +184,46 @@ public final class AstralSeedVaultData {
         return yieldMultiplier() * 100;
     }
 
-    public void addSeed(String seedItemId, String essenceItemId, String displayName, long count) {
+    /** 放入指定数量的种子（单种上限 {@value #MAX_STACK_PER_TYPE}），返回实际接收的数量。 */
+    public long addSeed(String seedItemId, String essenceItemId, String displayName, long count) {
+        return addSeed(seedItemId, essenceItemId, displayName, count, false);
+    }
+
+    public long addSeed(String seedItemId, String essenceItemId, String displayName, long count,
+                        boolean defaultOutputSeed) {
         if (seedItemId == null || seedItemId.isEmpty() || count <= 0L) {
-            return;
+            return 0L;
         }
         SeedEntry existing = this.seeds.get(seedItemId);
         if (existing != null) {
-            existing.count = saturatingAdd(existing.count, count);
+            long space = MAX_STACK_PER_TYPE - existing.count;
+            if (space <= 0L) {
+                return 0L;
+            }
+            long accepted = Math.min(space, count);
+            existing.count += accepted;
             if ((existing.essenceItemId == null || existing.essenceItemId.isEmpty())
                     && essenceItemId != null && !essenceItemId.isEmpty()) {
                 existing.essenceItemId = essenceItemId;
             }
-        } else {
-            this.seeds.put(seedItemId, new SeedEntry(seedItemId, essenceItemId, displayName, count));
+            markChanged();
+            return accepted;
         }
+        long accepted = Math.min(MAX_STACK_PER_TYPE, count);
+        this.seeds.put(seedItemId,
+                new SeedEntry(seedItemId, essenceItemId, displayName, accepted, defaultOutputSeed));
         markChanged();
+        return accepted;
+    }
+
+    public boolean toggleOutputSeed(String seedItemId) {
+        SeedEntry entry = this.seeds.get(seedItemId);
+        if (entry == null) {
+            return false;
+        }
+        entry.outputSeed = !entry.outputSeed;
+        markChanged();
+        return true;
     }
 
     @Nullable
@@ -252,6 +298,7 @@ public final class AstralSeedVaultData {
             st.putString("essenceId", entry.essenceItemId);
             st.putString("name", entry.displayName);
             st.putLong("count", entry.count);
+            st.putBoolean("output_seed", entry.outputSeed);
             seedList.add(st);
         }
         root.put("seeds", seedList);
@@ -282,8 +329,9 @@ public final class AstralSeedVaultData {
             }
             String essenceId = st.getString("essenceId");
             String name = st.getString("name");
-            long count = Math.max(1L, st.getLong("count"));
-            this.seeds.put(seedId, new SeedEntry(seedId, essenceId, name, count));
+            long count = Math.max(1L, Math.min(MAX_STACK_PER_TYPE, st.getLong("count")));
+            boolean outputSeed = st.contains("output_seed") && st.getBoolean("output_seed");
+            this.seeds.put(seedId, new SeedEntry(seedId, essenceId, name, count, outputSeed));
         }
         this.revision++;
     }

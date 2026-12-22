@@ -192,5 +192,24 @@ class AstralJeiRecipeTest {
         assertTrue(catalysisRecipes.stream().anyMatch(r ->
                 "minecraft:amethyst_block".equals(r.blockItemId())
                         && "minecraft:amethyst_shard".equals(r.crystalItemId())));
+
+        // 物质聚合器在 JEI 中对应奇点与物质球两条独立注册名，互不冲突
+        var guiHelper = org.mockito.Mockito.mock(mezz.jei.api.helpers.IGuiHelper.class);
+        var category = new AstralCatalysisJeiCategory(guiHelper);
+        var singularityRecipe = new AstralCatalysisJeiCategory.CatalysisRecipe(
+                com.dianzhong.lunyi.block.AstralCatalysisData.ITEM_CONDENSER,
+                com.dianzhong.lunyi.block.AstralCatalysisData.ITEM_SINGULARITY);
+        var matterBallRecipe = new AstralCatalysisJeiCategory.CatalysisRecipe(
+                com.dianzhong.lunyi.block.AstralCatalysisData.ITEM_CONDENSER,
+                com.dianzhong.lunyi.block.AstralCatalysisData.ITEM_MATTER_BALL);
+        var amethystRecipe = new AstralCatalysisJeiCategory.CatalysisRecipe(
+                "minecraft:amethyst_block", "minecraft:amethyst_shard");
+        assertNotEquals(category.getRegistryName(singularityRecipe), category.getRegistryName(matterBallRecipe));
+        assertEquals("ae2_lunyi:astral_catalysis/ae2/condenser/ae2/singularity",
+                category.getRegistryName(singularityRecipe).toString());
+        assertEquals("ae2_lunyi:astral_catalysis/ae2/condenser/ae2/matter_ball",
+                category.getRegistryName(matterBallRecipe).toString());
+        assertEquals("ae2_lunyi:astral_catalysis/minecraft/amethyst_block",
+                category.getRegistryName(amethystRecipe).toString());
     }
 }

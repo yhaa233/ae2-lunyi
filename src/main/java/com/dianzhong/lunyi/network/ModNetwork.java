@@ -460,5 +460,6 @@ public final class ModNetwork {
                                 );
                             }
                         }));
+        Ae2Compat.registerNetworkPayloads(event);
     }
 }

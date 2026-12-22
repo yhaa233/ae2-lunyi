@@ -11,6 +11,8 @@ import com.dianzhong.lunyi.block.PrismPartBlock;
 import com.dianzhong.lunyi.block.HolographicCoreBlock;
 import com.dianzhong.lunyi.block.WheelchairCpuBlock;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
+import com.dianzhong.lunyi.block.Yhaa233DollBlock;
+import com.dianzhong.lunyi.item.Yhaa233DollItem;
 
 import java.util.List;
 
@@ -49,6 +51,28 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> WHEELCHAIR_CPU_ITEM =
             ae2lunyi.ITEMS.registerSimpleBlockItem("wheelchair_cpu", WHEELCHAIR_CPU);
+
+    public static final DeferredHolder<Block, Yhaa233DollBlock> YHAA233_DOLL =
+            BLOCKS.register("yhaa233_doll", () -> new Yhaa233DollBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.WOOL)
+                    .sound(SoundType.WOOL)
+                    .strength(0.5F, 1.0F)
+                    .noOcclusion()));
+    public static final DeferredItem<Yhaa233DollItem> YHAA233_DOLL_ITEM =
+            ae2lunyi.ITEMS.register("yhaa233_doll", () -> new Yhaa233DollItem(YHAA233_DOLL.get(), false));
+    public static final DeferredHolder<Block, Yhaa233DollBlock> YHAA233_WHEELCHAIR_DOLL =
+            BLOCKS.register("yhaa233_wheelchair_doll", () -> new Yhaa233DollBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.WOOL)
+                    .sound(SoundType.WOOL)
+                    .strength(0.5F, 1.0F)
+                    .noOcclusion()));
+    public static final DeferredItem<Yhaa233DollItem> YHAA233_WHEELCHAIR_DOLL_ITEM =
+            ae2lunyi.ITEMS.register("yhaa233_wheelchair_doll",
+                    () -> new Yhaa233DollItem(YHAA233_WHEELCHAIR_DOLL.get(), true));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Yhaa233DollBlock.DollBlockEntity>> YHAA233_DOLL_BE =
+            BLOCK_ENTITIES.register("yhaa233_doll", () -> BlockEntityType.Builder
+                    .of(Yhaa233DollBlock.DollBlockEntity::new, YHAA233_DOLL.get(), YHAA233_WHEELCHAIR_DOLL.get())
+                    .build(null));
 
     public static final DeferredHolder<Block, HolographicCoreBlock> HOLOGRAPHIC_CORE =
             BLOCKS.register("holographic_core", () -> new HolographicCoreBlock(

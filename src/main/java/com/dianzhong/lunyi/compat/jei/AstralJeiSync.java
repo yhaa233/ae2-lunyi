@@ -3,6 +3,7 @@ package com.dianzhong.lunyi.compat.jei;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralResearchData;
 import com.dianzhong.lunyi.compat.CreatIdCompat;
+import com.dianzhong.lunyi.compat.ae2.planner.Ae2EntropyPatterns;
 import com.dianzhong.lunyi.compat.ae2.planner.Ae2csGrowthPatterns;
 import com.dianzhong.lunyi.network.AstralJeiRecipesPayload;
 import com.dianzhong.lunyi.recipe.ResearchLockedShapedRecipe;
@@ -83,9 +84,9 @@ public final class AstralJeiSync {
             loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
             hasCreatIdSnapshot = true;
         } else if (!hasCache && !fromRemotePayload) {
-            List<AstralJeiRecipe> ae2cs = Ae2csGrowthPatterns.collectJeiRecipes();
-            if (!ae2cs.isEmpty()) {
-                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), ae2cs), false);
+            List<AstralJeiRecipe> extras = collectExtraNormalRecipes();
+            if (!extras.isEmpty()) {
+                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), extras), false);
             }
         }
         if (!hasCache) {
@@ -385,9 +386,9 @@ public final class AstralJeiSync {
             return;
         }
         if (!hasCache && !fromRemotePayload) {
-            List<AstralJeiRecipe> ae2cs = Ae2csGrowthPatterns.collectJeiRecipes();
-            if (!ae2cs.isEmpty()) {
-                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), ae2cs), false);
+            List<AstralJeiRecipe> extras = collectExtraNormalRecipes();
+            if (!extras.isEmpty()) {
+                loadFromSplit(new AstralJeiRecipe.SplitResult(List.of(), extras), false);
             } else {
                 return;
             }
@@ -408,9 +409,23 @@ public final class AstralJeiSync {
         fromRemotePayload = remote;
     }
 
-    /** 将 AE2 Crystal Science 晶体催生仓（种子 → 高纯水晶）配方合并进星渊仪普通配方列表。 */
+    /** 将 AE2 Crystal Science 晶体催生仓与 AE2 熵变机械臂配方合并进星渊仪普通配方列表。 */
     static List<AstralJeiRecipe> appendAe2csGrowthRecipes(List<AstralJeiRecipe> normal) {
-        return appendExtraRecipes(normal, Ae2csGrowthPatterns.collectJeiRecipes());
+        return appendExtraRecipes(normal, collectExtraNormalRecipes());
+    }
+
+    private static List<AstralJeiRecipe> collectExtraNormalRecipes() {
+        List<AstralJeiRecipe> ae2cs = Ae2csGrowthPatterns.collectJeiRecipes();
+        List<AstralJeiRecipe> entropy = List.of();
+        try {
+            var mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc != null && mc.level != null) {
+                entropy = Ae2EntropyPatterns.collectJeiRecipes(mc.level);
+            }
+        } catch (Throwable ignored) {
+            // 无客户端运行时（如单元测试）跳过
+        }
+        return appendExtraRecipes(ae2cs, entropy);
     }
 
     static List<AstralJeiRecipe> appendExtraRecipes(List<AstralJeiRecipe> base, List<AstralJeiRecipe> extra) {

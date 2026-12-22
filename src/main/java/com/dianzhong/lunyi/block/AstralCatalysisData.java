@@ -42,19 +42,43 @@ public final class AstralCatalysisData {
 
     public static final String ITEM_ACCELERATOR = "ae2:growth_accelerator";
     public static final String ITEM_COLLAPSE_MATRIX = "ae2lt:lightning_collapse_matrix";
+    public static final String ITEM_CONDENSER = "ae2:condenser";
+    public static final String ITEM_SINGULARITY = "ae2:singularity";
+    public static final String ITEM_MATTER_BALL = "ae2:matter_ball";
 
-    /** 催化仓内同种水晶块的聚合条目（单种上限 1000 个）。 */
+    /** 催化仓内同种水晶块/物质聚合器的聚合条目（单种上限 1000 个）。 */
     public static final class CrystalEntry {
         public final String blockItemId;
         public String crystalItemId;
         public String displayName;
         public int count;
+        /** 仅对物质聚合器（{@value #ITEM_CONDENSER}）生效：false = 奇点（默认），true = 物质球。 */
+        public boolean outputMatterBall;
 
         public CrystalEntry(String blockItemId, String crystalItemId, String displayName, int count) {
+            this(blockItemId, crystalItemId, displayName, count, false);
+        }
+
+        public CrystalEntry(String blockItemId, String crystalItemId, String displayName, int count,
+                            boolean outputMatterBall) {
             this.blockItemId = blockItemId;
-            this.crystalItemId = crystalItemId == null ? "" : crystalItemId;
+            this.outputMatterBall = ITEM_CONDENSER.equals(blockItemId) && outputMatterBall;
+            this.crystalItemId = ITEM_CONDENSER.equals(blockItemId)
+                    ? (this.outputMatterBall ? ITEM_MATTER_BALL : ITEM_SINGULARITY)
+                    : (crystalItemId == null ? "" : crystalItemId);
             this.displayName = displayName == null || displayName.isEmpty() ? blockItemId : displayName;
             this.count = Math.max(1, Math.min(MAX_STACK_PER_TYPE, count));
+        }
+
+        public boolean isMatterCondenser() {
+            return ITEM_CONDENSER.equals(this.blockItemId);
+        }
+
+        public String effectiveOutputId() {
+            if (isMatterCondenser()) {
+                return this.outputMatterBall ? ITEM_MATTER_BALL : ITEM_SINGULARITY;
+            }
+            return this.crystalItemId;
         }
     }
 
@@ -166,7 +190,9 @@ public final class AstralCatalysisData {
             }
             int accepted = Math.min(space, amount);
             existing.count += accepted;
-            if ((existing.crystalItemId == null || existing.crystalItemId.isEmpty())
+            if (existing.isMatterCondenser()) {
+                existing.crystalItemId = existing.effectiveOutputId();
+            } else if ((existing.crystalItemId == null || existing.crystalItemId.isEmpty())
                     && crystalItemId != null && !crystalItemId.isEmpty()) {
                 existing.crystalItemId = crystalItemId;
             }
@@ -177,6 +203,21 @@ public final class AstralCatalysisData {
         this.crystals.put(blockItemId, new CrystalEntry(blockItemId, crystalItemId, displayName, accepted));
         markChanged();
         return accepted;
+    }
+
+    /** 切换物质聚合器产出模式（奇点 ↔ 物质球），仅对 {@value #ITEM_CONDENSER} 生效；返回是否切换成功。 */
+    public boolean toggleCondenserOutput(String blockItemId) {
+        if (!ITEM_CONDENSER.equals(blockItemId)) {
+            return false;
+        }
+        CrystalEntry entry = this.crystals.get(blockItemId);
+        if (entry == null) {
+            return false;
+        }
+        entry.outputMatterBall = !entry.outputMatterBall;
+        entry.crystalItemId = entry.effectiveOutputId();
+        markChanged();
+        return true;
     }
 
     @Nullable
@@ -255,9 +296,12 @@ public final class AstralCatalysisData {
         for (CrystalEntry entry : this.crystals.values()) {
             CompoundTag ct = new CompoundTag();
             ct.putString("blockId", entry.blockItemId);
-            ct.putString("crystalId", entry.crystalItemId);
+            ct.putString("crystalId", entry.effectiveOutputId());
             ct.putString("name", entry.displayName);
             ct.putInt("count", entry.count);
+            if (entry.outputMatterBall) {
+                ct.putBoolean("outputMatterBall", true);
+            }
             list.add(ct);
         }
         root.put("crystals", list);
@@ -289,7 +333,8 @@ public final class AstralCatalysisData {
             String crystalId = ct.getString("crystalId");
             String name = ct.getString("name");
             int count = Math.max(1, Math.min(MAX_STACK_PER_TYPE, ct.getInt("count")));
-            this.crystals.put(blockId, new CrystalEntry(blockId, crystalId, name, count));
+            boolean outputMatterBall = ITEM_CONDENSER.equals(blockId) && ct.getBoolean("outputMatterBall");
+            this.crystals.put(blockId, new CrystalEntry(blockId, crystalId, name, count, outputMatterBall));
         }
         this.revision++;
     }

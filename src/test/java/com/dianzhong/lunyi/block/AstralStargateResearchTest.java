@@ -139,9 +139,11 @@ class AstralStargateResearchTest {
         when(player.level()).thenReturn(level);
         when(level.isClientSide()).thenReturn(true);
 
-        assertFalse(menu.isAnyBiologyModAvailable());
+        assertTrue(menu.isAnyBiologyModAvailable());
         assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_TAB_RESEARCH));
         assertTrue(menu.isAnyResearchTabActive());
+        assertTrue(menu.isSeedResearchTabActive());
+        assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_RESEARCH_STARGATE));
         assertTrue(menu.isStargateResearchTabActive());
 
         // 安装双可选模组后仍可切换到星门跃迁研究

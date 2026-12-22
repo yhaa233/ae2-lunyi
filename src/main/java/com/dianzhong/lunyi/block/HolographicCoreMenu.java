@@ -4,6 +4,9 @@ import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
 import com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge;
 import com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge;
 import com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge;
+import com.dianzhong.lunyi.compat.mobs.MobEggLootBridge;
+import com.dianzhong.lunyi.compat.neural.HostileNeuralBridge;
+import com.dianzhong.lunyi.compat.seeds.GrowableSeedBridge;
 import com.dianzhong.lunyi.compat.seeds.MysticalAgricultureBridge;
 import com.dianzhong.lunyi.network.AstralBiologyActionPayload;
 import com.dianzhong.lunyi.network.AstralBiologySyncPayload;
@@ -62,11 +65,15 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int SUBTAB_STARGATE = 2;
     public static final int SUBTAB_CATALYSIS = 3;
     public static final int SUBTAB_EXTRACTION = 4;
+    public static final int SUBTAB_NEURAL = 5;
+    public static final int SUBTAB_MOBS = 6;
 
     public static final int CORE_SLOT_BEES = 0;
     public static final int CORE_SLOT_SEEDS = 1;
     public static final int CORE_SLOT_CATALYSIS = 2;
     public static final int CORE_SLOT_EXTRACTION = 3;
+    public static final int CORE_SLOT_NEURAL = 4;
+    public static final int CORE_SLOT_MOBS = 5;
 
     public static final int BTN_TAB_OVERVIEW = 0;
     public static final int BTN_TAB_PATTERNS = 1;
@@ -85,7 +92,11 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int BTN_BIO_EXTRACTION = 26;
     public static final int BTN_RESEARCH_CRYSTAL = 27;
     public static final int BTN_RESEARCH_EXTRACTION = 28;
+    public static final int BTN_BIO_NEURAL = 29;
     public static final int BTN_DISMANTLE = 30;
+    public static final int BTN_RESEARCH_NEURAL = 31;
+    public static final int BTN_BIO_MOBS = 32;
+    public static final int BTN_RESEARCH_MOBS = 33;
 
     public static final int VAULT_COLS = 9;
     public static final int VAULT_ROWS = 4;
@@ -102,6 +113,10 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int SEED_INPUT_Y = 51;
     public static final int CATALYSIS_INPUT_X = 14;
     public static final int CATALYSIS_INPUT_Y = 51;
+    public static final int NEURAL_INPUT_X = 14;
+    public static final int NEURAL_INPUT_Y = 51;
+    public static final int MOB_INPUT_X = 14;
+    public static final int MOB_INPUT_Y = 51;
     public static final int FLOWER_COLS = 9;
     public static final int FLOWER_ROWS = 2;
     public static final int FLOWER_PAGE_SIZE = FLOWER_COLS * FLOWER_ROWS;
@@ -124,6 +139,10 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int EXTRACTION_CORE_SLOT = CATALYSIS_CORE_SLOT + 1;
     public static final int EXTRACTION_SLOT_START = EXTRACTION_CORE_SLOT + 1;
     public static final int EXTRACTION_SLOT_END = EXTRACTION_SLOT_START + AstralExtractionData.CATALYST_SLOTS;
+    public static final int NEURAL_INPUT_SLOT_INDEX = EXTRACTION_SLOT_END;
+    public static final int NEURAL_CORE_SLOT = NEURAL_INPUT_SLOT_INDEX + 1;
+    public static final int MOB_INPUT_SLOT_INDEX = NEURAL_CORE_SLOT + 1;
+    public static final int MOB_CORE_SLOT = MOB_INPUT_SLOT_INDEX + 1;
 
     public static final int DATA_STATUS = 0;
     public static final int DATA_SIDE_MASK = 1;
@@ -147,7 +166,8 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     public static final int DATA_IF_LOADED = 19;
     public static final int DATA_AE2LT_LOADED = 20;
     public static final int DATA_IFEU_LOADED = 21;
-    public static final int DATA_COUNT = 22;
+    public static final int DATA_HNN_LOADED = 22;
+    public static final int DATA_COUNT = 23;
 
     private final ContainerLevelAccess access;
     private final BlockPos corePos;
@@ -166,6 +186,8 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     private final FlowerView flowerView;
     private final SeedInputContainer seedInputContainer;
     private final CatalysisInputContainer catalysisInputContainer;
+    private final NeuralInputContainer neuralInputContainer;
+    private final MobInputContainer mobInputContainer;
     private String searchQuery = "";
     private int lastSyncedPatternVersion = -1;
     private int lastSyncedFlowerRevision = -1;
@@ -173,7 +195,9 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     private int lastSyncedSeedVaultRevision = -1;
     private int lastSyncedCatalysisRevision = -1;
     private int lastSyncedExtractionRevision = -1;
-    private int lastBeeYield, lastSeedYield, lastCatalysisYield, lastExtractionYield;
+    private int lastSyncedNeuralRevision = -1;
+    private int lastSyncedMobFarmRevision = -1;
+    private int lastBeeYield, lastSeedYield, lastCatalysisYield, lastExtractionYield, lastNeuralYield, lastMobFarmYield;
     private int lastSyncedStargateRevision = -1;
     private AstralBiologySyncPayload biologyState;
 
@@ -189,14 +213,16 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         boolean indf = IndustrialForegoingBridge.isLoaded();
         boolean ae2lt = CrystalCatalysisBridge.isAe2ltLoaded();
         boolean ifeu = IndustrialForegoingBridge.isIfeuLoaded();
+        boolean hnn = HostileNeuralBridge.isLoaded();
         d.set(DATA_PB_LOADED, pb ? 1 : 0);
         d.set(DATA_MA_LOADED, ma ? 1 : 0);
         d.set(DATA_CRYSTAL_LOADED, crystal ? 1 : 0);
         d.set(DATA_IF_LOADED, indf ? 1 : 0);
         d.set(DATA_AE2LT_LOADED, ae2lt ? 1 : 0);
         d.set(DATA_IFEU_LOADED, ifeu ? 1 : 0);
-        int defaultBioSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : (crystal ? SUBTAB_CATALYSIS : SUBTAB_EXTRACTION));
-        int defaultResearchSub = pb ? SUBTAB_BEES : (ma ? SUBTAB_SEEDS : (crystal ? SUBTAB_CATALYSIS : (indf ? SUBTAB_EXTRACTION : SUBTAB_STARGATE)));
+        d.set(DATA_HNN_LOADED, hnn ? 1 : 0);
+        int defaultBioSub = pb ? SUBTAB_BEES : SUBTAB_SEEDS;
+        int defaultResearchSub = pb ? SUBTAB_BEES : SUBTAB_SEEDS;
         d.set(DATA_BIO_SUBTAB, defaultBioSub);
         d.set(DATA_RESEARCH_SUBTAB, defaultResearchSub);
         d.set(DATA_TOTAL_PAGES, 1);
@@ -239,6 +265,8 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.flowerView = new FlowerView();
         this.seedInputContainer = new SeedInputContainer();
         this.catalysisInputContainer = new CatalysisInputContainer();
+        this.neuralInputContainer = new NeuralInputContainer();
+        this.mobInputContainer = new MobInputContainer();
         this.biologyState = AstralBiologySyncPayload.empty(containerId);
 
         // 0..35：星渊仪样板仓当前页（9×4）
@@ -270,7 +298,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
         // 91：神秘农业种子投入槽
         this.addSlot(new SeedInputSlot(this.seedInputContainer, 0, SEED_INPUT_X, SEED_INPUT_Y));
-        var cores = serverProjector == null ? new SimpleContainer(4) : serverProjector.mysteryCores;
+        var cores = serverProjector == null ? new SimpleContainer(6) : serverProjector.mysteryCores;
         this.addSlot(new MysterySlot(cores, CORE_SLOT_BEES));
         this.addSlot(new MysterySlot(cores, CORE_SLOT_SEEDS));
         // 94：水晶催化投入槽
@@ -288,6 +316,14 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                         EXTRACT_X + col * 18, EXTRACT_Y + row * 18));
             }
         }
+        // 115：敌对神经网络数据模型投入槽
+        this.addSlot(new NeuralInputSlot(this.neuralInputContainer, 0, NEURAL_INPUT_X, NEURAL_INPUT_Y));
+        // 116：模拟模块迷核槽
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_NEURAL));
+        // 117：生灵刷怪蛋投入槽
+        this.addSlot(new MobInputSlot(this.mobInputContainer, 0, MOB_INPUT_X, MOB_INPUT_Y));
+        // 118：生灵模块迷核槽
+        this.addSlot(new MysterySlot(cores, CORE_SLOT_MOBS));
 
         if (this.data.get(DATA_TOTAL_PAGES) <= 0) {
             this.data.set(DATA_TOTAL_PAGES, 1);
@@ -319,6 +355,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.data.set(DATA_IF_LOADED, IndustrialForegoingBridge.isLoaded() ? 1 : 0);
         this.data.set(DATA_AE2LT_LOADED, CrystalCatalysisBridge.isAe2ltLoaded() ? 1 : 0);
         this.data.set(DATA_IFEU_LOADED, IndustrialForegoingBridge.isIfeuLoaded() ? 1 : 0);
+        this.data.set(DATA_HNN_LOADED, HostileNeuralBridge.isLoaded() ? 1 : 0);
 
         if (this.serverProjector != null) {
             int ver = this.serverProjector.getPatternVersion();
@@ -331,12 +368,17 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             int seedYield = serverProjector.seedYield();
             int catYield = serverProjector.catalysisYield(ae2ltLoaded);
             int extYield = serverProjector.extractionYield();
+            int neuralYield = serverProjector.neuralYield();
+            int mobYield = serverProjector.mobFarmYield();
             boolean needBioSync = beeYield != lastBeeYield || seedYield != lastSeedYield
-                    || catYield != lastCatalysisYield || extYield != lastExtractionYield;
+                    || catYield != lastCatalysisYield || extYield != lastExtractionYield
+                    || neuralYield != lastNeuralYield || mobYield != lastMobFarmYield;
             lastBeeYield = beeYield;
             lastSeedYield = seedYield;
             lastCatalysisYield = catYield;
             lastExtractionYield = extYield;
+            lastNeuralYield = neuralYield;
+            lastMobFarmYield = mobYield;
             if (isProductiveBeesAvailable()) {
                 AstralBeehiveData hive = this.serverProjector.getBeehive();
                 if (hive.flowerRevision() != this.lastSyncedFlowerRevision) {
@@ -348,7 +390,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     needBioSync = true;
                 }
             }
-            if (isMysticalAgricultureAvailable()) {
+            {
                 AstralSeedVaultData vault = this.serverProjector.getSeedVault();
                 if (vault.revision() != this.lastSyncedSeedVaultRevision) {
                     this.lastSyncedSeedVaultRevision = vault.revision();
@@ -366,6 +408,20 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 AstralExtractionData ext = this.serverProjector.getExtraction();
                 if (ext.revision() != this.lastSyncedExtractionRevision) {
                     this.lastSyncedExtractionRevision = ext.revision();
+                    needBioSync = true;
+                }
+            }
+            if (isHostileNeuralAvailable()) {
+                AstralNeuralData neural = this.serverProjector.getNeural();
+                if (neural.revision() != this.lastSyncedNeuralRevision) {
+                    this.lastSyncedNeuralRevision = neural.revision();
+                    needBioSync = true;
+                }
+            }
+            {
+                AstralMobFarmData mobFarm = this.serverProjector.getMobFarm();
+                if (mobFarm.revision() != this.lastSyncedMobFarmRevision) {
+                    this.lastSyncedMobFarmRevision = mobFarm.revision();
                     needBioSync = true;
                 }
             }
@@ -394,6 +450,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         this.clearContainer(player, this.beeInputContainer);
         this.clearContainer(player, this.seedInputContainer);
         this.clearContainer(player, this.catalysisInputContainer);
+        this.clearContainer(player, this.neuralInputContainer);
     }
 
     @Override
@@ -451,9 +508,6 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 return true;
             }
             case BTN_BIO_SEEDS -> {
-                if (!isMysticalAgricultureAvailable()) {
-                    return false;
-                }
                 this.data.set(DATA_BIO_SUBTAB, SUBTAB_SEEDS);
                 if (!player.level().isClientSide()) {
                     this.sendBiologySyncToViewer();
@@ -483,6 +537,25 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 }
                 return true;
             }
+            case BTN_BIO_NEURAL -> {
+                if (!isHostileNeuralAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_NEURAL);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_BIO_MOBS -> {
+                this.data.set(DATA_BIO_SUBTAB, SUBTAB_MOBS);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
             case BTN_RESEARCH_BEES -> {
                 if (!isProductiveBeesAvailable()) {
                     return false;
@@ -495,9 +568,6 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 return true;
             }
             case BTN_RESEARCH_SEEDS -> {
-                if (!isMysticalAgricultureAvailable()) {
-                    return false;
-                }
                 this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_SEEDS);
                 if (!player.level().isClientSide()) {
                     this.sendBiologySyncToViewer();
@@ -521,6 +591,25 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     return false;
                 }
                 this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_EXTRACTION);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_NEURAL -> {
+                if (!isHostileNeuralAvailable()) {
+                    return false;
+                }
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_NEURAL);
+                if (!player.level().isClientSide()) {
+                    this.sendBiologySyncToViewer();
+                    this.broadcastChanges();
+                }
+                return true;
+            }
+            case BTN_RESEARCH_MOBS -> {
+                this.data.set(DATA_RESEARCH_SUBTAB, SUBTAB_MOBS);
                 if (!player.level().isClientSide()) {
                     this.sendBiologySyncToViewer();
                     this.broadcastChanges();
@@ -738,24 +827,19 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 }
             }
             case AstralBiologyActionPayload.ACTION_IMPORT_INV_SEEDS -> {
-                if (MysticalAgricultureBridge.isLoaded()) {
-                    importInventorySeeds(player);
-                }
+                importInventorySeeds(player);
             }
             case AstralBiologyActionPayload.ACTION_WITHDRAW_SEED -> {
-                if (MysticalAgricultureBridge.isLoaded()) {
-                    withdrawSeed(player, payload.beeKey(), payload.shift());
-                }
+                withdrawSeed(player, payload.beeKey(), payload.shift());
             }
             case AstralBiologyActionPayload.ACTION_REMOVE_SEED -> {
-                if (MysticalAgricultureBridge.isLoaded()) {
-                    removeSeedEntry(payload.beeKey(), payload.shift());
-                }
+                removeSeedEntry(payload.beeKey(), payload.shift());
+            }
+            case AstralBiologyActionPayload.ACTION_TOGGLE_SEED_SELF_OUTPUT -> {
+                toggleSeedSelfOutput(payload.beeKey());
             }
             case AstralBiologyActionPayload.ACTION_CONTRIBUTE_SEED_RESEARCH -> {
-                if (MysticalAgricultureBridge.isLoaded()) {
-                    contributeSeedResearch(player, payload.researchId(), payload.shift());
-                }
+                contributeSeedResearch(player, payload.researchId(), payload.shift());
             }
             case AstralBiologyActionPayload.ACTION_CONTRIBUTE_STARGATE_RESEARCH -> {
                 contributeStargateResearch(player, payload.researchId(), payload.shift());
@@ -775,6 +859,11 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     removeCrystalEntry(payload.beeKey(), payload.shift());
                 }
             }
+            case AstralBiologyActionPayload.ACTION_TOGGLE_CATALYSIS_OUTPUT -> {
+                if (isCrystalCatalysisAvailable()) {
+                    toggleCatalysisOutput(payload.beeKey());
+                }
+            }
             case AstralBiologyActionPayload.ACTION_CONTRIBUTE_CRYSTAL_RESEARCH -> {
                 if (isCrystalCatalysisAvailable()) {
                     contributeCrystalResearch(player, payload.researchId(), payload.shift());
@@ -784,6 +873,43 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 if (isIndustrialForegoingAvailable()) {
                     contributeExtractionResearch(player, payload.shift());
                 }
+            }
+            case AstralBiologyActionPayload.ACTION_IMPORT_INV_NEURAL -> {
+                if (isHostileNeuralAvailable()) {
+                    importInventoryNeural(player);
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_WITHDRAW_NEURAL -> {
+                if (isHostileNeuralAvailable()) {
+                    withdrawNeural(player, payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_REMOVE_NEURAL -> {
+                if (isHostileNeuralAvailable()) {
+                    removeNeuralEntry(payload.beeKey(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_TOGGLE_NEURAL_PREDICTION -> {
+                if (isHostileNeuralAvailable()) {
+                    toggleNeuralPrediction(payload.beeKey());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_NEURAL_RESEARCH -> {
+                if (isHostileNeuralAvailable()) {
+                    contributeNeuralResearch(player, payload.researchId(), payload.shift());
+                }
+            }
+            case AstralBiologyActionPayload.ACTION_IMPORT_INV_MOBS -> {
+                importInventoryMobs(player);
+            }
+            case AstralBiologyActionPayload.ACTION_WITHDRAW_MOB -> {
+                withdrawMob(player, payload.beeKey(), payload.shift());
+            }
+            case AstralBiologyActionPayload.ACTION_REMOVE_MOB -> {
+                removeMobEntry(payload.beeKey(), payload.shift());
+            }
+            case AstralBiologyActionPayload.ACTION_CONTRIBUTE_MOB_RESEARCH -> {
+                contributeMobResearch(player, payload.researchId(), payload.shift());
             }
             default -> {}
         }
@@ -1054,17 +1180,18 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         return null;
     }
 
-    private boolean absorbSeedStack(ItemStack stack) {
+    private int absorbSeedStack(ItemStack stack) {
         if (this.serverProjector == null || stack.isEmpty()) {
-            return false;
+            return 0;
         }
-        MysticalAgricultureBridge.ParsedSeed parsed = MysticalAgricultureBridge.parseSeed(stack);
+        ServerLevel serverLevel = this.menuLevel instanceof ServerLevel sl ? sl : null;
+        GrowableSeedBridge.ParsedGrowable parsed = GrowableSeedBridge.parseGrowable(serverLevel, stack);
         if (parsed == null) {
-            return false;
+            return 0;
         }
-        this.serverProjector.getSeedVault().addSeed(
-                parsed.seedItemId(), parsed.essenceItemId(), parsed.displayName(), stack.getCount());
-        return true;
+        return (int) this.serverProjector.getSeedVault().addSeed(
+                parsed.seedItemId(), parsed.primaryItemId(), parsed.displayName(),
+                stack.getCount(), parsed.defaultOutputSeed());
     }
 
     private void importInventorySeeds(Player player) {
@@ -1075,15 +1202,19 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         int importedSeeds = 0;
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack stack = inv.getItem(i);
-            if (stack.isEmpty() || !MysticalAgricultureBridge.isAcceptableSeed(stack)) {
+            if (stack.isEmpty() || !GrowableSeedBridge.isAcceptableSeed(stack)) {
                 continue;
             }
-            int count = stack.getCount();
-            if (!absorbSeedStack(stack)) {
+            int accepted = absorbSeedStack(stack);
+            if (accepted <= 0) {
                 continue;
             }
-            importedSeeds += count;
-            inv.setItem(i, ItemStack.EMPTY);
+            importedSeeds += accepted;
+            if (accepted >= stack.getCount()) {
+                inv.setItem(i, ItemStack.EMPTY);
+            } else {
+                stack.shrink(accepted);
+            }
         }
         if (importedSeeds > 0) {
             this.serverProjector.seedVaultChanged();
@@ -1106,7 +1237,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             return;
         }
         int want = (int) Math.min(shift ? 64L : 1L, entry.count);
-        ItemStack out = MysticalAgricultureBridge.createSeedStack(seedItemId, want);
+        ItemStack out = GrowableSeedBridge.createSeedStack(seedItemId, want);
         if (out.isEmpty()) {
             return;
         }
@@ -1134,6 +1265,28 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
     }
 
+    private void toggleSeedSelfOutput(String seedItemId) {
+        if (this.serverProjector == null || seedItemId == null || seedItemId.isEmpty()) {
+            return;
+        }
+        AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+        AstralSeedVaultData.SeedEntry entry = vault.getSeed(seedItemId);
+        if (entry == null) {
+            return;
+        }
+        ServerLevel serverLevel = this.menuLevel instanceof ServerLevel sl ? sl : null;
+        GrowableSeedBridge.ResolvedOutputs resolved = GrowableSeedBridge.resolveOutputs(serverLevel, entry);
+        if (!resolved.selfToggleable()) {
+            return;
+        }
+        if (vault.toggleOutputSeed(seedItemId)) {
+            this.serverProjector.seedVaultChanged();
+            this.lastSyncedSeedVaultRevision = vault.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
     private void contributeSeedResearch(Player player, int tier, boolean shift) {
         if (this.serverProjector == null || tier < 0 || tier >= AstralSeedVaultData.TIER_COUNT) {
             return;
@@ -1143,7 +1296,10 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
         AstralSeedVaultData vault = this.serverProjector.getSeedVault();
         if (!vault.isPrerequisiteMet(tier)) {
-            Component prevName = Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier." + (tier - 1));
+            String prevKey = MysticalAgricultureBridge.isLoaded()
+                    ? "gui.ae2_lunyi.holographic_core.research.seed.tier." + (tier - 1)
+                    : "gui.ae2_lunyi.holographic_core.research.seed.fallback." + (tier - 1);
+            Component prevName = Component.translatable(prevKey);
             player.displayClientMessage(Component.translatable(
                     "message.ae2_lunyi.astral.seed_research_locked", prevName)
                     .withStyle(ChatFormatting.RED), true);
@@ -1153,7 +1309,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (remaining <= 0) {
             return;
         }
-        String itemIdStr = AstralSeedVaultData.farmlandItemId(tier);
+        String itemIdStr = MysticalAgricultureBridge.researchItemId(tier);
         ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
         if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
             return;
@@ -1366,6 +1522,19 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         }
     }
 
+    private void toggleCatalysisOutput(String blockItemId) {
+        if (this.serverProjector == null || blockItemId == null || blockItemId.isEmpty()) {
+            return;
+        }
+        AstralCatalysisData cat = this.serverProjector.getCatalysis();
+        if (cat.toggleCondenserOutput(blockItemId)) {
+            this.serverProjector.catalysisChanged();
+            this.lastSyncedCatalysisRevision = cat.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
     private void contributeCrystalResearch(Player player, int researchId, boolean shift) {
         if (this.serverProjector == null || researchId < 0 || researchId >= AstralCatalysisData.RESEARCH_COUNT) {
             return;
@@ -1456,6 +1625,298 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
     }
 
+    private int absorbNeuralStack(ItemStack stack) {
+        if (this.serverProjector == null || stack.isEmpty()) {
+            return 0;
+        }
+        HostileNeuralBridge.ParsedModel parsed = HostileNeuralBridge.parseModel(stack);
+        if (parsed == null) {
+            return 0;
+        }
+        AstralNeuralData neural = this.serverProjector.getNeural();
+        int accepted = 0;
+        int total = stack.getCount();
+        for (int i = 0; i < total; i++) {
+            if (!neural.addModel(parsed.modelId(), parsed.displayName(), parsed.data())) {
+                break;
+            }
+            accepted++;
+        }
+        return accepted;
+    }
+
+    private void importInventoryNeural(Player player) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        int imported = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !HostileNeuralBridge.isAcceptableModel(stack)) {
+                continue;
+            }
+            int accepted = absorbNeuralStack(stack);
+            if (accepted <= 0) {
+                continue;
+            }
+            imported += accepted;
+            if (accepted >= stack.getCount()) {
+                inv.setItem(i, ItemStack.EMPTY);
+            } else {
+                stack.shrink(accepted);
+            }
+        }
+        if (imported > 0) {
+            this.serverProjector.neuralChanged();
+            this.lastSyncedNeuralRevision = this.serverProjector.getNeural().revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.neural_imported", imported)
+                .withStyle(imported > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    private void withdrawNeural(Player player, String modelId, boolean shift) {
+        if (this.serverProjector == null || modelId == null || modelId.isEmpty()) {
+            return;
+        }
+        AstralNeuralData neural = this.serverProjector.getNeural();
+        List<Integer> removed = neural.removeModels(modelId, shift ? 0 : 1);
+        if (removed.isEmpty()) {
+            return;
+        }
+        for (int data : removed) {
+            ItemStack out = HostileNeuralBridge.createModelStack(modelId, data);
+            if (!out.isEmpty() && !player.getInventory().add(out)) {
+                player.drop(out, false);
+            }
+        }
+        this.serverProjector.neuralChanged();
+        this.lastSyncedNeuralRevision = neural.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void removeNeuralEntry(String modelId, boolean shift) {
+        if (this.serverProjector == null || modelId == null || modelId.isEmpty()) {
+            return;
+        }
+        AstralNeuralData neural = this.serverProjector.getNeural();
+        List<Integer> removed = neural.removeModels(modelId, shift ? 0 : 1);
+        if (!removed.isEmpty()) {
+            this.serverProjector.neuralChanged();
+            this.lastSyncedNeuralRevision = neural.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void toggleNeuralPrediction(String modelId) {
+        if (this.serverProjector == null || modelId == null || modelId.isEmpty()) {
+            return;
+        }
+        AstralNeuralData neural = this.serverProjector.getNeural();
+        if (neural.toggleOutputPrediction(modelId)) {
+            this.serverProjector.neuralChanged();
+            this.lastSyncedNeuralRevision = neural.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void contributeNeuralResearch(Player player, int tier, boolean shift) {
+        if (this.serverProjector == null || !isHostileNeuralAvailable()
+                || tier < 0 || tier >= AstralNeuralData.TIER_COUNT) {
+            return;
+        }
+        if (!HostileNeuralBridge.isResearchTierPresent(tier)) {
+            return;
+        }
+        AstralNeuralData neural = this.serverProjector.getNeural();
+        if (!neural.isPrerequisiteMet(tier)) {
+            Component prevName = Component.translatable(
+                    "gui.ae2_lunyi.holographic_core.research.neural.tier." + (tier - 1));
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.neural_research_locked", prevName)
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        int remaining = neural.researchRemaining(tier);
+        if (remaining <= 0) {
+            return;
+        }
+        String itemIdStr = AstralNeuralData.researchItemId(tier);
+        ResourceLocation itemRl = ResourceLocation.tryParse(itemIdStr);
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = gatherResearchItems(player, targetItem, needed);
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = neural.addResearchProgress(tier, gathered);
+        this.serverProjector.neuralChanged();
+        this.lastSyncedNeuralRevision = neural.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = neural.researchRemaining(tier) <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
+    private int absorbMobStack(ItemStack stack) {
+        if (this.serverProjector == null || stack.isEmpty()) {
+            return 0;
+        }
+        MobEggLootBridge.ParsedEgg parsed = MobEggLootBridge.parseEgg(stack);
+        if (parsed == null) {
+            return 0;
+        }
+        return this.serverProjector.getMobFarm().addMob(
+                parsed.eggItemId(), parsed.entityTypeId(), parsed.displayName(), stack.getCount());
+    }
+
+    private void importInventoryMobs(Player player) {
+        if (this.serverProjector == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        int imported = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack stack = inv.getItem(i);
+            if (stack.isEmpty() || !MobEggLootBridge.isAcceptableEgg(stack)) {
+                continue;
+            }
+            int accepted = absorbMobStack(stack);
+            if (accepted <= 0) {
+                continue;
+            }
+            imported += accepted;
+            if (accepted >= stack.getCount()) {
+                inv.setItem(i, ItemStack.EMPTY);
+            } else {
+                stack.shrink(accepted);
+            }
+        }
+        if (imported > 0) {
+            this.serverProjector.mobFarmChanged();
+            this.lastSyncedMobFarmRevision = this.serverProjector.getMobFarm().revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+        player.displayClientMessage(Component.translatable(
+                "message.ae2_lunyi.astral.mobs_imported", imported)
+                .withStyle(imported > 0 ? ChatFormatting.AQUA : ChatFormatting.YELLOW), true);
+    }
+
+    private void withdrawMob(Player player, String eggItemId, boolean shift) {
+        if (this.serverProjector == null || eggItemId == null || eggItemId.isEmpty()) {
+            return;
+        }
+        AstralMobFarmData mobFarm = this.serverProjector.getMobFarm();
+        AstralMobFarmData.MobEntry entry = mobFarm.getMob(eggItemId);
+        if (entry == null) {
+            return;
+        }
+        int want = shift ? Math.min(entry.count, 64) : 1;
+        int removed = mobFarm.removeMob(eggItemId, want);
+        if (removed <= 0) {
+            return;
+        }
+        int left = removed;
+        while (left > 0) {
+            ItemStack out = MobEggLootBridge.createEggStack(eggItemId, left);
+            if (out.isEmpty()) {
+                break;
+            }
+            left -= out.getCount();
+            if (!player.getInventory().add(out)) {
+                player.drop(out, false);
+            }
+        }
+        this.serverProjector.mobFarmChanged();
+        this.lastSyncedMobFarmRevision = mobFarm.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+    }
+
+    private void removeMobEntry(String eggItemId, boolean shift) {
+        if (this.serverProjector == null || eggItemId == null || eggItemId.isEmpty()) {
+            return;
+        }
+        AstralMobFarmData mobFarm = this.serverProjector.getMobFarm();
+        int removed = mobFarm.removeMob(eggItemId, shift ? 0 : 1);
+        if (removed > 0) {
+            this.serverProjector.mobFarmChanged();
+            this.lastSyncedMobFarmRevision = mobFarm.revision();
+            this.sendBiologySyncToViewer();
+            this.broadcastChanges();
+        }
+    }
+
+    private void contributeMobResearch(Player player, int tier, boolean shift) {
+        if (this.serverProjector == null || tier < 0 || tier >= AstralMobFarmData.TIER_COUNT) {
+            return;
+        }
+        AstralMobFarmData mobFarm = this.serverProjector.getMobFarm();
+        if (!mobFarm.isPrerequisiteMet(tier)) {
+            Component prevName = Component.translatable(
+                    "gui.ae2_lunyi.holographic_core.research.mob.tier." + (tier - 1));
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.mob_research_locked", prevName)
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        int remaining = mobFarm.researchRemaining(tier);
+        if (remaining <= 0) {
+            return;
+        }
+        ResourceLocation itemRl = ResourceLocation.tryParse(AstralMobFarmData.researchItemId(tier));
+        if (itemRl == null || !BuiltInRegistries.ITEM.containsKey(itemRl)) {
+            return;
+        }
+        Item targetItem = BuiltInRegistries.ITEM.get(itemRl);
+        if (targetItem == Items.AIR) {
+            return;
+        }
+
+        int needed = shift ? remaining : 1;
+        int gathered = gatherResearchItems(player, targetItem, needed);
+        if (gathered <= 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.ae2_lunyi.astral.research_missing_item", targetItem.getDescription())
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
+        int applied = mobFarm.addResearchProgress(tier, gathered);
+        this.serverProjector.mobFarmChanged();
+        this.lastSyncedMobFarmRevision = mobFarm.revision();
+        this.sendBiologySyncToViewer();
+        this.broadcastChanges();
+
+        boolean completed = mobFarm.researchRemaining(tier) <= 0;
+        player.displayClientMessage(Component.translatable(
+                completed ? "message.ae2_lunyi.astral.research_completed" : "message.ae2_lunyi.astral.research_contributed",
+                targetItem.getDescription(), applied)
+                .withStyle(completed ? ChatFormatting.GREEN : ChatFormatting.AQUA), true);
+    }
+
     private int gatherResearchItems(Player player, Item targetItem, int needed) {
         int gathered = 0;
         var inv = player.getInventory();
@@ -1514,30 +1975,30 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             beeRows = rows;
         }
 
-        int seedInterval = AstralSeedVaultData.BASE_INTERVAL_TICKS;
-        int seedYieldPct = 100;
-        int seedHighestTier = -1;
-        int[] seedResearchProgress = new int[AstralSeedVaultData.TIER_COUNT];
+        AstralSeedVaultData vault = this.serverProjector.getSeedVault();
+        int seedInterval = vault.intervalTicks();
+        int seedYieldPct = this.serverProjector.seedYield() * 100;
+        int seedHighestTier = vault.highestUnlockedTier();
+        int[] seedResearchProgress = vault.researchProgressSnapshot();
         boolean[] seedTierPresent = new boolean[AstralSeedVaultData.TIER_COUNT];
-        long totalSeeds = 0L;
-        List<AstralBiologySyncPayload.SeedRow> seedRows = List.of();
-        if (isMysticalAgricultureAvailable()) {
-            AstralSeedVaultData vault = this.serverProjector.getSeedVault();
-            seedInterval = vault.intervalTicks();
-            seedYieldPct = this.serverProjector.seedYield() * 100;
-            seedHighestTier = vault.highestUnlockedTier();
-            seedResearchProgress = vault.researchProgressSnapshot();
-            for (int t = 0; t < AstralSeedVaultData.TIER_COUNT; t++) {
-                seedTierPresent[t] = MysticalAgricultureBridge.isFarmlandTierPresent(t);
-            }
-            totalSeeds = vault.totalSeedCount();
-            List<AstralSeedVaultData.SeedEntry> entries = vault.seeds();
-            List<AstralBiologySyncPayload.SeedRow> rows = new ArrayList<>(entries.size());
-            for (AstralSeedVaultData.SeedEntry entry : entries) {
-                rows.add(new AstralBiologySyncPayload.SeedRow(
-                        entry.seedItemId, entry.essenceItemId, entry.displayName, entry.count));
-            }
-            seedRows = rows;
+        for (int t = 0; t < AstralSeedVaultData.TIER_COUNT; t++) {
+            seedTierPresent[t] = MysticalAgricultureBridge.isFarmlandTierPresent(t);
+        }
+        long totalSeeds = vault.totalSeedCount();
+        List<AstralSeedVaultData.SeedEntry> seedEntries = vault.seeds();
+        List<AstralBiologySyncPayload.SeedRow> seedRows = new ArrayList<>(seedEntries.size());
+        ServerLevel syncServerLevel = level instanceof ServerLevel sl ? sl : null;
+        for (AstralSeedVaultData.SeedEntry entry : seedEntries) {
+            GrowableSeedBridge.ResolvedOutputs resolved = GrowableSeedBridge.resolveOutputs(syncServerLevel, entry);
+            String summary = resolved.formatOutputSummary(entry.outputSeed);
+            seedRows.add(new AstralBiologySyncPayload.SeedRow(
+                    entry.seedItemId,
+                    entry.essenceItemId,
+                    entry.displayName,
+                    entry.count,
+                    entry.outputSeed,
+                    resolved.selfToggleable(),
+                    summary));
         }
 
         int[] stargateProgress = new int[AstralResearchData.STARGATE_REQ_COUNT];
@@ -1563,8 +2024,11 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             List<AstralCatalysisData.CrystalEntry> entries = cat.crystals();
             List<AstralBiologySyncPayload.CrystalRow> rows = new ArrayList<>(entries.size());
             for (AstralCatalysisData.CrystalEntry entry : entries) {
+                boolean toggleable = entry.isMatterCondenser()
+                        && CrystalCatalysisBridge.isMatterCondenserToggleable();
                 rows.add(new AstralBiologySyncPayload.CrystalRow(
-                        entry.blockItemId, entry.crystalItemId, entry.displayName, entry.count));
+                        entry.blockItemId, entry.effectiveOutputId(), entry.displayName, entry.count,
+                        toggleable, entry.outputMatterBall));
             }
             crystalRows = rows;
         }
@@ -1580,6 +2044,62 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             extractionYieldMult = this.serverProjector.extractionYield();
             extractionLaserProgress = ext.laserDrillProgress();
             extractionActiveMask = IndustrialForegoingBridge.evaluateActiveMask(ext.catalysts(), ifeuLoaded);
+        }
+
+        int neuralInterval = AstralNeuralData.BASE_INTERVAL_TICKS;
+        int neuralYieldMult = 1;
+        int neuralHighestTier = -1;
+        int[] neuralResearchProgress = new int[AstralNeuralData.TIER_COUNT];
+        boolean[] neuralTierPresent = new boolean[AstralNeuralData.TIER_COUNT];
+        int totalNeuralModels = 0;
+        List<AstralBiologySyncPayload.NeuralRow> neuralRows = List.of();
+        if (isHostileNeuralAvailable()) {
+            AstralNeuralData neural = this.serverProjector.getNeural();
+            neuralInterval = neural.intervalTicks();
+            neuralYieldMult = this.serverProjector.neuralYield();
+            neuralHighestTier = neural.highestUnlockedTier();
+            neuralResearchProgress = neural.researchProgressSnapshot();
+            for (int t = 0; t < AstralNeuralData.TIER_COUNT; t++) {
+                neuralTierPresent[t] = HostileNeuralBridge.isResearchTierPresent(t);
+            }
+            totalNeuralModels = neural.totalModelCount();
+            List<AstralNeuralData.ModelEntry> entries = neural.models();
+            List<AstralBiologySyncPayload.NeuralRow> rows = new ArrayList<>(entries.size());
+            for (AstralNeuralData.ModelEntry entry : entries) {
+                int maxData = entry.maxData();
+                HostileNeuralBridge.ModelStatus st = HostileNeuralBridge.describeModelStatus(entry.modelId, maxData);
+                String summary = HostileNeuralBridge.formatOutputSummary(entry.modelId, entry.outputPrediction);
+                rows.add(new AstralBiologySyncPayload.NeuralRow(
+                        entry.modelId,
+                        entry.displayName,
+                        entry.count(),
+                        maxData,
+                        st.nextTierData(),
+                        st.tierName(),
+                        st.tierColor(),
+                        st.isMaxTier(),
+                        entry.outputPrediction,
+                        summary));
+            }
+            neuralRows = rows;
+        }
+
+        AstralMobFarmData mobFarm = this.serverProjector.getMobFarm();
+        int mobInterval = mobFarm.intervalTicks();
+        int mobYieldMult = this.serverProjector.mobFarmYield();
+        int mobHighestTier = mobFarm.highestUnlockedTier();
+        int[] mobResearchProgress = mobFarm.researchProgressSnapshot();
+        long totalMobEggs = mobFarm.totalEggCount();
+        List<AstralMobFarmData.MobEntry> mobEntries = mobFarm.mobs();
+        List<AstralBiologySyncPayload.MobRow> mobRows = new ArrayList<>(mobEntries.size());
+        for (AstralMobFarmData.MobEntry entry : mobEntries) {
+            String summary = MobEggLootBridge.formatOutputSummary(syncServerLevel, entry.entityTypeId);
+            mobRows.add(new AstralBiologySyncPayload.MobRow(
+                    entry.eggItemId,
+                    entry.entityTypeId,
+                    entry.displayName,
+                    entry.count,
+                    summary));
         }
 
         AstralBiologySyncPayload payload = new AstralBiologySyncPayload(
@@ -1611,7 +2131,20 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 extractionYieldMult,
                 extractionLaserProgress,
                 extractionActiveMask,
-                ifeuLoaded);
+                ifeuLoaded,
+                neuralInterval,
+                neuralYieldMult,
+                neuralHighestTier,
+                neuralResearchProgress,
+                neuralTierPresent,
+                totalNeuralModels,
+                neuralRows,
+                mobInterval,
+                mobYieldMult,
+                mobHighestTier,
+                mobResearchProgress,
+                totalMobEggs,
+                mobRows);
         this.biologyState = payload;
         PacketDistributor.sendToPlayer(this.viewer, payload);
     }
@@ -1792,11 +2325,12 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         return this.data.get(DATA_IFEU_LOADED) != 0;
     }
 
+    public boolean isHostileNeuralAvailable() {
+        return this.data.get(DATA_HNN_LOADED) != 0;
+    }
+
     public boolean isAnyBiologyModAvailable() {
-        return isProductiveBeesAvailable()
-                || isMysticalAgricultureAvailable()
-                || isCrystalCatalysisAvailable()
-                || isIndustrialForegoingAvailable();
+        return true;
     }
 
     public int bioSubTab() {
@@ -1804,7 +2338,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (raw == SUBTAB_BEES && isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (raw == SUBTAB_SEEDS && isMysticalAgricultureAvailable()) {
+        if (raw == SUBTAB_SEEDS) {
             return SUBTAB_SEEDS;
         }
         if (raw == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable()) {
@@ -1813,16 +2347,16 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (raw == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable()) {
             return SUBTAB_EXTRACTION;
         }
+        if (raw == SUBTAB_NEURAL && isHostileNeuralAvailable()) {
+            return SUBTAB_NEURAL;
+        }
+        if (raw == SUBTAB_MOBS) {
+            return SUBTAB_MOBS;
+        }
         if (isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (isMysticalAgricultureAvailable()) {
-            return SUBTAB_SEEDS;
-        }
-        if (isCrystalCatalysisAvailable()) {
-            return SUBTAB_CATALYSIS;
-        }
-        return SUBTAB_EXTRACTION;
+        return SUBTAB_SEEDS;
     }
 
     public int researchSubTab() {
@@ -1833,7 +2367,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (raw == SUBTAB_BEES && isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (raw == SUBTAB_SEEDS && isMysticalAgricultureAvailable()) {
+        if (raw == SUBTAB_SEEDS) {
             return SUBTAB_SEEDS;
         }
         if (raw == SUBTAB_CATALYSIS && isCrystalCatalysisAvailable()) {
@@ -1842,19 +2376,16 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         if (raw == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable()) {
             return SUBTAB_EXTRACTION;
         }
+        if (raw == SUBTAB_NEURAL && isHostileNeuralAvailable()) {
+            return SUBTAB_NEURAL;
+        }
+        if (raw == SUBTAB_MOBS) {
+            return SUBTAB_MOBS;
+        }
         if (isProductiveBeesAvailable()) {
             return SUBTAB_BEES;
         }
-        if (isMysticalAgricultureAvailable()) {
-            return SUBTAB_SEEDS;
-        }
-        if (isCrystalCatalysisAvailable()) {
-            return SUBTAB_CATALYSIS;
-        }
-        if (isIndustrialForegoingAvailable()) {
-            return SUBTAB_EXTRACTION;
-        }
-        return SUBTAB_STARGATE;
+        return SUBTAB_SEEDS;
     }
 
     public boolean isPatternVaultActive() {
@@ -1870,7 +2401,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     }
 
     public boolean isSeedVaultSubTabActive() {
-        return isBiologyTabActive() && bioSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_SEEDS;
     }
 
     public boolean isCatalysisSubTabActive() {
@@ -1879,6 +2410,14 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
     public boolean isExtractionSubTabActive() {
         return isBiologyTabActive() && bioSubTab() == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable();
+    }
+
+    public boolean isNeuralSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_NEURAL && isHostileNeuralAvailable();
+    }
+
+    public boolean isMobFarmSubTabActive() {
+        return isBiologyTabActive() && bioSubTab() == SUBTAB_MOBS;
     }
 
     public boolean isAnyResearchTabActive() {
@@ -1890,7 +2429,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     }
 
     public boolean isSeedResearchTabActive() {
-        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_SEEDS && isMysticalAgricultureAvailable();
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_SEEDS;
     }
 
     public boolean isCrystalResearchTabActive() {
@@ -1899,6 +2438,14 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
     public boolean isExtractionResearchTabActive() {
         return isAnyResearchTabActive() && researchSubTab() == SUBTAB_EXTRACTION && isIndustrialForegoingAvailable();
+    }
+
+    public boolean isNeuralResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_NEURAL && isHostileNeuralAvailable();
+    }
+
+    public boolean isMobResearchTabActive() {
+        return isAnyResearchTabActive() && researchSubTab() == SUBTAB_MOBS;
     }
 
     public boolean isStargateResearchTabActive() {
@@ -1925,7 +2472,9 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 && stack.is(ModItems.MYSTERY_CORE.get())) {
             int target = isBeeHiveSubTabActive() ? BEE_CORE_SLOT
                     : (isSeedVaultSubTabActive() ? SEED_CORE_SLOT
-                    : (isCatalysisSubTabActive() ? CATALYSIS_CORE_SLOT : EXTRACTION_CORE_SLOT));
+                    : (isCatalysisSubTabActive() ? CATALYSIS_CORE_SLOT
+                    : (isExtractionSubTabActive() ? EXTRACTION_CORE_SLOT
+                    : (isNeuralSubTabActive() ? NEURAL_CORE_SLOT : MOB_CORE_SLOT))));
             if (moveItemStackTo(stack,target,target+1,false)) {
                 if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
                 else slot.setChanged();
@@ -2039,15 +2588,23 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 return ItemStack.EMPTY;
             }
             if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
-                if (MysticalAgricultureBridge.isAcceptableSeed(stack)) {
-                    if (!player.level().isClientSide() && absorbSeedStack(stack)) {
-                        slot.set(ItemStack.EMPTY);
-                        if (this.serverProjector != null) {
-                            this.serverProjector.seedVaultChanged();
-                            this.lastSyncedSeedVaultRevision = this.serverProjector.getSeedVault().revision();
-                            this.sendBiologySyncToViewer();
+                if (GrowableSeedBridge.isAcceptableSeed(stack)) {
+                    if (!player.level().isClientSide()) {
+                        int accepted = absorbSeedStack(stack);
+                        if (accepted > 0) {
+                            if (accepted >= stack.getCount()) {
+                                slot.set(ItemStack.EMPTY);
+                            } else {
+                                stack.shrink(accepted);
+                                slot.setChanged();
+                            }
+                            if (this.serverProjector != null) {
+                                this.serverProjector.seedVaultChanged();
+                                this.lastSyncedSeedVaultRevision = this.serverProjector.getSeedVault().revision();
+                                this.sendBiologySyncToViewer();
+                            }
+                            this.broadcastChanges();
                         }
-                        this.broadcastChanges();
                     }
                     return ItemStack.EMPTY;
                 }
@@ -2121,6 +2678,74 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                         this.sendBiologySyncToViewer();
                         this.broadcastChanges();
                     }
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isNeuralSubTabActive()) {
+            if (index == NEURAL_INPUT_SLOT_INDEX) {
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                slot.set(ItemStack.EMPTY);
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (HostileNeuralBridge.isAcceptableModel(stack)) {
+                    if (!player.level().isClientSide()) {
+                        int accepted = absorbNeuralStack(stack);
+                        if (accepted > 0) {
+                            if (accepted >= stack.getCount()) {
+                                slot.set(ItemStack.EMPTY);
+                            } else {
+                                stack.shrink(accepted);
+                                slot.setChanged();
+                            }
+                            if (this.serverProjector != null) {
+                                this.serverProjector.neuralChanged();
+                                this.lastSyncedNeuralRevision = this.serverProjector.getNeural().revision();
+                                this.sendBiologySyncToViewer();
+                            }
+                            this.broadcastChanges();
+                        }
+                    }
+                    return ItemStack.EMPTY;
+                }
+            }
+            return ItemStack.EMPTY;
+        }
+
+        if (isMobFarmSubTabActive()) {
+            if (index == MOB_INPUT_SLOT_INDEX) {
+                ItemStack moving = stack.copy();
+                if (!this.moveItemStackTo(moving, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                    return ItemStack.EMPTY;
+                }
+                slot.set(ItemStack.EMPTY);
+                return ItemStack.EMPTY;
+            }
+            if (index >= PLAYER_SLOT_START && index < PLAYER_SLOT_END) {
+                if (MobEggLootBridge.isAcceptableEgg(stack)) {
+                    if (!player.level().isClientSide()) {
+                        int accepted = absorbMobStack(stack);
+                        if (accepted > 0) {
+                            if (accepted >= stack.getCount()) {
+                                slot.set(ItemStack.EMPTY);
+                            } else {
+                                stack.shrink(accepted);
+                                slot.setChanged();
+                            }
+                            if (this.serverProjector != null) {
+                                this.serverProjector.mobFarmChanged();
+                                this.lastSyncedMobFarmRevision = this.serverProjector.getMobFarm().revision();
+                                this.sendBiologySyncToViewer();
+                            }
+                            this.broadcastChanges();
+                        }
+                    }
+                    return ItemStack.EMPTY;
                 }
             }
             return ItemStack.EMPTY;
@@ -2293,15 +2918,19 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
         @Override
         public boolean canPlaceItem(int slot, ItemStack stack) {
-            return isSeedVaultSubTabActive() && MysticalAgricultureBridge.isAcceptableSeed(stack);
+            return isSeedVaultSubTabActive() && GrowableSeedBridge.isAcceptableSeed(stack);
         }
 
         @Override
         public void setItem(int slot, ItemStack stack) {
             if (!stack.isEmpty() && serverProjector != null && serverCore != null
                     && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
-                if (absorbSeedStack(stack)) {
-                    super.setItem(slot, ItemStack.EMPTY);
+                int accepted = absorbSeedStack(stack);
+                if (accepted > 0) {
+                    ItemStack leftover = accepted >= stack.getCount()
+                            ? ItemStack.EMPTY
+                            : stack.copyWithCount(stack.getCount() - accepted);
+                    super.setItem(slot, leftover);
                     serverProjector.seedVaultChanged();
                     lastSyncedSeedVaultRevision = serverProjector.getSeedVault().revision();
                     sendBiologySyncToViewer();
@@ -2348,6 +2977,8 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 case CORE_SLOT_SEEDS -> isSeedVaultSubTabActive();
                 case CORE_SLOT_CATALYSIS -> isCatalysisSubTabActive();
                 case CORE_SLOT_EXTRACTION -> isExtractionSubTabActive();
+                case CORE_SLOT_NEURAL -> isNeuralSubTabActive();
+                case CORE_SLOT_MOBS -> isMobFarmSubTabActive();
                 default -> false;
             };
         }
@@ -2409,7 +3040,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return isSeedVaultSubTabActive() && MysticalAgricultureBridge.isAcceptableSeed(stack);
+            return isSeedVaultSubTabActive() && GrowableSeedBridge.isAcceptableSeed(stack);
         }
     }
 
@@ -2473,6 +3104,100 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         @Override
         public boolean mayPlace(ItemStack stack) {
             return isExtractionSubTabActive() && !stack.isEmpty() && !stack.is(ModItems.MYSTERY_CORE.get());
+        }
+    }
+
+    private final class NeuralInputContainer extends SimpleContainer {
+        NeuralInputContainer() {
+            super(1);
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isNeuralSubTabActive() && HostileNeuralBridge.isAcceptableModel(stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (!stack.isEmpty() && serverProjector != null && serverCore != null
+                    && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
+                int accepted = absorbNeuralStack(stack);
+                if (accepted > 0) {
+                    ItemStack leftover = accepted >= stack.getCount()
+                            ? ItemStack.EMPTY
+                            : stack.copyWithCount(stack.getCount() - accepted);
+                    super.setItem(slot, leftover);
+                    serverProjector.neuralChanged();
+                    lastSyncedNeuralRevision = serverProjector.getNeural().revision();
+                    sendBiologySyncToViewer();
+                    broadcastChanges();
+                    return;
+                }
+            }
+            super.setItem(slot, stack);
+        }
+    }
+
+    private final class NeuralInputSlot extends Slot {
+        NeuralInputSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isNeuralSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isNeuralSubTabActive() && HostileNeuralBridge.isAcceptableModel(stack);
+        }
+    }
+
+    private final class MobInputContainer extends SimpleContainer {
+        MobInputContainer() {
+            super(1);
+        }
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return isMobFarmSubTabActive() && MobEggLootBridge.isAcceptableEgg(stack);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (!stack.isEmpty() && serverProjector != null && serverCore != null
+                    && serverCore.getLevel() != null && !serverCore.getLevel().isClientSide()) {
+                int accepted = absorbMobStack(stack);
+                if (accepted > 0) {
+                    ItemStack leftover = accepted >= stack.getCount()
+                            ? ItemStack.EMPTY
+                            : stack.copyWithCount(stack.getCount() - accepted);
+                    super.setItem(slot, leftover);
+                    serverProjector.mobFarmChanged();
+                    lastSyncedMobFarmRevision = serverProjector.getMobFarm().revision();
+                    sendBiologySyncToViewer();
+                    broadcastChanges();
+                    return;
+                }
+            }
+            super.setItem(slot, stack);
+        }
+    }
+
+    private final class MobInputSlot extends Slot {
+        MobInputSlot(Container container, int slot, int x, int y) {
+            super(container, slot, x, y);
+        }
+
+        @Override
+        public boolean isActive() {
+            return isMobFarmSubTabActive();
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return isMobFarmSubTabActive() && MobEggLootBridge.isAcceptableEgg(stack);
         }
     }
 

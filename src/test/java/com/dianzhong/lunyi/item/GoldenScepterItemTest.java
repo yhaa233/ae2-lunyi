@@ -96,7 +96,9 @@ class GoldenScepterItemTest {
                 .withMiningDropTarget(GoldenScepterItem.DropTarget.AE_NETWORK)
                 .withLootDropTarget(GoldenScepterItem.DropTarget.INVENTORY)
                 .withAeAutoConnect(false)
-                .withKillFriendlyMobs(true);
+                .withKillFriendlyMobs(true)
+                .withBeheading(true)
+                .withCapturing(true);
 
         var buf = Unpooled.buffer();
         ScepterConfigPayload.STREAM_CODEC.encode(buf, ScepterConfigPayload.of(true, original));
@@ -108,6 +110,38 @@ class GoldenScepterItemTest {
         assertEquals(GoldenScepterItem.DropTarget.INVENTORY, decoded.toSettings().lootDropTarget());
         assertFalse(decoded.toSettings().aeAutoConnect());
         assertTrue(decoded.toSettings().killFriendlyMobs());
+        assertTrue(decoded.toSettings().beheading());
+        assertTrue(decoded.toSettings().capturing());
+    }
+
+    @Test
+    void beheadingAndCapturingPersistAndResolveHeadsAndEggs() {
+        GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
+        ItemStack stack = item.getDefaultInstance();
+        var def = GoldenScepterItem.readSettings(stack);
+        assertFalse(def.beheading());
+        assertFalse(def.capturing());
+
+        GoldenScepterItem.writeSettings(stack, def.withBeheading(true).withCapturing(true));
+        var updated = GoldenScepterItem.readSettings(stack);
+        assertTrue(updated.beheading());
+        assertTrue(updated.capturing());
+
+        assertEquals(net.minecraft.world.item.Items.WITHER_SKELETON_SKULL,
+                ScepterMobDrops.resolveHeadItem(net.minecraft.world.entity.EntityType.WITHER_SKELETON, null));
+        assertEquals(net.minecraft.world.item.Items.ZOMBIE_HEAD,
+                ScepterMobDrops.resolveHeadItem(net.minecraft.world.entity.EntityType.ZOMBIE, null));
+        assertEquals(net.minecraft.world.item.Items.DRAGON_HEAD,
+                ScepterMobDrops.resolveHeadItem(net.minecraft.world.entity.EntityType.ENDER_DRAGON, null));
+        assertEquals(net.minecraft.world.item.Items.AIR,
+                ScepterMobDrops.resolveHeadItem(net.minecraft.world.entity.EntityType.COW, null));
+
+        assertEquals(net.minecraft.world.item.Items.ZOMBIE_SPAWN_EGG,
+                ScepterMobDrops.resolveSpawnEggItem(net.minecraft.world.entity.EntityType.ZOMBIE));
+        assertEquals(net.minecraft.world.item.Items.WITHER_SPAWN_EGG,
+                ScepterMobDrops.resolveSpawnEggItem(net.minecraft.world.entity.EntityType.WITHER));
+        assertEquals(net.minecraft.world.item.Items.ENDER_DRAGON_SPAWN_EGG,
+                ScepterMobDrops.resolveSpawnEggItem(net.minecraft.world.entity.EntityType.ENDER_DRAGON));
     }
 
     @Test

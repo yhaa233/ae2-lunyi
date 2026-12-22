@@ -46,6 +46,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class TimeAuthorityManager {
     private static final long MAX_NANOS_PER_TICK = 12_000_000L;
+    private static final long MSPT_SOFT_THRESHOLD_NANOS = 25_000_000L;
+    private static final long MSPT_HARD_THRESHOLD_NANOS = 42_000_000L;
+    private static final long MSPT_CRITICAL_THRESHOLD_NANOS = 48_000_000L;
+    private static final long MIN_BACKPRESSURE_BUDGET_NANOS = 2_000_000L;
+    private static final long FLOOR_BUDGET_NANOS = 1_000_000L;
+    private static final long SLOW_SINGLE_TICK_NANOS = 500_000L;
     private static final int ROUND_SLICE = 16;
     private static final int MAX_ENTITY_EXTRA_TICKS = 96;
     private static final int MAX_REGION_ENTITY_EXTRA_TICKS = 48;
@@ -390,11 +396,32 @@ public final class TimeAuthorityManager {
         return REGION_TASKS.size() + BLOCK_TASKS.size() + ENTITY_TASKS.size() + SKY_TASKS.size();
     }
 
+    public static boolean isInAcceleratedTick() {
+        return TimeAuthorityPacketCoalescer.isInAcceleratedTick();
+    }
+
+    /** 根据服务端平均 MSPT 动态计算本 tick 加速预算，避免高负载时拖垮主线程与联机心跳。 */
+    static long computeTickBudgetNanos(long avgTickNanos) {
+        if (avgTickNanos <= MSPT_SOFT_THRESHOLD_NANOS) {
+            return MAX_NANOS_PER_TICK;
+        }
+        if (avgTickNanos < MSPT_HARD_THRESHOLD_NANOS) {
+            long span = MSPT_HARD_THRESHOLD_NANOS - MSPT_SOFT_THRESHOLD_NANOS;
+            long excess = avgTickNanos - MSPT_SOFT_THRESHOLD_NANOS;
+            return MAX_NANOS_PER_TICK - (MAX_NANOS_PER_TICK - MIN_BACKPRESSURE_BUDGET_NANOS) * excess / span;
+        }
+        if (avgTickNanos < MSPT_CRITICAL_THRESHOLD_NANOS) {
+            return FLOOR_BUDGET_NANOS;
+        }
+        return 0L;
+    }
+
     public static void clearAll() {
         REGION_TASKS.clear();
         BLOCK_TASKS.clear();
         ENTITY_TASKS.clear();
         SKY_TASKS.clear();
+        TimeAuthorityPacketCoalescer.clearAll();
     }
 
     // ------------------------------------------------------------------
@@ -405,89 +432,99 @@ public final class TimeAuthorityManager {
         if (REGION_TASKS.isEmpty() && BLOCK_TASKS.isEmpty() && ENTITY_TASKS.isEmpty() && SKY_TASKS.isEmpty()) {
             return;
         }
-        long deadline = System.nanoTime() + MAX_NANOS_PER_TICK;
+        long budgetNanos = computeTickBudgetNanos(server.getAverageTickTimeNanos());
+        long deadline = System.nanoTime() + budgetNanos;
+        boolean runExtraWork = budgetNanos > 0L;
         boolean showParticles = (server.getTickCount() % 8) == 0;
         boolean periodicSync = (server.getTickCount() % 10) == 0;
         Set<ResourceKey<Level>> dirtyDims = new HashSet<>();
 
-        // 1. 日月（天体昼夜）加速
-        Iterator<Map.Entry<ResourceKey<Level>, SkyTask>> skyIt = SKY_TASKS.entrySet().iterator();
-        while (skyIt.hasNext()) {
-            var entry = skyIt.next();
-            ServerLevel level = server.getLevel(entry.getKey());
-            SkyTask task = entry.getValue();
-            if (level == null || tickCountdownExpired(task)) {
-                skyIt.remove();
-                dirtyDims.add(entry.getKey());
-                continue;
+        try {
+            // 1. 日月（天体昼夜）加速
+            Iterator<Map.Entry<ResourceKey<Level>, SkyTask>> skyIt = SKY_TASKS.entrySet().iterator();
+            while (skyIt.hasNext()) {
+                var entry = skyIt.next();
+                ServerLevel level = server.getLevel(entry.getKey());
+                SkyTask task = entry.getValue();
+                if (level == null || tickCountdownExpired(task)) {
+                    skyIt.remove();
+                    dirtyDims.add(entry.getKey());
+                    continue;
+                }
+                if (periodicSync) dirtyDims.add(entry.getKey());
+                level.setDayTime(level.getDayTime() + Math.max(1, task.rate - 1));
             }
-            if (periodicSync) dirtyDims.add(entry.getKey());
-            level.setDayTime(level.getDayTime() + Math.max(1, task.rate - 1));
-        }
 
-        // 2. 单个方块/机器加速
-        Iterator<BlockTask> blockIt = BLOCK_TASKS.values().iterator();
-        while (blockIt.hasNext()) {
-            BlockTask task = blockIt.next();
-            ServerLevel level = server.getLevel(task.pos.dimension());
-            if (level == null || tickCountdownExpired(task)) {
-                blockIt.remove();
-                dirtyDims.add(task.pos.dimension());
-                continue;
+            // 2. 单个方块/机器加速
+            Iterator<BlockTask> blockIt = BLOCK_TASKS.values().iterator();
+            while (blockIt.hasNext()) {
+                BlockTask task = blockIt.next();
+                ServerLevel level = server.getLevel(task.pos.dimension());
+                if (level == null || tickCountdownExpired(task)) {
+                    blockIt.remove();
+                    dirtyDims.add(task.pos.dimension());
+                    continue;
+                }
+                BlockPos pos = task.pos.pos();
+                if (!level.isLoaded(pos)) continue;
+                BlockState state = level.getBlockState(pos);
+                if (state.isAir()) {
+                    blockIt.remove();
+                    dirtyDims.add(task.pos.dimension());
+                    continue;
+                }
+                if (periodicSync) dirtyDims.add(task.pos.dimension());
+                if (runExtraWork && System.nanoTime() < deadline) {
+                    accelerateSinglePos(level, pos, state, task.rate, deadline);
+                }
+                if (showParticles) {
+                    level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 1.05, pos.getZ() + 0.5,
+                            1, 0.25, 0.1, 0.25, 0.01);
+                }
             }
-            BlockPos pos = task.pos.pos();
-            if (!level.isLoaded(pos)) continue;
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir()) {
-                blockIt.remove();
-                dirtyDims.add(task.pos.dimension());
-                continue;
-            }
-            if (periodicSync) dirtyDims.add(task.pos.dimension());
-            accelerateSinglePos(level, pos, state, task.rate, deadline);
-            if (showParticles) {
-                level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 1.05, pos.getZ() + 0.5,
-                        1, 0.25, 0.1, 0.25, 0.01);
-            }
-        }
 
-        // 3. 单个生物/实体加速
-        Iterator<EntityTask> entIt = ENTITY_TASKS.values().iterator();
-        while (entIt.hasNext()) {
-            EntityTask task = entIt.next();
-            ServerLevel level = server.getLevel(task.dimension);
-            if (level == null || tickCountdownExpired(task)) {
-                entIt.remove();
-                dirtyDims.add(task.dimension);
-                continue;
+            // 3. 单个生物/实体加速
+            Iterator<EntityTask> entIt = ENTITY_TASKS.values().iterator();
+            while (entIt.hasNext()) {
+                EntityTask task = entIt.next();
+                ServerLevel level = server.getLevel(task.dimension);
+                if (level == null || tickCountdownExpired(task)) {
+                    entIt.remove();
+                    dirtyDims.add(task.dimension);
+                    continue;
+                }
+                Entity entity = level.getEntity(task.entityId);
+                if (entity == null || !entity.isAlive() || entity.isRemoved()) {
+                    entIt.remove();
+                    dirtyDims.add(task.dimension);
+                    continue;
+                }
+                if (periodicSync) dirtyDims.add(task.dimension);
+                if (runExtraWork && System.nanoTime() < deadline) {
+                    accelerateEntityOnce(entity, task.rate, MAX_ENTITY_EXTRA_TICKS, deadline);
+                }
+                if (showParticles) {
+                    level.sendParticles(ParticleTypes.END_ROD, entity.getX(), entity.getY() + entity.getBbHeight() + 0.2,
+                            entity.getZ(), 1, 0.25, 0.1, 0.25, 0.01);
+                }
             }
-            Entity entity = level.getEntity(task.entityId);
-            if (entity == null || !entity.isAlive() || entity.isRemoved()) {
-                entIt.remove();
-                dirtyDims.add(task.dimension);
-                continue;
-            }
-            if (periodicSync) dirtyDims.add(task.dimension);
-            accelerateEntityOnce(entity, task.rate, MAX_ENTITY_EXTRA_TICKS, deadline);
-            if (showParticles) {
-                level.sendParticles(ParticleTypes.END_ROD, entity.getX(), entity.getY() + entity.getBbHeight() + 0.2,
-                        entity.getZ(), 1, 0.25, 0.1, 0.25, 0.01);
-            }
-        }
 
-        // 4. 选区加速（最大 16×5×16）
-        Iterator<RegionTask> regIt = REGION_TASKS.iterator();
-        while (regIt.hasNext()) {
-            RegionTask task = regIt.next();
-            ServerLevel level = server.getLevel(task.dimension);
-            if (level == null || tickCountdownExpired(task)) {
-                regIt.remove();
-                dirtyDims.add(task.dimension);
-                continue;
+            // 4. 选区加速（最大 16×5×16）
+            Iterator<RegionTask> regIt = REGION_TASKS.iterator();
+            while (regIt.hasNext()) {
+                RegionTask task = regIt.next();
+                ServerLevel level = server.getLevel(task.dimension);
+                if (level == null || tickCountdownExpired(task)) {
+                    regIt.remove();
+                    dirtyDims.add(task.dimension);
+                    continue;
+                }
+                if (periodicSync) dirtyDims.add(task.dimension);
+                if (!runExtraWork || System.nanoTime() >= deadline) continue;
+                tickRegion(level, task, deadline, showParticles);
             }
-            if (periodicSync) dirtyDims.add(task.dimension);
-            if (System.nanoTime() >= deadline) continue;
-            tickRegion(level, task, deadline, showParticles);
+        } finally {
+            TimeAuthorityPacketCoalescer.flushCoalescedPackets();
         }
 
         for (ResourceKey<Level> dim : dirtyDims) {
@@ -607,14 +644,23 @@ public final class TimeAuthorityManager {
                 for (ActiveTicker at : tickers) {
                     if (System.nanoTime() >= deadline) break;
                     if (at.be().isRemoved()) continue;
+                    BlockPos prevPos = TimeAuthorityPacketCoalescer.enterAcceleratedTick(at.pos());
                     try {
+                        boolean checkEvery = false;
                         for (int i = 0; i < batch; i++) {
+                            if ((checkEvery || (i & 3) == 0) && System.nanoTime() >= deadline) break;
                             if (at.be().isRemoved()) break;
                             BlockState curState = level.getBlockState(at.pos());
+                            long t0 = i == 0 ? System.nanoTime() : 0L;
                             at.ticker().tick(level, at.pos(), curState, at.be());
+                            if (i == 0 && (System.nanoTime() - t0) > SLOW_SINGLE_TICK_NANOS) {
+                                checkEvery = true;
+                            }
                         }
                     } catch (Throwable ignored) {
                         // 防御异常第三方机器，避免中断整个选区加速
+                    } finally {
+                        TimeAuthorityPacketCoalescer.exitAcceleratedTick(prevPos);
                     }
                 }
                 remaining -= batch;
@@ -648,20 +694,28 @@ public final class TimeAuthorityManager {
 
     private static void accelerateSinglePos(ServerLevel level, BlockPos pos, BlockState state, int rate, long deadline) {
         int extraTicks = Math.max(0, rate - 1);
-        if (extraTicks == 0) return;
+        if (extraTicks == 0 || System.nanoTime() >= deadline) return;
 
         if (state.hasBlockEntity()) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be != null && !be.isRemoved()) {
                 BlockEntityTicker<BlockEntity> ticker = resolveTicker(level, state, be);
                 if (ticker != null) {
+                    BlockPos prevPos = TimeAuthorityPacketCoalescer.enterAcceleratedTick(pos);
                     try {
+                        boolean checkEvery = false;
                         for (int i = 0; i < extraTicks; i++) {
-                            if ((i & 31) == 0 && System.nanoTime() >= deadline) break;
+                            if ((checkEvery || (i & 3) == 0) && System.nanoTime() >= deadline) break;
                             if (be.isRemoved()) break;
+                            long t0 = i == 0 ? System.nanoTime() : 0L;
                             ticker.tick(level, pos, level.getBlockState(pos), be);
+                            if (i == 0 && (System.nanoTime() - t0) > SLOW_SINGLE_TICK_NANOS) {
+                                checkEvery = true;
+                            }
                         }
                     } catch (Throwable ignored) {
+                    } finally {
+                        TimeAuthorityPacketCoalescer.exitAcceleratedTick(prevPos);
                     }
                 }
             }
@@ -681,14 +735,20 @@ public final class TimeAuthorityManager {
         if (frac > 0.0D && level.random.nextDouble() < frac) {
             guaranteed++;
         }
-        for (int i = 0; i < guaranteed; i++) {
-            BlockState cur = level.getBlockState(pos);
-            if (!cur.isRandomlyTicking()) break;
-            try {
-                cur.randomTick(level, pos, level.random);
-            } catch (Throwable ignored) {
-                break;
+        if (guaranteed <= 0) return;
+        BlockPos prevPos = TimeAuthorityPacketCoalescer.enterAcceleratedTick(pos);
+        try {
+            for (int i = 0; i < guaranteed; i++) {
+                BlockState cur = level.getBlockState(pos);
+                if (!cur.isRandomlyTicking()) break;
+                try {
+                    cur.randomTick(level, pos, level.random);
+                } catch (Throwable ignored) {
+                    break;
+                }
             }
+        } finally {
+            TimeAuthorityPacketCoalescer.exitAcceleratedTick(prevPos);
         }
     }
 
@@ -702,13 +762,21 @@ public final class TimeAuthorityManager {
                 ageable.setAge(Math.max(0, age - (rate - 1)));
             }
         }
+        BlockPos prevPos = TimeAuthorityPacketCoalescer.enterAcceleratedTick(entity.blockPosition());
         try {
+            boolean checkEvery = false;
             for (int i = 0; i < extra; i++) {
-                if ((i & 7) == 0 && System.nanoTime() >= deadline) break;
+                if ((checkEvery || (i & 3) == 0) && System.nanoTime() >= deadline) break;
                 if (!entity.isAlive() || entity.isRemoved()) break;
+                long t0 = i == 0 ? System.nanoTime() : 0L;
                 entity.tick();
+                if (i == 0 && (System.nanoTime() - t0) > SLOW_SINGLE_TICK_NANOS) {
+                    checkEvery = true;
+                }
             }
         } catch (Throwable ignored) {
+        } finally {
+            TimeAuthorityPacketCoalescer.exitAcceleratedTick(prevPos);
         }
     }
 

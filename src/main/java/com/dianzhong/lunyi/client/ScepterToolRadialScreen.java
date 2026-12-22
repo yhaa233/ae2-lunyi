@@ -24,27 +24,29 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 「世界权柄 · 工具模式」全金色 9 扇区融合轮盘：
+ * 「世界权柄 · 工具模式」全金色 11 扇区融合轮盘：
  * <ul>
- *   <li>精准采集 / 时运 (1~255) / 效率 (1~255) / 抢夺 (1~255) / 击杀友好生物 / 掉落收集（挖掘与战利品分别选默认·背包·AE）/ AE 自动连接 / 自动熔炼 / 全能工具（斧·铲·锄·剪逐项开关）。</li>
+ *   <li>精准采集 / 时运 (1~255) / 效率 (1~255) / 抢夺 (1~255) / 斩首 / 捕捉 / 击杀友好生物 / 掉落收集（挖掘与战利品分别选默认·背包·AE）/ AE 自动连接 / 自动熔炼 / 全能工具（斧·铲·锄·剪逐项开关）。</li>
  * </ul>
  */
 public final class ScepterToolRadialScreen extends Screen {
-    private static final int SECTOR_COUNT = 9;
+    private static final int SECTOR_COUNT = 11;
     private static final float SECTOR_ANGLE = 360.0f / SECTOR_COUNT;
 
     private static final int SECTOR_SILK = 0;          // 正上 (-90°)
-    private static final int SECTOR_FORTUNE = 1;       // 右上
-    private static final int SECTOR_EFFICIENCY = 2;    // 右
-    private static final int SECTOR_LOOTING = 3;       // 右下
-    private static final int SECTOR_KILL_FRIENDLY = 4; // 右下偏下（日蚀斩是否击杀友好生物）
-    private static final int SECTOR_DROPS = 5;         // 左下偏下（掉落收集：挖掘/战利品分开）
-    private static final int SECTOR_AE_LINK = 6;       // 左下（AE 无线自动连接开关）
-    private static final int SECTOR_SMELT = 7;         // 左
-    private static final int SECTOR_OMNI = 8;          // 左上
+    private static final int SECTOR_FORTUNE = 1;
+    private static final int SECTOR_EFFICIENCY = 2;
+    private static final int SECTOR_LOOTING = 3;
+    private static final int SECTOR_BEHEADING = 4;     // 斩首（掉落生物头颅）
+    private static final int SECTOR_CAPTURING = 5;     // 捕捉（掉落生物刷怪蛋）
+    private static final int SECTOR_KILL_FRIENDLY = 6; // 日蚀斩是否击杀友好生物
+    private static final int SECTOR_DROPS = 7;         // 掉落收集（挖掘/战利品分开）
+    private static final int SECTOR_AE_LINK = 8;       // AE 无线自动连接开关
+    private static final int SECTOR_SMELT = 9;
+    private static final int SECTOR_OMNI = 10;
 
     private static final float INNER_RADIUS = 38.0f;
-    private static final float OUTER_RADIUS = 114.0f;
+    private static final float OUTER_RADIUS = 120.0f;
     private static final int ARC_SEGMENTS = 24;
     private static final int SLIDER_WIDTH = 188;
     private static final int SLIDER_HEIGHT = 12;
@@ -53,6 +55,8 @@ public final class ScepterToolRadialScreen extends Screen {
     private static final ItemStack ICON_FORTUNE = new ItemStack(Items.DIAMOND);
     private static final ItemStack ICON_EFFICIENCY = new ItemStack(Items.GOLDEN_PICKAXE);
     private static final ItemStack ICON_LOOTING = new ItemStack(Items.NETHERITE_SWORD);
+    private static final ItemStack ICON_BEHEADING = new ItemStack(Items.WITHER_SKELETON_SKULL);
+    private static final ItemStack ICON_CAPTURING = new ItemStack(Items.ZOMBIE_SPAWN_EGG);
     private static final ItemStack ICON_KILL_FRIENDLY = new ItemStack(Items.POPPY);
     private static final ItemStack ICON_DROPS = new ItemStack(Items.ENDER_CHEST);
     private static final ItemStack ICON_AE_LINK = new ItemStack(Items.END_CRYSTAL);
@@ -160,7 +164,8 @@ public final class ScepterToolRadialScreen extends Screen {
 
     private boolean isDetailSector(int sector) {
         return sector == SECTOR_FORTUNE || sector == SECTOR_EFFICIENCY
-                || sector == SECTOR_LOOTING || sector == SECTOR_KILL_FRIENDLY
+                || sector == SECTOR_LOOTING || sector == SECTOR_BEHEADING
+                || sector == SECTOR_CAPTURING || sector == SECTOR_KILL_FRIENDLY
                 || sector == SECTOR_DROPS || sector == SECTOR_AE_LINK
                 || sector == SECTOR_OMNI;
     }
@@ -175,6 +180,8 @@ public final class ScepterToolRadialScreen extends Screen {
             case SECTOR_FORTUNE -> settings.fortuneEnabled();
             case SECTOR_EFFICIENCY -> settings.efficiencyEnabled();
             case SECTOR_LOOTING -> settings.lootingEnabled();
+            case SECTOR_BEHEADING -> settings.beheading();
+            case SECTOR_CAPTURING -> settings.capturing();
             case SECTOR_KILL_FRIENDLY -> settings.killFriendlyMobs();
             case SECTOR_DROPS -> settings.hasAnyDropRouting();
             case SECTOR_AE_LINK -> settings.aeAutoConnect();
@@ -198,6 +205,14 @@ public final class ScepterToolRadialScreen extends Screen {
             case SECTOR_LOOTING -> {
                 activeDetailSector = SECTOR_LOOTING;
                 yield settings.withLootingEnabled(!settings.lootingEnabled());
+            }
+            case SECTOR_BEHEADING -> {
+                activeDetailSector = SECTOR_BEHEADING;
+                yield settings.withBeheading(!settings.beheading());
+            }
+            case SECTOR_CAPTURING -> {
+                activeDetailSector = SECTOR_CAPTURING;
+                yield settings.withCapturing(!settings.capturing());
             }
             case SECTOR_KILL_FRIENDLY -> {
                 activeDetailSector = SECTOR_KILL_FRIENDLY;
@@ -362,6 +377,12 @@ public final class ScepterToolRadialScreen extends Screen {
         drawSectorContent(graphics, cx, cy, SECTOR_LOOTING, ICON_LOOTING,
                 Component.translatable("enchantment.minecraft.looting"),
                 levelStatusText(settings.lootingEnabled(), settings.lootingLevel()), settings.lootingEnabled());
+        drawSectorContent(graphics, cx, cy, SECTOR_BEHEADING, ICON_BEHEADING,
+                Component.translatable("gui.ae2_lunyi.scepter.beheading"),
+                statusText(settings.beheading()), settings.beheading());
+        drawSectorContent(graphics, cx, cy, SECTOR_CAPTURING, ICON_CAPTURING,
+                Component.translatable("gui.ae2_lunyi.scepter.capturing"),
+                statusText(settings.capturing()), settings.capturing());
         drawSectorContent(graphics, cx, cy, SECTOR_KILL_FRIENDLY, ICON_KILL_FRIENDLY,
                 Component.translatable("gui.ae2_lunyi.scepter.kill_friendly"),
                 statusText(settings.killFriendlyMobs()), settings.killFriendlyMobs());
@@ -384,6 +405,20 @@ public final class ScepterToolRadialScreen extends Screen {
 
         if (activeDetailSector == SECTOR_DROPS) {
             renderDropSubControls(graphics, stack, mouseX, mouseY);
+        } else if (activeDetailSector == SECTOR_BEHEADING) {
+            renderSingleToggleSubControls(graphics, mouseX, mouseY, ICON_BEHEADING,
+                    settings.beheading(),
+                    "gui.ae2_lunyi.scepter.beheading_detail",
+                    "gui.ae2_lunyi.scepter.beheading_btn",
+                    "gui.ae2_lunyi.scepter.beheading_tip_on",
+                    "gui.ae2_lunyi.scepter.beheading_tip_off");
+        } else if (activeDetailSector == SECTOR_CAPTURING) {
+            renderSingleToggleSubControls(graphics, mouseX, mouseY, ICON_CAPTURING,
+                    settings.capturing(),
+                    "gui.ae2_lunyi.scepter.capturing_detail",
+                    "gui.ae2_lunyi.scepter.capturing_btn",
+                    "gui.ae2_lunyi.scepter.capturing_tip_on",
+                    "gui.ae2_lunyi.scepter.capturing_tip_off");
         } else if (activeDetailSector == SECTOR_KILL_FRIENDLY) {
             renderKillFriendlySubControls(graphics, mouseX, mouseY);
         } else if (activeDetailSector == SECTOR_AE_LINK) {
@@ -448,6 +483,33 @@ public final class ScepterToolRadialScreen extends Screen {
                 : Component.translatable("gui.ae2_lunyi.scepter.ae_status_unbound");
         graphics.drawCenteredString(this.font, aeStatus, centerX(), by + DROP_BTN_HEIGHT + 6,
                 linked != null ? 0xFFFFDF73 : 0xFFC4A672);
+    }
+
+    /** 通用单开关底部面板（用于斩首 / 捕捉等独立功能）。 */
+    private void renderSingleToggleSubControls(GuiGraphics graphics, int mouseX, int mouseY, ItemStack icon,
+                                               boolean on, String detailKey, String btnKey,
+                                               String tipOnKey, String tipOffKey) {
+        int top = sliderTop();
+        graphics.drawCenteredString(this.font,
+                Component.translatable(detailKey),
+                centerX(), top - 12, 0xFFFFE28A);
+
+        int bx = centerX() - AE_BTN_WIDTH / 2;
+        int by = top;
+        boolean hover = mouseX >= bx && mouseX < bx + AE_BTN_WIDTH
+                && mouseY >= by && mouseY < by + AE_BTN_HEIGHT;
+        int bg = on ? (hover ? 0xEA68400F : 0xDE482B09) : (hover ? 0xDC34220C : 0xCC1B1208);
+        int border = on ? (hover ? 0xFFFFEC8E : 0xFFFFBF42) : (hover ? 0xFFD8AF58 : 0xFF6B5028);
+
+        graphics.fill(bx - 1, by - 1, bx + AE_BTN_WIDTH + 1, by + AE_BTN_HEIGHT + 1, border);
+        graphics.fill(bx, by, bx + AE_BTN_WIDTH, by + AE_BTN_HEIGHT, bg);
+        graphics.renderItem(icon, bx + 5, by + 3);
+        Component btnText = Component.translatable(btnKey, statusText(on));
+        graphics.drawCenteredString(this.font, btnText, bx + AE_BTN_WIDTH / 2 + 8, by + 7,
+                on ? 0xFFFFF8DF : 0xFFD0BE98);
+
+        Component tip = Component.translatable(on ? tipOnKey : tipOffKey);
+        graphics.drawCenteredString(this.font, tip, centerX(), by + AE_BTN_HEIGHT + 7, 0xFFD2BA8E);
     }
 
     /** 底部友好生物击杀面板：切换日蚀斩是否击杀友好生物。 */
@@ -661,6 +723,22 @@ public final class ScepterToolRadialScreen extends Screen {
             int bx2 = bx + DROP_BTN_WIDTH + DROP_BTN_GAP;
             if (mouseX >= bx2 && mouseX < bx2 + DROP_BTN_WIDTH && mouseY >= by && mouseY < by + DROP_BTN_HEIGHT) {
                 applySettings(settings.withLootDropTarget(settings.lootDropTarget().next()));
+                playClick();
+                return true;
+            }
+        } else if (activeDetailSector == SECTOR_BEHEADING) {
+            int bx = centerX() - AE_BTN_WIDTH / 2;
+            int by = sliderTop();
+            if (mouseX >= bx && mouseX < bx + AE_BTN_WIDTH && mouseY >= by && mouseY < by + AE_BTN_HEIGHT) {
+                applySettings(settings.withBeheading(!settings.beheading()));
+                playClick();
+                return true;
+            }
+        } else if (activeDetailSector == SECTOR_CAPTURING) {
+            int bx = centerX() - AE_BTN_WIDTH / 2;
+            int by = sliderTop();
+            if (mouseX >= bx && mouseX < bx + AE_BTN_WIDTH && mouseY >= by && mouseY < by + AE_BTN_HEIGHT) {
+                applySettings(settings.withCapturing(!settings.capturing()));
                 playClick();
                 return true;
             }

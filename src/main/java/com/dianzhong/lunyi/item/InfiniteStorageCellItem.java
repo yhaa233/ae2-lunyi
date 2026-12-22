@@ -16,7 +16,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
 import org.jetbrains.annotations.Nullable;
 
-public final class InfiniteStorageCellItem extends Item {
+public class InfiniteStorageCellItem extends Item {
     private static final String CELL_ID = "ae2_lunyi_cell_id";
     private static final String STORED = "ae2_lunyi_cell_stored";
 
@@ -33,7 +33,7 @@ public final class InfiniteStorageCellItem extends Item {
                 .withStyle(ChatFormatting.GRAY));
     }
 
-    static String formatStored(BigInteger amount) {
+    public static String formatStored(BigInteger amount) {
         if (amount.compareTo(BigInteger.valueOf(1000)) < 0) {
             return amount.toString();
         }
@@ -58,8 +58,23 @@ public final class InfiniteStorageCellItem extends Item {
 
     public static BigInteger stored(ItemStack stack) {
         var data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
+        if (!data.contains(STORED)) {
+            return BigInteger.ZERO;
+        }
         byte[] amount = data.copyTag().getByteArray(STORED);
         return amount.length == 0 ? BigInteger.ZERO : new BigInteger(1, amount);
+    }
+
+    public static void setIdIfAbsent(ItemStack stack, UUID id) {
+        var data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
+        if (data.contains(CELL_ID)) {
+            return;
+        }
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+            if (!tag.hasUUID(CELL_ID)) {
+                tag.putUUID(CELL_ID, id);
+            }
+        });
     }
 
     public static void setSummary(ItemStack stack, UUID id, BigInteger amount) {

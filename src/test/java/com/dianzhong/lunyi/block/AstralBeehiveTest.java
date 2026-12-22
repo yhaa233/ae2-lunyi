@@ -137,20 +137,26 @@ class AstralBeehiveTest {
         when(player.level()).thenReturn(level);
         when(level.isClientSide()).thenReturn(true);
 
-        // 未加载丰产蜜蜂时禁止切入生物页，且研究页保持预留（不激活背包槽）
-        assertFalse(menu.clickMenuButton(player, HolographicCoreMenu.BTN_TAB_BIOLOGY));
-        assertEquals(HolographicCoreMenu.TAB_OVERVIEW, menu.activeTab());
-        assertFalse(menu.isBiologyTabActive());
+        // 未加载丰产蜜蜂时：产线页可用（默认落到通用星渊种子库），但蜂箱子页签与蜂箱研究被屏蔽
+        assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_TAB_BIOLOGY));
+        assertEquals(HolographicCoreMenu.TAB_BIOLOGY, menu.activeTab());
+        assertTrue(menu.isBiologyTabActive());
+        assertTrue(menu.isSeedVaultSubTabActive());
+        assertFalse(menu.isBeeHiveSubTabActive());
+        assertFalse(menu.clickMenuButton(player, HolographicCoreMenu.BTN_BIO_BEES));
+        assertFalse(menu.getSlot(72).isActive());
 
         assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_TAB_RESEARCH));
         assertFalse(menu.isBeeResearchTabActive());
 
-        // 加载丰产蜜蜂后允许切入生物页与蜂箱研究页
+        // 加载丰产蜜蜂后允许切入蜂箱子页签与蜂箱研究页
         data.set(HolographicCoreMenu.DATA_PB_LOADED, 1);
         assertTrue(menu.isProductiveBeesAvailable());
         assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_TAB_BIOLOGY));
+        assertTrue(menu.clickMenuButton(player, HolographicCoreMenu.BTN_BIO_BEES));
         assertEquals(HolographicCoreMenu.TAB_BIOLOGY, menu.activeTab());
         assertTrue(menu.isBiologyTabActive());
+        assertTrue(menu.isBeeHiveSubTabActive());
         assertTrue(menu.getSlot(72).isActive());
         assertTrue(menu.getSlot(73).isActive());
     }

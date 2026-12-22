@@ -1,6 +1,8 @@
 package com.dianzhong.lunyi;
 
+import com.dianzhong.lunyi.compat.curios.CuriosCompat;
 import com.dianzhong.lunyi.entity.WheelchairEntity;
+import com.dianzhong.lunyi.registry.ModBlocks;
 import com.dianzhong.lunyi.registry.ModItems;
 
 import net.minecraft.core.Holder;
@@ -56,8 +58,17 @@ public final class PlayerProtection {
         return ModItems.GOLDEN_SCEPTER.isBound() && carriesItem(player, ModItems.GOLDEN_SCEPTER.get());
     }
 
+    /** 物品栏、头部装备栏或 Curios 饰品栏内佩戴/持有轮椅强化版 yhaa233 玩偶。 */
+    public static boolean hasWheelchairDoll(Player player) {
+        if (!ModBlocks.YHAA233_WHEELCHAIR_DOLL_ITEM.isBound()) {
+            return false;
+        }
+        Item doll = ModBlocks.YHAA233_WHEELCHAIR_DOLL_ITEM.get();
+        return carriesItem(player, doll) || CuriosCompat.hasEquipped(player, doll);
+    }
+
     public static boolean hasProtectiveRelic(Player player) {
-        return hasYaori(player) || hasMuchu(player) || hasGoldenScepter(player);
+        return hasYaori(player) || hasMuchu(player) || hasGoldenScepter(player) || hasWheelchairDoll(player);
     }
 
     private static boolean carriesItem(Player player, Item item) {

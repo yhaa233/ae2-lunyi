@@ -32,13 +32,16 @@
     "Ae2ltBigConfirmCompatMixin",
     "ScepterGridNodeChannelMixin",
     "ScepterGridNodeStateBlockMixin",
-    "ScepterGridNodeStatePartMixin"
+    "ScepterGridNodeStatePartMixin",
+    "TimeAuthorityPacketDistributorMixin",
+    "TimeAuthorityLevelVisualMixin"
   ],
   "client": [
     "PatternSearchMixin",
     "WcwtEntryAccess",
     "WcwtSearchMixin",
-    "CraftAmountLongScreenMixin"
+    "CraftAmountLongScreenMixin",
+    "GalaxyBigAmountScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

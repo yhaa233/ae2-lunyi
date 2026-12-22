@@ -29,6 +29,17 @@ public record AstralBiologyActionPayload(
     public static final int ACTION_REMOVE_CRYSTAL = 13;
     public static final int ACTION_CONTRIBUTE_CRYSTAL_RESEARCH = 14;
     public static final int ACTION_CONTRIBUTE_EXTRACTION_RESEARCH = 15;
+    public static final int ACTION_TOGGLE_SEED_SELF_OUTPUT = 16;
+    public static final int ACTION_IMPORT_INV_NEURAL = 17;
+    public static final int ACTION_WITHDRAW_NEURAL = 18;
+    public static final int ACTION_REMOVE_NEURAL = 19;
+    public static final int ACTION_TOGGLE_NEURAL_PREDICTION = 20;
+    public static final int ACTION_CONTRIBUTE_NEURAL_RESEARCH = 21;
+    public static final int ACTION_IMPORT_INV_MOBS = 22;
+    public static final int ACTION_WITHDRAW_MOB = 23;
+    public static final int ACTION_REMOVE_MOB = 24;
+    public static final int ACTION_CONTRIBUTE_MOB_RESEARCH = 25;
+    public static final int ACTION_TOGGLE_CATALYSIS_OUTPUT = 26;
 
     public static final Type<AstralBiologyActionPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "astral_biology_action"));
@@ -93,12 +104,63 @@ public record AstralBiologyActionPayload(
         return new AstralBiologyActionPayload(ACTION_REMOVE_CRYSTAL, 0, blockItemId == null ? "" : blockItemId, shift);
     }
 
+    public static AstralBiologyActionPayload toggleCatalysisOutput(String blockItemId) {
+        return new AstralBiologyActionPayload(ACTION_TOGGLE_CATALYSIS_OUTPUT, 0,
+                blockItemId == null ? "" : blockItemId, false);
+    }
+
     public static AstralBiologyActionPayload contributeCrystalResearch(int researchId, boolean shift) {
         return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_CRYSTAL_RESEARCH, researchId, "", shift);
     }
 
     public static AstralBiologyActionPayload contributeExtractionResearch(boolean shift) {
         return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_EXTRACTION_RESEARCH, 0, "", shift);
+    }
+
+    public static AstralBiologyActionPayload toggleSeedSelfOutput(String seedItemId) {
+        return new AstralBiologyActionPayload(ACTION_TOGGLE_SEED_SELF_OUTPUT, 0,
+                seedItemId == null ? "" : seedItemId, false);
+    }
+
+    public static AstralBiologyActionPayload importInventoryNeural() {
+        return new AstralBiologyActionPayload(ACTION_IMPORT_INV_NEURAL, 0, "", false);
+    }
+
+    public static AstralBiologyActionPayload withdrawNeural(String modelId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_WITHDRAW_NEURAL, 0,
+                modelId == null ? "" : modelId, shift);
+    }
+
+    public static AstralBiologyActionPayload removeNeural(String modelId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_REMOVE_NEURAL, 0,
+                modelId == null ? "" : modelId, shift);
+    }
+
+    public static AstralBiologyActionPayload toggleNeuralPrediction(String modelId) {
+        return new AstralBiologyActionPayload(ACTION_TOGGLE_NEURAL_PREDICTION, 0,
+                modelId == null ? "" : modelId, false);
+    }
+
+    public static AstralBiologyActionPayload contributeNeuralResearch(int tier, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_NEURAL_RESEARCH, tier, "", shift);
+    }
+
+    public static AstralBiologyActionPayload importInventoryMobs() {
+        return new AstralBiologyActionPayload(ACTION_IMPORT_INV_MOBS, 0, "", false);
+    }
+
+    public static AstralBiologyActionPayload withdrawMob(String eggItemId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_WITHDRAW_MOB, 0,
+                eggItemId == null ? "" : eggItemId, shift);
+    }
+
+    public static AstralBiologyActionPayload removeMob(String eggItemId, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_REMOVE_MOB, 0,
+                eggItemId == null ? "" : eggItemId, shift);
+    }
+
+    public static AstralBiologyActionPayload contributeMobResearch(int tier, boolean shift) {
+        return new AstralBiologyActionPayload(ACTION_CONTRIBUTE_MOB_RESEARCH, tier, "", shift);
     }
 
     @Override

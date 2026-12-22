@@ -29,7 +29,9 @@ public record ScepterConfigPayload(
         int miningDropTargetId,
         int lootDropTargetId,
         boolean aeAutoConnect,
-        boolean killFriendlyMobs
+        boolean killFriendlyMobs,
+        boolean beheading,
+        boolean capturing
 ) implements CustomPacketPayload {
 
     public static final Type<ScepterConfigPayload> TYPE =
@@ -65,7 +67,9 @@ public record ScepterConfigPayload(
                     miningDropId,
                     lootDropId,
                     (flags & 1024) != 0,
-                    (flags & 2048) != 0);
+                    (flags & 2048) != 0,
+                    (flags & 4096) != 0,
+                    (flags & 8192) != 0);
         }
 
         @Override
@@ -83,7 +87,9 @@ public record ScepterConfigPayload(
                     | (value.shearsEnabled ? 256 : 0)
                     | (value.lootingEnabled ? 512 : 0)
                     | (value.aeAutoConnect ? 1024 : 0)
-                    | (value.killFriendlyMobs ? 2048 : 0);
+                    | (value.killFriendlyMobs ? 2048 : 0)
+                    | (value.beheading ? 4096 : 0)
+                    | (value.capturing ? 8192 : 0);
             buf.writeShort(flags);
             buf.writeByte(GoldenScepterItem.clampLevel(value.fortuneLevel));
             buf.writeByte(GoldenScepterItem.clampLevel(value.efficiencyLevel));
@@ -113,7 +119,9 @@ public record ScepterConfigPayload(
                 settings.miningDropTarget().id,
                 settings.lootDropTarget().id,
                 settings.aeAutoConnect(),
-                settings.killFriendlyMobs());
+                settings.killFriendlyMobs(),
+                settings.beheading(),
+                settings.capturing());
     }
 
     public GoldenScepterItem.Settings toSettings() {
@@ -135,7 +143,9 @@ public record ScepterConfigPayload(
                 GoldenScepterItem.DropTarget.byId(miningDropTargetId),
                 GoldenScepterItem.DropTarget.byId(lootDropTargetId),
                 aeAutoConnect,
-                killFriendlyMobs);
+                killFriendlyMobs,
+                beheading,
+                capturing);
     }
 
     @Override

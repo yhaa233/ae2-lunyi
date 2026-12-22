@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "ae2_lunyi:yhaa233_doll"
+    },
+    {
+      "item": "ae2_lunyi:wheelchair_spawn_egg"
+    }
+  ],
+  "result": {
+    "id": "ae2_lunyi:yhaa233_wheelchair_doll",
+    "count": 1
+  }
+}

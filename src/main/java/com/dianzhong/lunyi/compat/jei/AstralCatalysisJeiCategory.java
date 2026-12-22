@@ -94,6 +94,14 @@ public final class AstralCatalysisJeiCategory implements IRecipeCategory<AstralC
     public ResourceLocation getRegistryName(CatalysisRecipe recipe) {
         ResourceLocation rl = ResourceLocation.tryParse(recipe.blockItemId());
         if (rl != null) {
+            if (AstralCatalysisData.ITEM_CONDENSER.equals(recipe.blockItemId())) {
+                ResourceLocation outRl = ResourceLocation.tryParse(recipe.crystalItemId());
+                String outSuffix = outRl != null
+                        ? outRl.getNamespace() + "/" + outRl.getPath()
+                        : Integer.toUnsignedString(recipe.crystalItemId().hashCode());
+                return ResourceLocation.fromNamespaceAndPath(
+                        ae2lunyi.MODID, "astral_catalysis/" + rl.getNamespace() + "/" + rl.getPath() + "/" + outSuffix);
+            }
             return ResourceLocation.fromNamespaceAndPath(
                     ae2lunyi.MODID, "astral_catalysis/" + rl.getNamespace() + "/" + rl.getPath());
         }
@@ -105,12 +113,18 @@ public final class AstralCatalysisJeiCategory implements IRecipeCategory<AstralC
     public void setRecipe(IRecipeLayoutBuilder builder, CatalysisRecipe recipe, IFocusGroup focuses) {
         ItemStack blockStack = lookupItem(recipe.blockItemId());
         ItemStack crystalStack = lookupItem(recipe.crystalItemId());
+        boolean isCondenser = AstralCatalysisData.ITEM_CONDENSER.equals(recipe.blockItemId());
         if (!blockStack.isEmpty()) {
             builder.addSlot(RecipeIngredientRole.INPUT, IN_X, IN_Y)
                     .addItemStack(blockStack)
-                    .addRichTooltipCallback((view, tooltip) ->
+                    .addRichTooltipCallback((view, tooltip) -> {
                         tooltip.add(Component.translatable("jei.ae2_lunyi.astral_catalysis.tip_catalyst",
-                                AstralCatalysisData.MAX_STACK_PER_TYPE).withStyle(ChatFormatting.AQUA)));
+                                AstralCatalysisData.MAX_STACK_PER_TYPE).withStyle(ChatFormatting.AQUA));
+                        if (isCondenser) {
+                            tooltip.add(Component.translatable("jei.ae2_lunyi.astral_catalysis.tip_condenser_toggle")
+                                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+                        }
+                    });
         }
         if (!crystalStack.isEmpty()) {
             builder.addSlot(RecipeIngredientRole.OUTPUT, OUT_X, OUT_Y)
@@ -120,6 +134,10 @@ public final class AstralCatalysisJeiCategory implements IRecipeCategory<AstralC
                                 .withStyle(ChatFormatting.GOLD));
                         tooltip.add(Component.translatable("jei.ae2_lunyi.astral_catalysis.tip_research")
                                 .withStyle(ChatFormatting.LIGHT_PURPLE));
+                        if (isCondenser) {
+                            tooltip.add(Component.translatable("jei.ae2_lunyi.astral_catalysis.tip_condenser_toggle")
+                                    .withStyle(ChatFormatting.AQUA));
+                        }
                     });
         }
     }

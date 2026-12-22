@@ -201,6 +201,11 @@ public final class RecipeValidator {
             return new Verdict(ae2csGrowthMatch.verdict());
         }
 
+        var entropyMatch = Ae2EntropyPatterns.match(level, details);
+        if (entropyMatch != null) {
+            return matched(entropyMatch, wanted, verbose);
+        }
+
         var patternIds = patternInputIds(details);
         var patternSlots = patternInputSlots(details);
         var manager = level.getRecipeManager();
@@ -211,7 +216,7 @@ public final class RecipeValidator {
             var location = ResourceLocation.tryParse(id);
             if (location != null) preferred.add(location);
         }
-        boolean sawCandidate = MmcrPatterns.hasOutput(wanted);
+        boolean sawCandidate = MmcrPatterns.hasOutput(wanted) || Ae2EntropyPatterns.hasProducer(level, wanted);
         // Prefer the server's recipe over a potentially incomplete index snapshot.
         for (var id : preferred) {
             var holder = manager.byKey(id).orElse(null);
@@ -320,6 +325,7 @@ public final class RecipeValidator {
         var type = holder.value().getClass();
         return !type.getName().equals("cn.howxu.mmcr.api.recipe.MachineRecipe")
                 && !ProductiveBeesCentrifugePatterns.supports(type)
+                && !Ae2EntropyPatterns.supports(type)
                 && recipeProduces(level, holder.value(), wanted);
     }
 

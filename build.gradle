@@ -48,6 +48,12 @@ repositories {
         content { includeGroup 'maven.modrinth' }
     }
 
+    maven {
+        name = 'Illusive Soulworks'
+        url = 'https://maven.theillusivec4.top/'
+        content { includeGroup 'top.theillusivec4.curios' }
+    }
+
     ivy {
         name = 'ModrinthAE2'
         content { includeModule 'appeng', 'appliedenergistics2' }
@@ -154,9 +160,15 @@ configurations {
 def jeiJar = file("libs/jei.jar")
 // 使用 Modrinth 版本 ID，避免按版本号解析到同版本的 Forge 构件。
 def jeiDependency = jeiJar.exists() ? files(jeiJar) : 'maven.modrinth:jei:RI8WCow6' // 1.21.1 NeoForge 19.57.0.451
+// 可选 Curios 兼容（编译期 API；运行期没装 Curios 时自动跳过）
+def curiosJar = file("libs/curios.jar")
+def packCuriosJar = file("../../mods/curios-neoforge-9.6.1-1.21.1.jar")
+def curiosDependency = curiosJar.exists() ? files(curiosJar)
+        : (packCuriosJar.exists() ? files(packCuriosJar) : 'top.theillusivec4.curios:curios-neoforge:9.6.1+1.21.1:api')
 dependencies {
     compileOnly jeiDependency
     testImplementation jeiDependency
+    compileOnly curiosDependency
 
     // AE2 的编译期 API（不参与打包，也不会被强制要求存在）
     compileOnly 'appeng:appliedenergistics2:19.2.18@jar'

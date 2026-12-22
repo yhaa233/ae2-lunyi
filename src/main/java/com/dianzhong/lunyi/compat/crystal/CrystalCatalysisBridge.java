@@ -63,6 +63,8 @@ public final class CrystalCatalysisBridge {
         // AE2 本体
         map.put("ae2:quartz_block", "ae2:certus_quartz_crystal");
         map.put("ae2:fluix_block", "ae2:fluix_crystal");
+        // AE2 物质聚合（默认产出奇点，可在星渊仪内切换物质球）
+        map.put(AstralCatalysisData.ITEM_CONDENSER, AstralCatalysisData.ITEM_SINGULARITY);
         // 原版紫水晶
         map.put("minecraft:amethyst_block", "minecraft:amethyst_shard");
         // AE2 闪电科技
@@ -118,7 +120,19 @@ public final class CrystalCatalysisBridge {
         return itemExists(AstralCatalysisData.ITEM_ACCELERATOR);
     }
 
-    /** 判断物品是否为可放入星渊仪催化仓的水晶块。 */
+    /** 判断方块 ID 是否为支持奇点/物质球切换的 AE2 物质聚合器。 */
+    public static boolean isMatterCondenser(@Nullable String blockItemId) {
+        return AstralCatalysisData.ITEM_CONDENSER.equals(blockItemId);
+    }
+
+    /** 当前环境中物质聚合器是否同时存在奇点与物质球两种可切换产物。 */
+    public static boolean isMatterCondenserToggleable() {
+        return itemExists(AstralCatalysisData.ITEM_CONDENSER)
+                && itemExists(AstralCatalysisData.ITEM_SINGULARITY)
+                && itemExists(AstralCatalysisData.ITEM_MATTER_BALL);
+    }
+
+    /** 判断物品是否为可放入星渊仪催化仓的水晶块或物质聚合器。 */
     public static boolean isAcceptableCrystalBlock(@Nullable Level level, ItemStack stack) {
         return parseCrystalBlock(level, stack) != null;
     }
@@ -151,6 +165,10 @@ public final class CrystalCatalysisBridge {
         if (builtin != null && itemExists(builtin)) {
             return builtin;
         }
+        if (AstralCatalysisData.ITEM_CONDENSER.equals(blockItemId)
+                && itemExists(AstralCatalysisData.ITEM_MATTER_BALL)) {
+            return AstralCatalysisData.ITEM_MATTER_BALL;
+        }
         if (level != null) {
             Map<String, String> dynamic = dynamicAe2ltPairs(level);
             String found = dynamic.get(blockItemId);
@@ -161,9 +179,26 @@ public final class CrystalCatalysisBridge {
         return null;
     }
 
-    /** 解析已存入条目对应的产出水晶模板（数量 = 1）。 */
+    /** 解析已存入条目对应的产出模板（数量 = 1）。 */
     public static ItemStack resolveCrystalTemplate(@Nullable Level level, AstralCatalysisData.CrystalEntry entry) {
         if (entry == null) {
+            return ItemStack.EMPTY;
+        }
+        if (entry.isMatterCondenser()) {
+            String targetId = entry.effectiveOutputId();
+            ItemStack st = createItemStack(targetId, 1);
+            if (!st.isEmpty()) {
+                entry.crystalItemId = targetId;
+                return st;
+            }
+            String fallbackId = entry.outputMatterBall
+                    ? AstralCatalysisData.ITEM_SINGULARITY
+                    : AstralCatalysisData.ITEM_MATTER_BALL;
+            ItemStack fb = createItemStack(fallbackId, 1);
+            if (!fb.isEmpty()) {
+                entry.crystalItemId = fallbackId;
+                return fb;
+            }
             return ItemStack.EMPTY;
         }
         if (entry.crystalItemId != null && !entry.crystalItemId.isEmpty()) {
@@ -200,9 +235,19 @@ public final class CrystalCatalysisBridge {
                 }
             }
         }
-        List<CatalysisPair> list = new ArrayList<>(merged.size());
+        List<CatalysisPair> list = new ArrayList<>(merged.size() + 1);
         for (var entry : merged.entrySet()) {
             list.add(new CatalysisPair(entry.getKey(), entry.getValue()));
+            if (AstralCatalysisData.ITEM_CONDENSER.equals(entry.getKey())
+                    && !AstralCatalysisData.ITEM_MATTER_BALL.equals(entry.getValue())
+                    && itemExists(AstralCatalysisData.ITEM_MATTER_BALL)) {
+                list.add(new CatalysisPair(AstralCatalysisData.ITEM_CONDENSER, AstralCatalysisData.ITEM_MATTER_BALL));
+            }
+        }
+        if (!merged.containsKey(AstralCatalysisData.ITEM_CONDENSER)
+                && itemExists(AstralCatalysisData.ITEM_CONDENSER)
+                && itemExists(AstralCatalysisData.ITEM_MATTER_BALL)) {
+            list.add(new CatalysisPair(AstralCatalysisData.ITEM_CONDENSER, AstralCatalysisData.ITEM_MATTER_BALL));
         }
         return List.copyOf(list);
     }

@@ -145,9 +145,14 @@ public final class MysticalAgricultureBridge {
         return new ItemStack(item, Math.min(count, item.getDefaultMaxStackSize()));
     }
 
-    /** 判断某档耕地研究对应的耕地物品是否已在当前整合包中注册（如究极耕地依赖 Mystical Agradditions）。 */
+    /** 返回当前环境（有无神秘农业）下指定种子研究档位对应的材料物品 ID。 */
+    public static String researchItemId(int tier) {
+        return AstralSeedVaultData.farmlandItemId(tier, isLoaded());
+    }
+
+    /** 判断某档种子研究对应的材料物品是否已在当前整合包中注册（无神秘农业时使用原版方块平替，均可用）。 */
     public static boolean isFarmlandTierPresent(int tier) {
-        String id = AstralSeedVaultData.farmlandItemId(tier);
+        String id = researchItemId(tier);
         ResourceLocation rl = ResourceLocation.tryParse(id);
         return rl != null && BuiltInRegistries.ITEM.containsKey(rl) && BuiltInRegistries.ITEM.get(rl) != Items.AIR;
     }

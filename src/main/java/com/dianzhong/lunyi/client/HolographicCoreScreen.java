@@ -3,11 +3,14 @@ package com.dianzhong.lunyi.client;
 import com.dianzhong.lunyi.block.AstralBeehiveData;
 import com.dianzhong.lunyi.block.AstralCatalysisData;
 import com.dianzhong.lunyi.block.AstralExtractionData;
+import com.dianzhong.lunyi.block.AstralMobFarmData;
+import com.dianzhong.lunyi.block.AstralNeuralData;
 import com.dianzhong.lunyi.block.AstralResearchData;
 import com.dianzhong.lunyi.block.AstralSeedVaultData;
 import com.dianzhong.lunyi.block.HolographicCoreMenu;
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat.HolographicCoreNetworkSnapshot;
 import com.dianzhong.lunyi.compat.extraction.IndustrialForegoingBridge;
+import com.dianzhong.lunyi.compat.neural.HostileNeuralBridge;
 import com.dianzhong.lunyi.network.AstralBiologyActionPayload;
 import com.dianzhong.lunyi.network.AstralBiologySyncPayload;
 import com.dianzhong.lunyi.network.AstralPatternActionPayload;
@@ -70,6 +73,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private static final int COL_SEED = 0xFF8BE86D;
     private static final int COL_CRYSTAL = 0xFF6CE6FF;
     private static final int COL_EXTRACT = 0xFFFF8EC6;
+    private static final int COL_NEURAL = 0xFFFFB85C;
+    private static final int COL_MOB = 0xFFFF7A7A;
     private static final int COL_RESEARCH = 0xFFB09BFF;
     private static final int COL_STARGATE = 0xFFD99BF6;
     private static final int COL_WARN = 0xFFFF8A7A;
@@ -87,6 +92,8 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private static final int RESEARCH_ROW_STEP = 20;
     private static final int SEED_RESEARCH_ROW_STEP = 26;
     private static final int SEED_RESEARCH_ROW_H = 24;
+    private static final int NEURAL_RESEARCH_ROW_STEP = 28;
+    private static final int NEURAL_RESEARCH_ROW_H = 26;
     private static final int STARGATE_ROW_STEP = 28;
     private static final int STARGATE_ROW_H = 25;
 
@@ -107,16 +114,22 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     private final ItemStack prismBuilderIcon = new ItemStack(ModItems.PRISM_BUILDER.get());
     private final ItemStack[] researchIcons = new ItemStack[AstralBeehiveData.RESEARCH_COUNT];
     private final ItemStack[] farmlandIcons = new ItemStack[AstralSeedVaultData.TIER_COUNT];
+    private final ItemStack[] fallbackFarmlandIcons = new ItemStack[AstralSeedVaultData.TIER_COUNT];
+    private final ItemStack[] neuralResearchIcons = new ItemStack[AstralNeuralData.TIER_COUNT];
+    private final ItemStack[] mobResearchIcons = new ItemStack[AstralMobFarmData.TIER_COUNT];
     private final ItemStack[] stargateIcons = new ItemStack[AstralResearchData.STARGATE_REQ_COUNT];
     private final ItemStack[] crystalResearchIcons = new ItemStack[AstralCatalysisData.RESEARCH_COUNT];
     private ItemStack laserDrillIcon = ItemStack.EMPTY;
     private final ItemStack[] stargateRecipeIcons = new ItemStack[9];
     private final Map<String, ItemStack> itemIconCache = new HashMap<>();
+    private final Map<String, ItemStack> neuralModelIconCache = new HashMap<>();
     private EditBox searchBox;
     private String lastSentSearch = "";
     private int beeScrollOffset = 0;
     private int seedScrollOffset = 0;
     private int crystalScrollOffset = 0;
+    private int neuralScrollOffset = 0;
+    private int mobScrollOffset = 0;
     private long dismantleConfirmUntilMs = 0L;
 
     // 动态计算的顶部页签矩形，供渲染与点击复用
@@ -137,7 +150,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             this.researchIcons[i] = lookupItemStack(AstralBeehiveData.researchItemId(i));
         }
         for (int i = 0; i < AstralSeedVaultData.TIER_COUNT; i++) {
-            this.farmlandIcons[i] = lookupItemStack(AstralSeedVaultData.farmlandItemId(i));
+            this.farmlandIcons[i] = lookupItemStack(AstralSeedVaultData.farmlandItemId(i, true));
+            this.fallbackFarmlandIcons[i] = lookupItemStack(AstralSeedVaultData.farmlandItemId(i, false));
+        }
+        for (int i = 0; i < AstralNeuralData.TIER_COUNT; i++) {
+            this.neuralResearchIcons[i] = lookupItemStack(AstralNeuralData.researchItemId(i));
+        }
+        for (int i = 0; i < AstralMobFarmData.TIER_COUNT; i++) {
+            this.mobResearchIcons[i] = lookupItemStack(AstralMobFarmData.researchItemId(i));
         }
         for (int i = 0; i < AstralResearchData.STARGATE_REQ_COUNT; i++) {
             this.stargateIcons[i] = lookupItemStack(AstralResearchData.stargateItemId(i));
@@ -149,6 +169,18 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         for (int i = 0; i < STARGATE_RECIPE_SLOTS.length; i++) {
             this.stargateRecipeIcons[i] = lookupItemStack(STARGATE_RECIPE_SLOTS[i]);
         }
+    }
+
+    private ItemStack seedResearchIcon(int tier) {
+        int idx = Math.max(0, Math.min(AstralSeedVaultData.TIER_COUNT - 1, tier));
+        return this.menu.isMysticalAgricultureAvailable() ? this.farmlandIcons[idx] : this.fallbackFarmlandIcons[idx];
+    }
+
+    private ItemStack lookupNeuralModelIcon(String modelId) {
+        if (modelId == null || modelId.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        return this.neuralModelIconCache.computeIfAbsent(modelId, id -> HostileNeuralBridge.createModelStack(id, 0));
     }
 
     private ItemStack lookupItemStack(String itemId) {
@@ -284,6 +316,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             renderExtractionTooltips(graphics, mouseX, mouseY);
             return;
         }
+        if (this.menu.isNeuralSubTabActive()) {
+            renderNeuralTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isMobFarmSubTabActive()) {
+            renderMobFarmTooltips(graphics, mouseX, mouseY);
+            return;
+        }
         if (this.menu.isBeeResearchTabActive()) {
             renderBeeResearchTooltips(graphics, mouseX, mouseY);
             return;
@@ -298,6 +338,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         }
         if (this.menu.isExtractionResearchTabActive()) {
             renderExtractionResearchTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isNeuralResearchTabActive()) {
+            renderNeuralResearchTooltips(graphics, mouseX, mouseY);
+            return;
+        }
+        if (this.menu.isMobResearchTabActive()) {
+            renderMobResearchTooltips(graphics, mouseX, mouseY);
             return;
         }
         if (this.menu.isStargateResearchTabActive()) {
@@ -400,6 +448,16 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             if (!hit(mouseX, mouseY, listX, ry, listW, BEE_ROW_H)) {
                 continue;
             }
+            AstralBiologySyncPayload.SeedRow row = seeds.get(idx);
+            if (hit(mouseX, mouseY, listX + listW - 60, ry + 11, 25, 11)) {
+                String tipKey = !row.selfToggleable()
+                        ? "gui.ae2_lunyi.holographic_core.seed.self_locked_tip"
+                        : (row.outputSeed()
+                                ? "gui.ae2_lunyi.holographic_core.seed.self_toggle_tip_on"
+                                : "gui.ae2_lunyi.holographic_core.seed.self_toggle_tip_off");
+                graphics.renderTooltip(this.font, Component.translatable(tipKey), mouseX, mouseY);
+                return;
+            }
             if (hit(mouseX, mouseY, listX + listW - 33, ry + 11, 15, 11)) {
                 graphics.renderTooltip(this.font,
                         Component.translatable("gui.ae2_lunyi.holographic_core.seed.withdraw_tip"),
@@ -412,18 +470,19 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         mouseX, mouseY);
                 return;
             }
-            AstralBiologySyncPayload.SeedRow row = seeds.get(idx);
             ItemStack essenceStack = lookupItemStack(row.essenceItemId());
-            Component essenceName = !essenceStack.isEmpty()
-                    ? essenceStack.getHoverName()
-                    : Component.literal(row.essenceItemId());
+            Component outputDesc = row.outputSummary() != null && !row.outputSummary().isEmpty()
+                    ? Component.literal(row.outputSummary())
+                    : (!essenceStack.isEmpty()
+                            ? essenceStack.getHoverName()
+                            : Component.literal(row.essenceItemId()));
             long perCycle = AstralSeedVaultData.saturatingMul(row.count(), mult);
             List<Component> lines = new ArrayList<>();
             lines.add(Component.literal(row.displayName()).withStyle(ChatFormatting.GREEN));
             lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.seed.tip_count",
-                    row.count()).withStyle(ChatFormatting.WHITE));
+                    row.count(), AstralSeedVaultData.MAX_STACK_PER_TYPE).withStyle(ChatFormatting.WHITE));
             lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.seed.tip_essence",
-                    essenceName).withStyle(ChatFormatting.AQUA));
+                    outputDesc).withStyle(ChatFormatting.AQUA));
             lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.seed.tip_rate",
                     formatCompactCount(perCycle), bio.seedIntervalTicks()).withStyle(ChatFormatting.GOLD));
             graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
@@ -458,6 +517,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             if (!hit(mouseX, mouseY, listX, ry, listW, BEE_ROW_H)) {
                 continue;
             }
+            AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
+            if (row.outputToggleable() && hit(mouseX, mouseY, listX + listW - 66, ry + 11, 31, 11)) {
+                String tipKey = row.outputMatterBall()
+                        ? "gui.ae2_lunyi.holographic_core.catalysis.toggle_tip_matter_ball"
+                        : "gui.ae2_lunyi.holographic_core.catalysis.toggle_tip_singularity";
+                graphics.renderTooltip(this.font, Component.translatable(tipKey), mouseX, mouseY);
+                return;
+            }
             if (hit(mouseX, mouseY, listX + listW - 33, ry + 11, 15, 11)) {
                 graphics.renderTooltip(this.font,
                         Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.withdraw_tip"),
@@ -470,7 +537,6 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         mouseX, mouseY);
                 return;
             }
-            AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
             ItemStack crystalStack = lookupItemStack(row.crystalItemId());
             Component crystalName = !crystalStack.isEmpty()
                     ? crystalStack.getHoverName()
@@ -484,6 +550,10 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     crystalName).withStyle(ChatFormatting.GREEN));
             lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.tip_rate",
                     formatCompactCount(perCycle), bio.catalysisIntervalTicks()).withStyle(ChatFormatting.GOLD));
+            if (row.outputToggleable()) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.catalysis.tip_toggle_hint")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
             graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
             return;
         }
@@ -516,6 +586,215 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     ? "gui.ae2_lunyi.holographic_core.extraction.tip_active"
                     : "gui.ae2_lunyi.holographic_core.extraction.tip_inactive")
                     .withStyle(active ? ChatFormatting.GREEN : ChatFormatting.RED));
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderNeuralTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        if (hit(mouseX, mouseY, px + HolographicCoreMenu.NEURAL_INPUT_X - 1,
+                py + HolographicCoreMenu.NEURAL_INPUT_Y - 1, 18, 18)
+                && this.menu.getSlot(HolographicCoreMenu.NEURAL_INPUT_SLOT_INDEX).getItem().isEmpty()) {
+            graphics.renderTooltip(this.font, List.of(
+                    Component.translatable("gui.ae2_lunyi.holographic_core.neural.input_tip_1").withStyle(ChatFormatting.GOLD),
+                    Component.translatable("gui.ae2_lunyi.holographic_core.neural.input_tip_2").withStyle(ChatFormatting.GRAY)),
+                    Optional.empty(), mouseX, mouseY);
+            return;
+        }
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        List<AstralBiologySyncPayload.NeuralRow> models = bio.neuralModels();
+        clampNeuralScroll(models.size());
+        int listX = px + 190;
+        int listW = 136;
+        int mult = Math.max(1, bio.neuralYieldMultiplier());
+        for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+            int idx = this.neuralScrollOffset + i;
+            if (idx >= models.size()) {
+                break;
+            }
+            int ry = py + 53 + i * BEE_ROW_STEP;
+            if (!hit(mouseX, mouseY, listX, ry, listW, BEE_ROW_H)) {
+                continue;
+            }
+            AstralBiologySyncPayload.NeuralRow row = models.get(idx);
+            if (hit(mouseX, mouseY, listX + listW - 60, ry + 11, 25, 11)) {
+                String tipKey = row.outputPrediction()
+                        ? "gui.ae2_lunyi.holographic_core.neural.pred_toggle_tip_on"
+                        : "gui.ae2_lunyi.holographic_core.neural.pred_toggle_tip_off";
+                graphics.renderTooltip(this.font, Component.translatable(tipKey), mouseX, mouseY);
+                return;
+            }
+            if (hit(mouseX, mouseY, listX + listW - 33, ry + 11, 15, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.neural.withdraw_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            if (hit(mouseX, mouseY, listX + listW - 16, ry + 11, 14, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.neural.remove_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(row.displayName()).withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.neural.tip_count",
+                    row.count(), AstralNeuralData.MAX_MODELS_PER_TYPE).withStyle(ChatFormatting.WHITE));
+            String tierLabel = row.tierName() != null && !row.tierName().isEmpty() ? row.tierName() : "—";
+            Component tierLine = row.isMaxTier()
+                    ? Component.translatable("gui.ae2_lunyi.holographic_core.neural.tip_tier_max", tierLabel)
+                    : Component.translatable("gui.ae2_lunyi.holographic_core.neural.tip_tier_prog",
+                            tierLabel, row.maxData(), row.nextTierData());
+            lines.add(tierLine.copy().withColor(row.tierColor()));
+            if (row.outputSummary() != null && !row.outputSummary().isEmpty()) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.neural.tip_outputs",
+                        row.outputSummary()).withStyle(ChatFormatting.AQUA));
+            }
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.neural.tip_rate",
+                    formatMultiplier(mult), bio.neuralIntervalTicks()).withStyle(ChatFormatting.YELLOW));
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderNeuralResearchTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        int[] prog = bio.neuralResearchProgress();
+        boolean[] present = bio.neuralTierPresent();
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < AstralNeuralData.TIER_COUNT; i++) {
+            int ry = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+            if (!hit(mouseX, mouseY, rowX, ry, rowW, NEURAL_RESEARCH_ROW_H)) {
+                continue;
+            }
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralNeuralData.researchMax(i);
+            boolean isPresent = i < present.length && present[i];
+            boolean prereqMet = i == 0 || (i - 1 < prog.length && prog[i - 1] >= AstralNeuralData.researchMax(i - 1));
+            Component itemName = !this.neuralResearchIcons[i].isEmpty()
+                    ? this.neuralResearchIcons[i].getHoverName()
+                    : neuralTierName(i);
+            List<Component> lines = new ArrayList<>();
+            lines.add(neuralTierName(i).copy().withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.need_item", itemName)
+                    .withStyle(ChatFormatting.YELLOW));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.effect",
+                    AstralNeuralData.tierYieldMultiplier(i),
+                    AstralNeuralData.tierIntervalTicks(i)).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.progress", cur, max)
+                    .withStyle(cur >= max ? ChatFormatting.GREEN : ChatFormatting.WHITE));
+            if (!isPresent) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.missing_item")
+                        .withStyle(ChatFormatting.RED));
+            } else if (!prereqMet) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.locked_tip",
+                        neuralTierName(i - 1), AstralNeuralData.researchMax(i - 1)).withStyle(ChatFormatting.RED));
+            } else if (cur < max) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.click_tip")
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderMobFarmTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        if (hit(mouseX, mouseY, px + HolographicCoreMenu.MOB_INPUT_X - 1,
+                py + HolographicCoreMenu.MOB_INPUT_Y - 1, 18, 18)
+                && this.menu.getSlot(HolographicCoreMenu.MOB_INPUT_SLOT_INDEX).getItem().isEmpty()) {
+            graphics.renderTooltip(this.font, List.of(
+                    Component.translatable("gui.ae2_lunyi.holographic_core.mob.input_tip_1").withStyle(ChatFormatting.RED),
+                    Component.translatable("gui.ae2_lunyi.holographic_core.mob.input_tip_2").withStyle(ChatFormatting.GRAY)),
+                    Optional.empty(), mouseX, mouseY);
+            return;
+        }
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        List<AstralBiologySyncPayload.MobRow> mobs = bio.mobs();
+        clampMobScroll(mobs.size());
+        int listX = px + 190;
+        int listW = 136;
+        int mult = Math.max(1, bio.mobYieldMultiplier());
+        for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+            int idx = this.mobScrollOffset + i;
+            if (idx >= mobs.size()) {
+                break;
+            }
+            int ry = py + 53 + i * BEE_ROW_STEP;
+            if (!hit(mouseX, mouseY, listX, ry, listW, BEE_ROW_H)) {
+                continue;
+            }
+            AstralBiologySyncPayload.MobRow row = mobs.get(idx);
+            if (hit(mouseX, mouseY, listX + listW - 33, ry + 11, 15, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.mob.withdraw_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            if (hit(mouseX, mouseY, listX + listW - 16, ry + 11, 14, 11)) {
+                graphics.renderTooltip(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.mob.remove_tip"),
+                        mouseX, mouseY);
+                return;
+            }
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(row.displayName()).withStyle(ChatFormatting.RED));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.mob.tip_count",
+                    row.count(), AstralMobFarmData.MAX_STACK_PER_TYPE).withStyle(ChatFormatting.WHITE));
+            if (row.outputSummary() != null && !row.outputSummary().isEmpty()) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.mob.tip_outputs",
+                        row.outputSummary()).withStyle(ChatFormatting.AQUA));
+            } else {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.mob.tip_no_outputs")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.mob.tip_rate",
+                    formatMultiplier(mult), bio.mobIntervalTicks()).withStyle(ChatFormatting.YELLOW));
+            graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
+            return;
+        }
+    }
+
+    private void renderMobResearchTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        int px = this.leftPos;
+        int py = this.topPos;
+        AstralBiologySyncPayload bio = this.menu.biologyState();
+        int[] prog = bio.mobResearchProgress();
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < AstralMobFarmData.TIER_COUNT; i++) {
+            int ry = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+            if (!hit(mouseX, mouseY, rowX, ry, rowW, NEURAL_RESEARCH_ROW_H)) {
+                continue;
+            }
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralMobFarmData.researchMax(i);
+            boolean prereqMet = i == 0 || (i - 1 < prog.length && prog[i - 1] >= AstralMobFarmData.researchMax(i - 1));
+            Component itemName = !this.mobResearchIcons[i].isEmpty()
+                    ? this.mobResearchIcons[i].getHoverName()
+                    : mobTierName(i);
+            List<Component> lines = new ArrayList<>();
+            lines.add(mobTierName(i).copy().withStyle(ChatFormatting.RED));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.need_item", itemName)
+                    .withStyle(ChatFormatting.YELLOW));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.effect",
+                    AstralMobFarmData.tierYieldMultiplier(i),
+                    AstralMobFarmData.tierIntervalTicks(i)).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.progress", cur, max)
+                    .withStyle(cur >= max ? ChatFormatting.GREEN : ChatFormatting.WHITE));
+            if (!prereqMet) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.locked_tip",
+                        mobTierName(i - 1), AstralMobFarmData.researchMax(i - 1)).withStyle(ChatFormatting.RED));
+            } else if (cur < max) {
+                lines.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.click_tip")
+                        .withStyle(ChatFormatting.GRAY));
+            }
             graphics.renderTooltip(this.font, lines, Optional.empty(), mouseX, mouseY);
             return;
         }
@@ -609,8 +888,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             int max = AstralSeedVaultData.REQ_PER_TIER;
             boolean isPresent = i < present.length && present[i];
             boolean prereqMet = i == 0 || (i - 1 < prog.length && prog[i - 1] >= max);
-            Component itemName = !this.farmlandIcons[i].isEmpty()
-                    ? this.farmlandIcons[i].getHoverName()
+            ItemStack tierIcon = seedResearchIcon(i);
+            Component itemName = !tierIcon.isEmpty()
+                    ? tierIcon.getHoverName()
                     : seedTierName(i);
             List<Component> lines = new ArrayList<>();
             lines.add(seedTierName(i).copy().withStyle(ChatFormatting.GREEN));
@@ -964,6 +1244,10 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             renderCatalysisContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
         } else if (this.menu.isExtractionSubTabActive()) {
             renderExtractionContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
+        } else if (this.menu.isNeuralSubTabActive()) {
+            renderNeuralContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
+        } else if (this.menu.isMobFarmSubTabActive()) {
+            renderMobFarmContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
         } else {
             renderBeeHiveContent(graphics, px, py, leftCardX, leftCardW, bio, mouseX, mouseY);
         }
@@ -971,7 +1255,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         int coreSlotIdx = this.menu.isBeeHiveSubTabActive() ? HolographicCoreMenu.BEE_CORE_SLOT
                 : (this.menu.isSeedVaultSubTabActive() ? HolographicCoreMenu.SEED_CORE_SLOT
                 : (this.menu.isCatalysisSubTabActive() ? HolographicCoreMenu.CATALYSIS_CORE_SLOT
-                : HolographicCoreMenu.EXTRACTION_CORE_SLOT));
+                : (this.menu.isExtractionSubTabActive() ? HolographicCoreMenu.EXTRACTION_CORE_SLOT
+                : (this.menu.isNeuralSubTabActive() ? HolographicCoreMenu.NEURAL_CORE_SLOT
+                : HolographicCoreMenu.MOB_CORE_SLOT))));
         boolean installed = this.menu.getSlot(coreSlotIdx).hasItem();
         drawOutline(graphics,x-1,y-1,18,18,installed ? COL_GOLD : 0xffc493ff);
         if (!installed) {
@@ -983,16 +1269,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private List<ResearchSubTab> computeBioTabs(int x, int y, int totalW, int h) {
-        List<int[]> specs = new ArrayList<>(4);
-        List<Component> labels = new ArrayList<>(4);
+        List<int[]> specs = new ArrayList<>(5);
+        List<Component> labels = new ArrayList<>(5);
         if (this.menu.isProductiveBeesAvailable()) {
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_BEES, HolographicCoreMenu.BTN_BIO_BEES, COL_BIO});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.bees"));
         }
-        if (this.menu.isMysticalAgricultureAvailable()) {
-            specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_BIO_SEEDS, COL_SEED});
-            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.seeds"));
-        }
+        specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_BIO_SEEDS, COL_SEED});
+        labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.seeds"));
         if (this.menu.isCrystalCatalysisAvailable()) {
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_CATALYSIS, HolographicCoreMenu.BTN_BIO_CATALYSIS, COL_CRYSTAL});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.catalysis"));
@@ -1001,6 +1285,12 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_EXTRACTION, HolographicCoreMenu.BTN_BIO_EXTRACTION, COL_EXTRACT});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.extraction"));
         }
+        if (this.menu.isHostileNeuralAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_NEURAL, HolographicCoreMenu.BTN_BIO_NEURAL, COL_NEURAL});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.neural"));
+        }
+        specs.add(new int[]{HolographicCoreMenu.SUBTAB_MOBS, HolographicCoreMenu.BTN_BIO_MOBS, COL_MOB});
+        labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.bio.subtab.mobs"));
         return layoutPillTabs(specs, labels, x, y, totalW, h);
     }
 
@@ -1010,7 +1300,7 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         if (count == 0) {
             return List.of();
         }
-        int gap = count >= 3 ? 2 : 3;
+        int gap = count >= 7 ? 1 : (count >= 3 ? 2 : 3);
         int avail = totalW - gap * (count - 1);
         int baseW = avail / count;
         int extra = avail - baseW * count;
@@ -1041,16 +1331,14 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
     }
 
     private List<ResearchSubTab> computeResearchTabs(int x, int y, int totalW, int h) {
-        List<int[]> specs = new ArrayList<>(5);
-        List<Component> labels = new ArrayList<>(5);
+        List<int[]> specs = new ArrayList<>(6);
+        List<Component> labels = new ArrayList<>(6);
         if (this.menu.isProductiveBeesAvailable()) {
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_BEES, HolographicCoreMenu.BTN_RESEARCH_BEES, COL_RESEARCH});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.bees"));
         }
-        if (this.menu.isMysticalAgricultureAvailable()) {
-            specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_RESEARCH_SEEDS, COL_SEED});
-            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.seeds"));
-        }
+        specs.add(new int[]{HolographicCoreMenu.SUBTAB_SEEDS, HolographicCoreMenu.BTN_RESEARCH_SEEDS, COL_SEED});
+        labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.seeds"));
         if (this.menu.isCrystalCatalysisAvailable()) {
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_CATALYSIS, HolographicCoreMenu.BTN_RESEARCH_CRYSTAL, COL_CRYSTAL});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.crystal"));
@@ -1059,6 +1347,12 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             specs.add(new int[]{HolographicCoreMenu.SUBTAB_EXTRACTION, HolographicCoreMenu.BTN_RESEARCH_EXTRACTION, COL_EXTRACT});
             labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.extraction"));
         }
+        if (this.menu.isHostileNeuralAvailable()) {
+            specs.add(new int[]{HolographicCoreMenu.SUBTAB_NEURAL, HolographicCoreMenu.BTN_RESEARCH_NEURAL, COL_NEURAL});
+            labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.neural"));
+        }
+        specs.add(new int[]{HolographicCoreMenu.SUBTAB_MOBS, HolographicCoreMenu.BTN_RESEARCH_MOBS, COL_MOB});
+        labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.mobs"));
         specs.add(new int[]{HolographicCoreMenu.SUBTAB_STARGATE, HolographicCoreMenu.BTN_RESEARCH_STARGATE, COL_STARGATE});
         labels.add(Component.translatable("gui.ae2_lunyi.holographic_core.research.tab.stargate"));
         return layoutPillTabs(specs, labels, x, y, totalW, h);
@@ -1294,7 +1588,7 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     graphics.renderItem(seedIcon, listX + 2, rowY + 3);
                 }
 
-                String countText = "×" + formatCompactCount(row.count());
+                String countText = row.count() + "/" + AstralSeedVaultData.MAX_STACK_PER_TYPE;
                 int countW = this.font.width(countText);
                 int maxNameW = listW - countW - 25;
                 String name = this.font.width(row.displayName()) > maxNameW
@@ -1304,14 +1598,26 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                 graphics.drawString(this.font, countText, listX + listW - 3 - countW, rowY + 2, COL_GOLD, false);
 
                 ItemStack essenceStack = lookupItemStack(row.essenceItemId());
-                String essenceStr = !essenceStack.isEmpty() ? essenceStack.getHoverName().getString() : row.essenceItemId();
-                int maxEssW = listW - 58;
-                String shownEss = this.font.width(essenceStr) > maxEssW
-                        ? this.font.plainSubstrByWidth(essenceStr, Math.max(12, maxEssW - 6)) + ".."
-                        : essenceStr;
+                String fallbackEss = !essenceStack.isEmpty() ? essenceStack.getHoverName().getString() : row.essenceItemId();
+                String outputStr = row.outputSummary() != null && !row.outputSummary().isEmpty()
+                        ? row.outputSummary()
+                        : fallbackEss;
+                int maxEssW = listW - 85;
+                String shownEss = this.font.width(outputStr) > maxEssW
+                        ? this.font.plainSubstrByWidth(outputStr, Math.max(12, maxEssW - 6)) + ".."
+                        : outputStr;
                 graphics.drawString(this.font, shownEss, listX + 20, rowY + 13, COL_BIO, false);
 
-                // [取] 取出种子 & [×] 移除按钮
+                // [种:开/种:关] 种子自产开关 & [取] 取出种子 & [×] 移除按钮
+                Component selfLabel = Component.translatable(
+                        (!row.selfToggleable() || row.outputSeed())
+                                ? "gui.ae2_lunyi.holographic_core.seed.btn_self_on"
+                                : "gui.ae2_lunyi.holographic_core.seed.btn_self_off");
+                int selfAccent = !row.selfToggleable()
+                        ? 0xFF55606E
+                        : (row.outputSeed() ? COL_SEED : COL_TEXT_MUTED);
+                drawActionButton(graphics, listX + listW - 60, rowY + 11, 25, 11,
+                        selfLabel, selfAccent, row.selfToggleable(), mouseX, mouseY);
                 drawActionButton(graphics, listX + listW - 33, rowY + 11, 15, 11,
                         Component.translatable("gui.ae2_lunyi.holographic_core.seed.btn_take"),
                         COL_SEED, true, mouseX, mouseY);
@@ -1438,12 +1744,21 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
 
                 ItemStack crystalStack = lookupItemStack(row.crystalItemId());
                 String outStr = !crystalStack.isEmpty() ? crystalStack.getHoverName().getString() : row.crystalItemId();
-                int maxOutW = listW - 58;
+                int maxOutW = row.outputToggleable() ? listW - 91 : listW - 58;
                 String shownOut = this.font.width(outStr) > maxOutW
                         ? this.font.plainSubstrByWidth(outStr, Math.max(12, maxOutW - 6)) + ".."
                         : outStr;
-                graphics.drawString(this.font, shownOut, listX + 20, rowY + 13, COL_CRYSTAL, false);
+                graphics.drawString(this.font, shownOut, listX + 20, rowY + 13,
+                        row.outputToggleable() && !row.outputMatterBall() ? COL_STARGATE : COL_CRYSTAL, false);
 
+                if (row.outputToggleable()) {
+                    Component modeLabel = Component.translatable(row.outputMatterBall()
+                            ? "gui.ae2_lunyi.holographic_core.catalysis.btn_matter_ball"
+                            : "gui.ae2_lunyi.holographic_core.catalysis.btn_singularity");
+                    int modeAccent = row.outputMatterBall() ? COL_CRYSTAL : COL_STARGATE;
+                    drawActionButton(graphics, listX + listW - 66, rowY + 11, 31, 11,
+                            modeLabel, modeAccent, true, mouseX, mouseY);
+                }
                 drawActionButton(graphics, listX + listW - 33, rowY + 11, 15, 11,
                         Component.translatable("gui.ae2_lunyi.holographic_core.seed.btn_take"),
                         COL_CRYSTAL, true, mouseX, mouseY);
@@ -1558,6 +1873,290 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         graphics.drawCenteredString(this.font,
                 Component.translatable("gui.ae2_lunyi.holographic_core.extraction.footer_tip"),
                 rx + rw / 2, py + 207, COL_TEXT_MUTED);
+    }
+
+    private void renderNeuralContent(GuiGraphics graphics, int px, int py, int leftCardX, int leftCardW,
+                                     AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        drawActionButton(graphics, px + 55, py + 51, 43, 16,
+                Component.translatable("gui.ae2_lunyi.holographic_core.neural.btn_import"),
+                COL_NEURAL, true, mouseX, mouseY);
+
+        int badgeX = px + 103;
+        int badgeY = py + 51;
+        int badgeW = 73;
+        int badgeH = 16;
+        graphics.fill(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, 0x66281F10);
+        drawOutline(graphics, badgeX, badgeY, badgeW, badgeH, 0xFF6B5028);
+        Component totalLabel = Component.translatable("gui.ae2_lunyi.holographic_core.neural.total_models",
+                bio.totalNeuralModels());
+        graphics.drawCenteredString(this.font, totalLabel, badgeX + badgeW / 2, badgeY + 4, COL_GOLD);
+
+        graphics.fill(leftCardX + 5, py + 70, leftCardX + leftCardW - 5, py + 71, COL_SUB_BORDER);
+        int sw = leftCardW - 14;
+        int sx = leftCardX + 7;
+        int mult = Math.max(1, bio.neuralYieldMultiplier());
+        int unlockedCount = bio.neuralHighestTier() + 1;
+        drawMetricRow(graphics, sx, py + 75, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                Component.literal(bio.neuralIntervalTicks() + " tick"),
+                bio.neuralIntervalTicks() <= 1 ? COL_NEURAL : COL_CYAN_BRIGHT);
+        drawMetricRow(graphics, sx, py + 87, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                Component.literal(formatMultiplier(mult)),
+                mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+        Component tierLabel = bio.neuralHighestTier() >= 0
+                ? neuralTierName(bio.neuralHighestTier())
+                : Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier_none");
+        drawMetricRow(graphics, sx, py + 99, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.neural.stat_research"),
+                Component.literal(unlockedCount + "/4 · ").append(tierLabel),
+                bio.neuralHighestTier() >= 0 ? COL_NEURAL : COL_TEXT_MUTED);
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.neural.no_matrix_hint"),
+                leftCardX + leftCardW / 2, py + 112, COL_TEXT_MUTED);
+
+        graphics.drawString(this.font, Component.translatable("container.inventory"),
+                leftCardX + 6, py + HolographicCoreMenu.INV_Y - 10, COL_TEXT_MUTED, false);
+
+        drawActiveSlots(graphics, px, py);
+        drawOutline(graphics, px + HolographicCoreMenu.NEURAL_INPUT_X - 1,
+                py + HolographicCoreMenu.NEURAL_INPUT_Y - 1, 18, 18, COL_NEURAL);
+
+        // 右侧卡：数据模型清单
+        int rx = px + 186;
+        int ry = py + 34;
+        int rw = 144;
+        int rh = 186;
+        graphics.fill(rx, ry, rx + rw, ry + rh, COL_CARD);
+        drawOutline(graphics, rx, ry, rw, rh, COL_SUB_BORDER);
+
+        graphics.fill(rx + 1, ry + 1, rx + rw - 1, ry + 16, 0x80182433);
+        graphics.fill(rx + 1, ry + 16, rx + rw - 1, ry + 17, COL_SUB_BORDER);
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.neural.vault_title"),
+                rx + 6, ry + 4, COL_NEURAL, false);
+        String rateTag = bio.neuralIntervalTicks() + "t · " + formatMultiplier(mult);
+        graphics.drawString(this.font, rateTag,
+                rx + rw - 5 - this.font.width(rateTag), ry + 4, COL_CYAN_BRIGHT, false);
+
+        List<AstralBiologySyncPayload.NeuralRow> models = bio.neuralModels();
+        clampNeuralScroll(models.size());
+        if (models.isEmpty()) {
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.neural.empty_title"),
+                    rx + rw / 2, py + 108, COL_TEXT_MUTED);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.neural.empty_hint"),
+                    rx + rw / 2, py + 122, 0xFF566B7D);
+        } else {
+            int listX = px + 190;
+            int listW = 136;
+            for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                int idx = this.neuralScrollOffset + i;
+                if (idx >= models.size()) {
+                    break;
+                }
+                AstralBiologySyncPayload.NeuralRow row = models.get(idx);
+                int rowY = py + 53 + i * BEE_ROW_STEP;
+                boolean hoverRow = hit(mouseX, mouseY, listX, rowY, listW, BEE_ROW_H);
+                int borderCol = hoverRow ? COL_NEURAL : 0xFF5A4526;
+                graphics.fill(listX, rowY, listX + listW, rowY + BEE_ROW_H, hoverRow ? 0xCC1A2836 : 0xAA121B26);
+                drawOutline(graphics, listX, rowY, listW, BEE_ROW_H, borderCol);
+
+                ItemStack modelIcon = lookupNeuralModelIcon(row.modelId());
+                if (!modelIcon.isEmpty()) {
+                    graphics.renderItem(modelIcon, listX + 2, rowY + 3);
+                }
+
+                String countText = row.count() + "/" + AstralNeuralData.MAX_MODELS_PER_TYPE;
+                int countW = this.font.width(countText);
+                int maxNameW = listW - countW - 25;
+                String name = this.font.width(row.displayName()) > maxNameW
+                        ? this.font.plainSubstrByWidth(row.displayName(), Math.max(12, maxNameW - 6)) + ".."
+                        : row.displayName();
+                graphics.drawString(this.font, name, listX + 20, rowY + 2, COL_TEXT_TITLE, false);
+                graphics.drawString(this.font, countText, listX + listW - 3 - countW, rowY + 2, COL_GOLD, false);
+
+                String tierStr = row.tierName() != null && !row.tierName().isEmpty() ? row.tierName() : "—";
+                int maxTierW = listW - 85;
+                String shownTier = this.font.width(tierStr) > maxTierW
+                        ? this.font.plainSubstrByWidth(tierStr, Math.max(12, maxTierW - 6)) + ".."
+                        : tierStr;
+                graphics.drawString(this.font, shownTier, listX + 20, rowY + 13, row.tierColor(), false);
+
+                // [预:开/预:关] 预测产物开关 & [取] 取出模型 & [×] 移除按钮
+                Component predLabel = Component.translatable(row.outputPrediction()
+                        ? "gui.ae2_lunyi.holographic_core.neural.btn_pred_on"
+                        : "gui.ae2_lunyi.holographic_core.neural.btn_pred_off");
+                int predAccent = row.outputPrediction() ? COL_NEURAL : COL_TEXT_MUTED;
+                drawActionButton(graphics, listX + listW - 60, rowY + 11, 25, 11,
+                        predLabel, predAccent, true, mouseX, mouseY);
+                drawActionButton(graphics, listX + listW - 33, rowY + 11, 15, 11,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.seed.btn_take"),
+                        COL_NEURAL, true, mouseX, mouseY);
+                drawActionButton(graphics, listX + listW - 16, rowY + 11, 14, 11,
+                        Component.literal("×"),
+                        COL_WARN, true, mouseX, mouseY);
+            }
+
+            if (models.size() > BEE_VISIBLE_ROWS) {
+                int barX = px + 327;
+                int barY = py + 53;
+                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
+                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
+                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / models.size());
+                int maxScroll = Math.max(1, models.size() - BEE_VISIBLE_ROWS);
+                int thumbY = barY + (barH - thumbH) * this.neuralScrollOffset / maxScroll;
+                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_NEURAL);
+            }
+        }
+
+        Component bottomHint = models.size() > BEE_VISIBLE_ROWS
+                ? Component.translatable("gui.ae2_lunyi.holographic_core.bio.scroll_range",
+                        this.neuralScrollOffset + 1,
+                        Math.min(models.size(), this.neuralScrollOffset + BEE_VISIBLE_ROWS),
+                        models.size())
+                : Component.translatable("gui.ae2_lunyi.holographic_core.neural.footer_tip");
+        graphics.drawCenteredString(this.font, bottomHint, rx + rw / 2, py + 207, COL_TEXT_MUTED);
+    }
+
+    private void renderMobFarmContent(GuiGraphics graphics, int px, int py, int leftCardX, int leftCardW,
+                                      AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        drawActionButton(graphics, px + 55, py + 51, 43, 16,
+                Component.translatable("gui.ae2_lunyi.holographic_core.mob.btn_import"),
+                COL_MOB, true, mouseX, mouseY);
+
+        int badgeX = px + 103;
+        int badgeY = py + 51;
+        int badgeW = 73;
+        int badgeH = 16;
+        graphics.fill(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, 0x662B1418);
+        drawOutline(graphics, badgeX, badgeY, badgeW, badgeH, 0xFF6B3038);
+        Component totalLabel = Component.translatable("gui.ae2_lunyi.holographic_core.mob.total_eggs",
+                formatCompactCount(bio.totalMobEggs()));
+        graphics.drawCenteredString(this.font, totalLabel, badgeX + badgeW / 2, badgeY + 4, COL_GOLD);
+
+        graphics.fill(leftCardX + 5, py + 70, leftCardX + leftCardW - 5, py + 71, COL_SUB_BORDER);
+        int sw = leftCardW - 14;
+        int sx = leftCardX + 7;
+        int mult = Math.max(1, bio.mobYieldMultiplier());
+        int unlockedCount = bio.mobHighestTier() + 1;
+        drawMetricRow(graphics, sx, py + 75, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                Component.literal(bio.mobIntervalTicks() + " tick"),
+                bio.mobIntervalTicks() <= 1 ? COL_MOB : COL_CYAN_BRIGHT);
+        drawMetricRow(graphics, sx, py + 87, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                Component.literal(formatMultiplier(mult)),
+                mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+        Component tierLabel = bio.mobHighestTier() >= 0
+                ? mobTierName(bio.mobHighestTier())
+                : Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier_none");
+        drawMetricRow(graphics, sx, py + 99, sw,
+                Component.translatable("gui.ae2_lunyi.holographic_core.mob.stat_research"),
+                Component.literal(unlockedCount + "/4 · ").append(tierLabel),
+                bio.mobHighestTier() >= 0 ? COL_MOB : COL_TEXT_MUTED);
+        graphics.drawCenteredString(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.mob.all_drops_hint"),
+                leftCardX + leftCardW / 2, py + 112, COL_TEXT_MUTED);
+
+        graphics.drawString(this.font, Component.translatable("container.inventory"),
+                leftCardX + 6, py + HolographicCoreMenu.INV_Y - 10, COL_TEXT_MUTED, false);
+
+        drawActiveSlots(graphics, px, py);
+        drawOutline(graphics, px + HolographicCoreMenu.MOB_INPUT_X - 1,
+                py + HolographicCoreMenu.MOB_INPUT_Y - 1, 18, 18, COL_MOB);
+
+        // 右侧卡：生灵刷怪蛋清单
+        int rx = px + 186;
+        int ry = py + 34;
+        int rw = 144;
+        int rh = 186;
+        graphics.fill(rx, ry, rx + rw, ry + rh, COL_CARD);
+        drawOutline(graphics, rx, ry, rw, rh, COL_SUB_BORDER);
+
+        graphics.fill(rx + 1, ry + 1, rx + rw - 1, ry + 16, 0x80182433);
+        graphics.fill(rx + 1, ry + 16, rx + rw - 1, ry + 17, COL_SUB_BORDER);
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.mob.vault_title"),
+                rx + 6, ry + 4, COL_MOB, false);
+        String rateTag = bio.mobIntervalTicks() + "t · " + formatMultiplier(mult);
+        graphics.drawString(this.font, rateTag,
+                rx + rw - 5 - this.font.width(rateTag), ry + 4, COL_CYAN_BRIGHT, false);
+
+        List<AstralBiologySyncPayload.MobRow> mobs = bio.mobs();
+        clampMobScroll(mobs.size());
+        if (mobs.isEmpty()) {
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.mob.empty_title"),
+                    rx + rw / 2, py + 108, COL_TEXT_MUTED);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.mob.empty_hint"),
+                    rx + rw / 2, py + 122, 0xFF566B7D);
+        } else {
+            int listX = px + 190;
+            int listW = 136;
+            for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                int idx = this.mobScrollOffset + i;
+                if (idx >= mobs.size()) {
+                    break;
+                }
+                AstralBiologySyncPayload.MobRow row = mobs.get(idx);
+                int rowY = py + 53 + i * BEE_ROW_STEP;
+                boolean hoverRow = hit(mouseX, mouseY, listX, rowY, listW, BEE_ROW_H);
+                int borderCol = hoverRow ? COL_MOB : 0xFF5A2A32;
+                graphics.fill(listX, rowY, listX + listW, rowY + BEE_ROW_H, hoverRow ? 0xCC1A2836 : 0xAA121B26);
+                drawOutline(graphics, listX, rowY, listW, BEE_ROW_H, borderCol);
+
+                ItemStack eggIcon = lookupItemStack(row.eggItemId());
+                if (!eggIcon.isEmpty()) {
+                    graphics.renderItem(eggIcon, listX + 2, rowY + 3);
+                }
+
+                String countText = row.count() + "/" + AstralMobFarmData.MAX_STACK_PER_TYPE;
+                int countW = this.font.width(countText);
+                int maxNameW = listW - countW - 25;
+                String name = this.font.width(row.displayName()) > maxNameW
+                        ? this.font.plainSubstrByWidth(row.displayName(), Math.max(12, maxNameW - 6)) + ".."
+                        : row.displayName();
+                graphics.drawString(this.font, name, listX + 20, rowY + 2, COL_TEXT_TITLE, false);
+                graphics.drawString(this.font, countText, listX + listW - 3 - countW, rowY + 2, COL_GOLD, false);
+
+                String summary = row.outputSummary() != null && !row.outputSummary().isEmpty()
+                        ? row.outputSummary()
+                        : Component.translatable("gui.ae2_lunyi.holographic_core.mob.no_drops_short").getString();
+                int maxSumW = listW - 58;
+                String shownSum = this.font.width(summary) > maxSumW
+                        ? this.font.plainSubstrByWidth(summary, Math.max(12, maxSumW - 6)) + ".."
+                        : summary;
+                graphics.drawString(this.font, shownSum, listX + 20, rowY + 13,
+                        row.outputSummary() != null && !row.outputSummary().isEmpty() ? COL_CYAN : COL_TEXT_MUTED, false);
+
+                drawActionButton(graphics, listX + listW - 33, rowY + 11, 15, 11,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.seed.btn_take"),
+                        COL_MOB, true, mouseX, mouseY);
+                drawActionButton(graphics, listX + listW - 16, rowY + 11, 14, 11,
+                        Component.literal("×"),
+                        COL_WARN, true, mouseX, mouseY);
+            }
+
+            if (mobs.size() > BEE_VISIBLE_ROWS) {
+                int barX = px + 327;
+                int barY = py + 53;
+                int barH = BEE_VISIBLE_ROWS * BEE_ROW_STEP - 2;
+                graphics.fill(barX, barY, barX + 2, barY + barH, 0xFF1A2532);
+                int thumbH = Math.max(14, barH * BEE_VISIBLE_ROWS / mobs.size());
+                int maxScroll = Math.max(1, mobs.size() - BEE_VISIBLE_ROWS);
+                int thumbY = barY + (barH - thumbH) * this.mobScrollOffset / maxScroll;
+                graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, COL_MOB);
+            }
+        }
+
+        Component bottomHint = mobs.size() > BEE_VISIBLE_ROWS
+                ? Component.translatable("gui.ae2_lunyi.holographic_core.bio.scroll_range",
+                        this.mobScrollOffset + 1,
+                        Math.min(mobs.size(), this.mobScrollOffset + BEE_VISIBLE_ROWS),
+                        mobs.size())
+                : Component.translatable("gui.ae2_lunyi.holographic_core.mob.footer_tip");
+        graphics.drawCenteredString(this.font, bottomHint, rx + rw / 2, py + 207, COL_TEXT_MUTED);
     }
 
     // ------------------------------------------------------------------
@@ -1682,6 +2281,60 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             graphics.drawCenteredString(this.font,
                     Component.translatable("gui.ae2_lunyi.holographic_core.research.me_hint"),
                     leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
+        } else if (this.menu.isNeuralResearchTabActive()) {
+            int mult = Math.max(1, bio.neuralYieldMultiplier());
+            int unlocked = bio.neuralHighestTier() + 1;
+            drawMetricRow(graphics, leftCardX + 6, sy, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                    Component.literal(bio.neuralIntervalTicks() + " tick"),
+                    bio.neuralIntervalTicks() <= 1 ? COL_NEURAL : COL_CYAN_BRIGHT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 11, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                    Component.literal(formatMultiplier(mult)),
+                    mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+            drawMetricRow(graphics, leftCardX + 6, sy + 22, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.stat_progress"),
+                    Component.literal(unlocked + " / 4"),
+                    unlocked >= 4 ? COL_NEURAL : COL_CYAN_BRIGHT);
+            Component tierName = bio.neuralHighestTier() >= 0
+                    ? neuralTierName(bio.neuralHighestTier())
+                    : Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier_none");
+            drawMetricRow(graphics, leftCardX + 6, sy + 33, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.stat_tier"),
+                    tierName, bio.neuralHighestTier() >= 0 ? COL_NEURAL : COL_TEXT_MUTED);
+            drawMetricRow(graphics, leftCardX + 6, sy + 44, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.stat_models"),
+                    Component.literal(String.valueOf(bio.totalNeuralModels())), COL_CYAN_BRIGHT);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.order_hint"),
+                    leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
+        } else if (this.menu.isMobResearchTabActive()) {
+            int mult = Math.max(1, bio.mobYieldMultiplier());
+            int unlocked = bio.mobHighestTier() + 1;
+            drawMetricRow(graphics, leftCardX + 6, sy, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_interval"),
+                    Component.literal(bio.mobIntervalTicks() + " tick"),
+                    bio.mobIntervalTicks() <= 1 ? COL_MOB : COL_CYAN_BRIGHT);
+            drawMetricRow(graphics, leftCardX + 6, sy + 11, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.stat_prod"),
+                    Component.literal(formatMultiplier(mult)),
+                    mult > 1 ? COL_GOLD : COL_TEXT_MAIN);
+            drawMetricRow(graphics, leftCardX + 6, sy + 22, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.stat_progress"),
+                    Component.literal(unlocked + " / 4"),
+                    unlocked >= 4 ? COL_MOB : COL_CYAN_BRIGHT);
+            Component tierName = bio.mobHighestTier() >= 0
+                    ? mobTierName(bio.mobHighestTier())
+                    : Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier_none");
+            drawMetricRow(graphics, leftCardX + 6, sy + 33, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.stat_tier"),
+                    tierName, bio.mobHighestTier() >= 0 ? COL_MOB : COL_TEXT_MUTED);
+            drawMetricRow(graphics, leftCardX + 6, sy + 44, sw,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.stat_eggs"),
+                    Component.literal(formatCompactCount(bio.totalMobEggs())), COL_CYAN_BRIGHT);
+            graphics.drawCenteredString(this.font,
+                    Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.order_hint"),
+                    leftCardX + leftCardW / 2, py + 113, COL_TEXT_MUTED);
         } else if (this.menu.isSeedResearchTabActive()) {
             int mult = Math.max(1, bio.seedYieldPercent() / 100);
             int unlocked = bio.seedHighestTier() + 1;
@@ -1762,6 +2415,10 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             renderCrystalResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
         } else if (this.menu.isExtractionResearchTabActive()) {
             renderExtractionResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
+        } else if (this.menu.isNeuralResearchTabActive()) {
+            renderNeuralResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
+        } else if (this.menu.isMobResearchTabActive()) {
+            renderMobResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
         } else if (this.menu.isSeedResearchTabActive()) {
             renderSeedResearchList(graphics, px, py, rx, ry, rw, bio, mouseX, mouseY);
         } else {
@@ -2021,8 +2678,9 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
             graphics.fill(rowX, rowY, rowX + rowW, rowY + SEED_RESEARCH_ROW_H, bg);
             drawOutline(graphics, rowX, rowY, rowW, SEED_RESEARCH_ROW_H, border);
 
-            if (!this.farmlandIcons[i].isEmpty()) {
-                graphics.renderItem(this.farmlandIcons[i], rowX + 2, rowY + 4);
+            ItemStack tierIcon = seedResearchIcon(i);
+            if (!tierIcon.isEmpty()) {
+                graphics.renderItem(tierIcon, rowX + 2, rowY + 4);
             }
 
             graphics.drawString(this.font, seedTierName(i), rowX + 20, rowY + 2,
@@ -2076,6 +2734,182 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         COL_SEED, true, mouseX, mouseY);
             }
         }
+    }
+
+    private void renderNeuralResearchList(GuiGraphics graphics, int px, int py, int rx, int ry, int rw,
+                                          AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.list_title"),
+                rx + 6, ry + 4, COL_NEURAL, false);
+        Component orderBadge = Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.order_badge");
+        graphics.drawString(this.font, orderBadge,
+                rx + rw - 5 - this.font.width(orderBadge), ry + 4, COL_TEXT_MUTED, false);
+
+        int[] prog = bio.neuralResearchProgress();
+        boolean[] present = bio.neuralTierPresent();
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < AstralNeuralData.TIER_COUNT; i++) {
+            int rowY = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralNeuralData.researchMax(i);
+            boolean done = cur >= max;
+            boolean isPresent = i < present.length && present[i];
+            boolean prereqMet = i == 0 || (i - 1 < prog.length && prog[i - 1] >= AstralNeuralData.researchMax(i - 1));
+            boolean canSubmit = !done && isPresent && prereqMet;
+            boolean hover = hit(mouseX, mouseY, rowX, rowY, rowW, NEURAL_RESEARCH_ROW_H);
+
+            int bg = done ? 0x6613342C : (!prereqMet || !isPresent ? 0x8810161E : (hover ? 0xCC1A2736 : 0xAA121B26));
+            int border = done ? 0xFF39A87D : (canSubmit && hover ? COL_NEURAL : 0xFF233242);
+            graphics.fill(rowX, rowY, rowX + rowW, rowY + NEURAL_RESEARCH_ROW_H, bg);
+            drawOutline(graphics, rowX, rowY, rowW, NEURAL_RESEARCH_ROW_H, border);
+
+            if (!this.neuralResearchIcons[i].isEmpty()) {
+                graphics.renderItem(this.neuralResearchIcons[i], rowX + 2, rowY + 5);
+            }
+
+            graphics.drawString(this.font, neuralTierName(i), rowX + 20, rowY + 2,
+                    done ? COL_NEURAL : (canSubmit ? COL_TEXT_TITLE : COL_TEXT_MUTED), false);
+
+            String ratio = cur + "/" + max;
+            graphics.drawString(this.font, ratio, rowX + 104 - this.font.width(ratio), rowY + 2,
+                    done ? COL_NEURAL : (canSubmit ? COL_GOLD : COL_TEXT_MUTED), false);
+
+            String effectTag = AstralNeuralData.tierYieldMultiplier(i) + "× · "
+                    + AstralNeuralData.tierIntervalTicks(i) + "t";
+            graphics.drawString(this.font, effectTag, rowX + 20, rowY + 12,
+                    done ? COL_BIO : (canSubmit ? COL_CYAN : 0xFF566778), false);
+
+            int barX = rowX + 20;
+            int barY = rowY + 22;
+            int barW = 83;
+            graphics.fill(barX, barY, barX + barW, barY + 2, 0xFF0B1118);
+            if (cur > 0 && max > 0) {
+                int fill = Math.max(1, Math.min(barW, barW * cur / max));
+                graphics.fill(barX, barY, barX + fill, barY + 2, done ? COL_NEURAL : COL_RESEARCH);
+            }
+
+            int bx = rowX + 106;
+            int by = rowY + 5;
+            int bw = 30;
+            int bh = 16;
+            if (done) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66164638);
+                drawOutline(graphics, bx, by, bw, bh, COL_NEURAL);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.done"),
+                        bx + bw / 2, by + 4, COL_NEURAL);
+            } else if (!isPresent) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66141A22);
+                drawOutline(graphics, bx, by, bw, bh, COL_BORDER_DARK);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.unavail"),
+                        bx + bw / 2, by + 4, 0xFF5A6878);
+            } else if (!prereqMet) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66161C24);
+                drawOutline(graphics, bx, by, bw, bh, COL_BORDER_DARK);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.locked"),
+                        bx + bw / 2, by + 4, 0xFF6A7888);
+            } else {
+                drawActionButton(graphics, bx, by, bw, bh,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.btn_submit"),
+                        COL_NEURAL, true, mouseX, mouseY);
+            }
+        }
+
+        int boxX = px + 189;
+        int boxY = py + 168;
+        int boxW = 138;
+        int boxH = 47;
+        graphics.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0x88101822);
+        drawOutline(graphics, boxX, boxY, boxW, boxH, COL_SUB_BORDER);
+        graphics.drawWordWrap(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.note"),
+                boxX + 6, boxY + 5, boxW - 12, COL_TEXT_MUTED);
+    }
+
+    private void renderMobResearchList(GuiGraphics graphics, int px, int py, int rx, int ry, int rw,
+                                       AstralBiologySyncPayload bio, int mouseX, int mouseY) {
+        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.list_title"),
+                rx + 6, ry + 4, COL_MOB, false);
+        Component orderBadge = Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.order_badge");
+        graphics.drawString(this.font, orderBadge,
+                rx + rw - 5 - this.font.width(orderBadge), ry + 4, COL_TEXT_MUTED, false);
+
+        int[] prog = bio.mobResearchProgress();
+        int rowX = px + 189;
+        int rowW = 138;
+        for (int i = 0; i < AstralMobFarmData.TIER_COUNT; i++) {
+            int rowY = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+            int cur = i < prog.length ? prog[i] : 0;
+            int max = AstralMobFarmData.researchMax(i);
+            boolean done = cur >= max;
+            boolean prereqMet = i == 0 || (i - 1 < prog.length && prog[i - 1] >= AstralMobFarmData.researchMax(i - 1));
+            boolean canSubmit = !done && prereqMet;
+            boolean hover = hit(mouseX, mouseY, rowX, rowY, rowW, NEURAL_RESEARCH_ROW_H);
+
+            int bg = done ? 0x6613342C : (!prereqMet ? 0x8810161E : (hover ? 0xCC1A2736 : 0xAA121B26));
+            int border = done ? 0xFF39A87D : (canSubmit && hover ? COL_MOB : 0xFF233242);
+            graphics.fill(rowX, rowY, rowX + rowW, rowY + NEURAL_RESEARCH_ROW_H, bg);
+            drawOutline(graphics, rowX, rowY, rowW, NEURAL_RESEARCH_ROW_H, border);
+
+            if (!this.mobResearchIcons[i].isEmpty()) {
+                graphics.renderItem(this.mobResearchIcons[i], rowX + 2, rowY + 5);
+            }
+
+            graphics.drawString(this.font, mobTierName(i), rowX + 20, rowY + 2,
+                    done ? COL_MOB : (canSubmit ? COL_TEXT_TITLE : COL_TEXT_MUTED), false);
+
+            String ratio = cur + "/" + max;
+            graphics.drawString(this.font, ratio, rowX + 104 - this.font.width(ratio), rowY + 2,
+                    done ? COL_MOB : (canSubmit ? COL_GOLD : COL_TEXT_MUTED), false);
+
+            String effectTag = AstralMobFarmData.tierYieldMultiplier(i) + "× · "
+                    + AstralMobFarmData.tierIntervalTicks(i) + "t";
+            graphics.drawString(this.font, effectTag, rowX + 20, rowY + 12,
+                    done ? COL_BIO : (canSubmit ? COL_CYAN : 0xFF566778), false);
+
+            int barX = rowX + 20;
+            int barY = rowY + 22;
+            int barW = 83;
+            graphics.fill(barX, barY, barX + barW, barY + 2, 0xFF0B1118);
+            if (cur > 0 && max > 0) {
+                int fill = Math.max(1, Math.min(barW, barW * cur / max));
+                graphics.fill(barX, barY, barX + fill, barY + 2, done ? COL_MOB : COL_RESEARCH);
+            }
+
+            int bx = rowX + 106;
+            int by = rowY + 5;
+            int bw = 30;
+            int bh = 16;
+            if (done) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66164638);
+                drawOutline(graphics, bx, by, bw, bh, COL_MOB);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.done"),
+                        bx + bw / 2, by + 4, COL_MOB);
+            } else if (!prereqMet) {
+                graphics.fill(bx, by, bx + bw, by + bh, 0x66161C24);
+                drawOutline(graphics, bx, by, bw, bh, COL_BORDER_DARK);
+                graphics.drawCenteredString(this.font,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.locked"),
+                        bx + bw / 2, by + 4, 0xFF6A7888);
+            } else {
+                drawActionButton(graphics, bx, by, bw, bh,
+                        Component.translatable("gui.ae2_lunyi.holographic_core.research.btn_submit"),
+                        COL_MOB, true, mouseX, mouseY);
+            }
+        }
+
+        int boxX = px + 189;
+        int boxY = py + 168;
+        int boxW = 138;
+        int boxH = 47;
+        graphics.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0x88101822);
+        drawOutline(graphics, boxX, boxY, boxW, boxH, COL_SUB_BORDER);
+        graphics.drawWordWrap(this.font,
+                Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.note"),
+                boxX + 6, boxY + 5, boxW - 12, COL_TEXT_MUTED);
     }
 
     private void renderStargateResearchList(GuiGraphics graphics, int px, int py, int rx, int ry, int rw,
@@ -2473,6 +3307,26 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         }
     }
 
+    private void clampNeuralScroll(int total) {
+        int max = Math.max(0, total - BEE_VISIBLE_ROWS);
+        if (this.neuralScrollOffset > max) {
+            this.neuralScrollOffset = max;
+        }
+        if (this.neuralScrollOffset < 0) {
+            this.neuralScrollOffset = 0;
+        }
+    }
+
+    private void clampMobScroll(int total) {
+        int max = Math.max(0, total - BEE_VISIBLE_ROWS);
+        if (this.mobScrollOffset > max) {
+            this.mobScrollOffset = max;
+        }
+        if (this.mobScrollOffset < 0) {
+            this.mobScrollOffset = 0;
+        }
+    }
+
     private static Component crystalResearchName(int id) {
         return Component.translatable("gui.ae2_lunyi.holographic_core.research.crystal.item."
                 + Math.max(0, Math.min(AstralCatalysisData.RESEARCH_COUNT - 1, id)));
@@ -2497,9 +3351,22 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
         return Component.translatable("gui.ae2_lunyi.holographic_core.research.effect." + id);
     }
 
-    private static Component seedTierName(int tier) {
-        return Component.translatable("gui.ae2_lunyi.holographic_core.research.seed.tier."
-                + Math.max(0, Math.min(AstralSeedVaultData.TIER_COUNT - 1, tier)));
+    private Component seedTierName(int tier) {
+        int idx = Math.max(0, Math.min(AstralSeedVaultData.TIER_COUNT - 1, tier));
+        String prefix = this.menu.isMysticalAgricultureAvailable()
+                ? "gui.ae2_lunyi.holographic_core.research.seed.tier."
+                : "gui.ae2_lunyi.holographic_core.research.seed.fallback.";
+        return Component.translatable(prefix + idx);
+    }
+
+    private static Component neuralTierName(int tier) {
+        return Component.translatable("gui.ae2_lunyi.holographic_core.research.neural.tier."
+                + Math.max(0, Math.min(AstralNeuralData.TIER_COUNT - 1, tier)));
+    }
+
+    private static Component mobTierName(int tier) {
+        return Component.translatable("gui.ae2_lunyi.holographic_core.research.mob.tier."
+                + Math.max(0, Math.min(AstralMobFarmData.TIER_COUNT - 1, tier)));
     }
 
     private static Component stargateReqName(int reqIndex) {
@@ -2700,6 +3567,12 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         }
                         int rowY = py + 53 + i * BEE_ROW_STEP;
                         AstralBiologySyncPayload.SeedRow row = seeds.get(idx);
+                        if (row.selfToggleable() && hit(mouseX, mouseY, listX + listW - 60, rowY + 11, 25, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.toggleSeedSelfOutput(row.seedItemId()));
+                            return true;
+                        }
                         if (hit(mouseX, mouseY, listX + listW - 33, rowY + 11, 15, 11)) {
                             playClick();
                             PacketDistributor.sendToServer(
@@ -2730,6 +3603,12 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                         }
                         int rowY = py + 53 + i * BEE_ROW_STEP;
                         AstralBiologySyncPayload.CrystalRow row = crystals.get(idx);
+                        if (row.outputToggleable() && hit(mouseX, mouseY, listX + listW - 66, rowY + 11, 31, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.toggleCatalysisOutput(row.blockItemId()));
+                            return true;
+                        }
                         if (hit(mouseX, mouseY, listX + listW - 33, rowY + 11, 15, 11)) {
                             playClick();
                             PacketDistributor.sendToServer(
@@ -2745,6 +3624,72 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     }
                 } else if (this.menu.isExtractionSubTabActive()) {
                     // 提取槽通过原生容器槽位交互，无额外自定义点击按钮
+                } else if (this.menu.isNeuralSubTabActive()) {
+                    if (hit(mouseX, mouseY, px + 55, py + 51, 43, 16)) {
+                        playClick();
+                        PacketDistributor.sendToServer(AstralBiologyActionPayload.importInventoryNeural());
+                        return true;
+                    }
+                    List<AstralBiologySyncPayload.NeuralRow> models = bio.neuralModels();
+                    clampNeuralScroll(models.size());
+                    int listX = px + 190;
+                    int listW = 136;
+                    for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                        int idx = this.neuralScrollOffset + i;
+                        if (idx >= models.size()) {
+                            break;
+                        }
+                        int rowY = py + 53 + i * BEE_ROW_STEP;
+                        AstralBiologySyncPayload.NeuralRow row = models.get(idx);
+                        if (hit(mouseX, mouseY, listX + listW - 60, rowY + 11, 25, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.toggleNeuralPrediction(row.modelId()));
+                            return true;
+                        }
+                        if (hit(mouseX, mouseY, listX + listW - 33, rowY + 11, 15, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.withdrawNeural(row.modelId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                        if (hit(mouseX, mouseY, listX + listW - 16, rowY + 11, 14, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.removeNeural(row.modelId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
+                } else if (this.menu.isMobFarmSubTabActive()) {
+                    if (hit(mouseX, mouseY, px + 55, py + 51, 43, 16)) {
+                        playClick();
+                        PacketDistributor.sendToServer(AstralBiologyActionPayload.importInventoryMobs());
+                        return true;
+                    }
+                    List<AstralBiologySyncPayload.MobRow> mobs = bio.mobs();
+                    clampMobScroll(mobs.size());
+                    int listX = px + 190;
+                    int listW = 136;
+                    for (int i = 0; i < BEE_VISIBLE_ROWS; i++) {
+                        int idx = this.mobScrollOffset + i;
+                        if (idx >= mobs.size()) {
+                            break;
+                        }
+                        int rowY = py + 53 + i * BEE_ROW_STEP;
+                        AstralBiologySyncPayload.MobRow row = mobs.get(idx);
+                        if (hit(mouseX, mouseY, listX + listW - 33, rowY + 11, 15, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.withdrawMob(row.eggItemId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                        if (hit(mouseX, mouseY, listX + listW - 16, rowY + 11, 14, 11)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.removeMob(row.eggItemId(), Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
                 } else {
                     if (hit(mouseX, mouseY, px + 55, py + 51, 43, 16)) {
                         playClick();
@@ -2846,6 +3791,40 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                                 AstralBiologyActionPayload.contributeExtractionResearch(Screen.hasShiftDown()));
                         return true;
                     }
+                } else if (this.menu.isNeuralResearchTabActive()) {
+                    int[] prog = bio.neuralResearchProgress();
+                    boolean[] present = bio.neuralTierPresent();
+                    for (int i = 0; i < AstralNeuralData.TIER_COUNT; i++) {
+                        int rowY = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+                        int cur = i < prog.length ? prog[i] : 0;
+                        int max = AstralNeuralData.researchMax(i);
+                        boolean isPresent = i < present.length && present[i];
+                        boolean prereqMet = i == 0 || (i - 1 < prog.length
+                                && prog[i - 1] >= AstralNeuralData.researchMax(i - 1));
+                        if (cur < max && isPresent && prereqMet
+                                && hit(mouseX, mouseY, rowX + 106, rowY + 5, 30, 16)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.contributeNeuralResearch(i, Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
+                } else if (this.menu.isMobResearchTabActive()) {
+                    int[] prog = bio.mobResearchProgress();
+                    for (int i = 0; i < AstralMobFarmData.TIER_COUNT; i++) {
+                        int rowY = py + 54 + i * NEURAL_RESEARCH_ROW_STEP;
+                        int cur = i < prog.length ? prog[i] : 0;
+                        int max = AstralMobFarmData.researchMax(i);
+                        boolean prereqMet = i == 0 || (i - 1 < prog.length
+                                && prog[i - 1] >= AstralMobFarmData.researchMax(i - 1));
+                        if (cur < max && prereqMet
+                                && hit(mouseX, mouseY, rowX + 106, rowY + 5, 30, 16)) {
+                            playClick();
+                            PacketDistributor.sendToServer(
+                                    AstralBiologyActionPayload.contributeMobResearch(i, Screen.hasShiftDown()));
+                            return true;
+                        }
+                    }
                 } else if (this.menu.isSeedResearchTabActive()) {
                     int[] prog = bio.seedResearchProgress();
                     boolean[] present = bio.seedTierPresent();
@@ -2946,6 +3925,28 @@ public final class HolographicCoreScreen extends AbstractContainerScreen<Hologra
                     if (maxScroll > 0) {
                         this.crystalScrollOffset = Math.max(0, Math.min(maxScroll,
                                 this.crystalScrollOffset + (scrollY > 0.0 ? -1 : 1)));
+                        return true;
+                    }
+                }
+            } else if (this.menu.isNeuralSubTabActive()) {
+                int rx = this.leftPos + 186;
+                int ry = this.topPos + 34;
+                if (hit(mouseX, mouseY, rx, ry, 144, 186)) {
+                    int maxScroll = Math.max(0, this.menu.biologyState().neuralModels().size() - BEE_VISIBLE_ROWS);
+                    if (maxScroll > 0) {
+                        this.neuralScrollOffset = Math.max(0, Math.min(maxScroll,
+                                this.neuralScrollOffset + (scrollY > 0.0 ? -1 : 1)));
+                        return true;
+                    }
+                }
+            } else if (this.menu.isMobFarmSubTabActive()) {
+                int rx = this.leftPos + 186;
+                int ry = this.topPos + 34;
+                if (hit(mouseX, mouseY, rx, ry, 144, 186)) {
+                    int maxScroll = Math.max(0, this.menu.biologyState().mobs().size() - BEE_VISIBLE_ROWS);
+                    if (maxScroll > 0) {
+                        this.mobScrollOffset = Math.max(0, Math.min(maxScroll,
+                                this.mobScrollOffset + (scrollY > 0.0 ? -1 : 1)));
                         return true;
                     }
                 }

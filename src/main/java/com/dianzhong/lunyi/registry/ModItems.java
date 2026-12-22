@@ -39,7 +39,7 @@ public final class ModItems {
                     .component(DataComponents.LORE, new ItemLore(List.of(
                             Component.translatable("item.ae2_lunyi.void_phase_o.supply")))));
     public static final DeferredItem<InfiniteStorageCellItem> INFINITE_STORAGE_CELL =
-            ITEMS.register("infinite_storage_cell", InfiniteStorageCellItem::new);
+            ITEMS.register("infinite_storage_cell", com.dianzhong.lunyi.compat.ae2.Ae2Compat::createInfiniteStorageCellItem);
 
     /**
      * 轮椅刷怪蛋。主色取木头的棕色，斑点色取轮胎的深灰。

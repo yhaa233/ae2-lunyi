@@ -66,6 +66,8 @@ public class ae2lunyi {
             .icon(() -> ModItems.WHEELCHAIR_SPAWN_EGG.get().getDefaultInstance())
             .displayItems((parameters, output) -> {
                 output.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());
+                output.accept(ModBlocks.YHAA233_DOLL_ITEM.get());
+                output.accept(ModBlocks.YHAA233_WHEELCHAIR_DOLL_ITEM.get());
                 output.accept(ModBlocks.WHEELCHAIR_CPU_ITEM.get());
                 output.accept(ModItems.MULTIBLOCK_BUILDER.get());
                 output.accept(ModItems.PRISM_BUILDER.get());
@@ -133,6 +135,7 @@ public class ae2lunyi {
                     com.dianzhong.lunyi.item.DestructionExcavator.tick(event.getServer());
                     com.dianzhong.lunyi.item.TimeAuthorityManager.tick(event.getServer());
                     com.dianzhong.lunyi.network.AstralJeiRecipesPayload.tickPending(event.getServer());
+                    com.dianzhong.lunyi.compat.ae2.Ae2Compat.tickBigAmountSync(event.getServer());
                 });
         // 服务器关闭时清空待交付队列
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
@@ -143,6 +146,9 @@ public class ae2lunyi {
                         com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                         com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
                         com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge.clearCaches();
+                        com.dianzhong.lunyi.compat.seeds.GrowableSeedBridge.clearCaches();
+                        com.dianzhong.lunyi.item.ScepterMobDrops.clearCache();
+                        com.dianzhong.lunyi.compat.mobs.MobEggLootBridge.clearCache();
                         for (var core : com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.activeCores()) {
                             appeng.api.networking.crafting.ICraftingProvider.requestUpdate(core.getMainNode());
                         }
@@ -174,18 +180,21 @@ public class ae2lunyi {
                     com.dianzhong.lunyi.compat.ae2.PendingDeliveries.clear();
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearWirelessLinks();
+                    com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearBigAmountSync();
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
                     com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
                     com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
                     com.dianzhong.lunyi.network.AstralJeiRecipesPayload.clearServerState();
                     com.dianzhong.lunyi.compat.bees.ProductiveBeesHiveBridge.clearCaches();
                     com.dianzhong.lunyi.compat.crystal.CrystalCatalysisBridge.clearCaches();
+                    com.dianzhong.lunyi.compat.seeds.GrowableSeedBridge.clearCaches();
                 });
 
         // 玩家加入时修复历史上缺少 id 的生成蛋，避免一保存就崩
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
                     if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+                        AuthorDollGiftData.giftIfFirstJoin(player);
                         com.dianzhong.lunyi.compat.EggRepair.repair(player);
                         com.dianzhong.lunyi.block.AstralResearchData.syncToPlayer(player);
                         com.dianzhong.lunyi.item.DestructionExcavator.syncUndoInfo(player);
@@ -273,9 +282,11 @@ public class ae2lunyi {
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
             event.accept(ModItems.WHEELCHAIR_SPAWN_EGG.get());
         }
-        // 轮椅合成核心方块
+        // 轮椅合成核心方块与作者玩偶
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
             event.accept(ModBlocks.WHEELCHAIR_CPU_ITEM.get());
+            event.accept(ModBlocks.YHAA233_DOLL_ITEM.get());
+            event.accept(ModBlocks.YHAA233_WHEELCHAIR_DOLL_ITEM.get());
         }
         if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
             ModBlocks.MACHINE_PARTS.forEach(part -> event.accept(part.get()));

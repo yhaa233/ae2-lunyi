@@ -26,10 +26,62 @@ public final class Ae2Compat {
         return modList != null && modList.isLoaded(AE2_MODID);
     }
 
+    public static com.dianzhong.lunyi.item.InfiniteStorageCellItem createInfiniteStorageCellItem() {
+        if (isAvailable()) {
+            try {
+                return new Ae2InfiniteStorageCellItem();
+            } catch (Throwable t) {
+                logOnce("create infinite storage cell item", t);
+            }
+        }
+        return new com.dianzhong.lunyi.item.InfiniteStorageCellItem();
+    }
+
     public static void registerInfiniteStorageCell() {
         if (isAvailable()) {
             InfiniteStorageCell.register();
             VoidPhaseCell.register();
+            try {
+                TwinStarStorageCompat.registerIfPresent();
+            } catch (LinkageError | RuntimeException t) {
+                logOnce("register twinstar storage compat", t);
+            }
+        }
+    }
+
+    public static void registerNetworkPayloads(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            event.registrar("1").optional()
+                    .playToClient(GalaxyBigAmountSyncPayload.TYPE, GalaxyBigAmountSyncPayload.STREAM_CODEC,
+                            (payload, context) -> context.enqueueWork(() -> GalaxyBigAmountClientCache.apply(payload)));
+        } catch (Throwable t) {
+            logOnce("register big amount sync payload", t);
+        }
+    }
+
+    public static void tickBigAmountSync(net.minecraft.server.MinecraftServer server) {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            GalaxyBigAmountSync.tick(server);
+        } catch (Throwable t) {
+            logOnce("tick big amount sync", t);
+        }
+    }
+
+    public static void clearBigAmountSync() {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            GalaxyBigAmountSync.clearAll();
+            GalaxyBigAmountClientCache.clear();
+        } catch (Throwable t) {
+            logOnce("clear big amount sync", t);
         }
     }
 

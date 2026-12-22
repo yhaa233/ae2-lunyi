@@ -100,6 +100,7 @@ public final class ClientSetup {
         @SubscribeEvent
         static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
             event.registerLayerDefinition(WheelchairModel.LAYER_LOCATION, WheelchairModel::createBodyLayer);
+            event.registerLayerDefinition(Yhaa233DollModel.LAYER_LOCATION, Yhaa233DollModel::createBodyLayer);
         }
 
         @SubscribeEvent
@@ -109,11 +110,13 @@ public final class ClientSetup {
             event.registerBlockEntityRenderer(ModBlocks.ASTRAL_PROJECTOR_BE.get(), context -> new AstralGlobeRenderer());
             event.registerBlockEntityRenderer(ModBlocks.PRISM_CORE_BE.get(), context -> new PrismRenderer());
             event.registerBlockEntityRenderer(ModBlocks.PRISM_RIFT_BE.get(), context -> new PrismRenderer.ReturnRift());
+            event.registerBlockEntityRenderer(ModBlocks.YHAA233_DOLL_BE.get(), context -> new Yhaa233DollRenderer());
         }
 
         @SubscribeEvent
         static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
             ClientSettings.load();
+            event.enqueueWork(com.dianzhong.lunyi.compat.curios.CuriosCompat::registerClientRenderers);
         }
 
         @SubscribeEvent
@@ -142,6 +145,15 @@ public final class ClientSetup {
                 }
             }, ModBlocks.HOLOGRAPHIC_CORE_ITEM.get());
             event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
+                private Yhaa233DollRenderer renderer;
+
+                @Override
+                public Yhaa233DollRenderer getCustomRenderer() {
+                    if (renderer == null) renderer = new Yhaa233DollRenderer();
+                    return renderer;
+                }
+            }, ModBlocks.YHAA233_DOLL_ITEM.get(), ModBlocks.YHAA233_WHEELCHAIR_DOLL_ITEM.get());
+            event.registerItem(new net.neoforged.neoforge.client.extensions.common.IClientItemExtensions() {
                 @Override
                 public net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer getCustomRenderer() {
                     return YaoriItemRenderer.get();
@@ -165,12 +177,18 @@ public final class ClientSetup {
         static void onBakingCompleted(net.neoforged.neoforge.client.event.ModelEvent.BakingCompleted event) {
             ScepterProjectionRenderer.clear();
             BuilderProjection.clear();
+            Yhaa233DollRenderer.invalidateModel();
         }
 
         @SubscribeEvent
         static void onModifyBakingResult(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult event) {
             var coreModel = net.minecraft.client.resources.model.ModelResourceLocation.inventory(ModBlocks.HOLOGRAPHIC_CORE.getId());
             event.getModels().computeIfPresent(coreModel, (id, model) -> new YaoriBakedModel(model));
+            var dollModel = net.minecraft.client.resources.model.ModelResourceLocation.inventory(ModBlocks.YHAA233_DOLL.getId());
+            event.getModels().computeIfPresent(dollModel, (id, model) -> new YaoriBakedModel(model));
+            var wheelchairDollModel = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
+                    ModBlocks.YHAA233_WHEELCHAIR_DOLL.getId());
+            event.getModels().computeIfPresent(wheelchairDollModel, (id, model) -> new YaoriBakedModel(model));
             var yaoriModelId = net.minecraft.client.resources.model.ModelResourceLocation.inventory(
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "yaori"));
             var original = event.getModels().get(yaoriModelId);
