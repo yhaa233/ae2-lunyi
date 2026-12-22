@@ -55,6 +55,14 @@ repositories {
     }
 
     ivy {
+        name = 'CreatIdReleases'
+        content { includeModule 'com.dianzhong.creatid', 'creat_id' }
+        url = 'https://github.com/yhaa233/creat-id/releases/download'
+        patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+    }
+
+    ivy {
         name = 'ModrinthAE2'
         content { includeModule 'appeng', 'appliedenergistics2' }
         url = 'https://cdn.modrinth.com/data/XxWD5pD3/versions/KDnFUmMm'
@@ -264,6 +272,9 @@ dependencies {
         }
     } else {
         testImplementation 'appeng:appliedenergistics2:19.2.18@jar'
+        // NeoForge 测试也会校验必需前置。优先使用相邻项目的构建产物。
+        def creatIdJar = file('../creat-id/build/libs/creat_id-1.0.8.jar')
+        testRuntimeOnly(creatIdJar.isFile() ? files(creatIdJar) : 'com.dianzhong.creatid:creat_id:1.0.8@jar')
     }
     // AE2 requires GuideME when the NeoForge test runtime loads the mod.
     def guideMeJar = file('run/mods/guideme-21.1.22.jar')

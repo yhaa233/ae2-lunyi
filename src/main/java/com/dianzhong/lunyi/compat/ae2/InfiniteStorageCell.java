@@ -24,6 +24,7 @@ import appeng.api.upgrades.Upgrades;
 import appeng.core.definitions.AEItems;
 import appeng.util.ConfigInventory;
 import appeng.util.prioritylist.IPartitionList;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import com.dianzhong.lunyi.item.InfiniteStorageCellItem;
 import com.dianzhong.lunyi.registry.ModItems;
 import net.minecraft.network.chat.Component;
@@ -153,6 +154,57 @@ final class InfiniteStorageCell implements StorageCell {
         return data == null ? BigInteger.ZERO : data.amount(key);
     }
 
+    HugeCount getHugeAmount(AEKey key) {
+        if (key == null) {
+            return HugeCount.ZERO;
+        }
+        InfiniteCellData data = resolveData(server(), false);
+        return data == null ? HugeCount.ZERO : data.amountHuge(key);
+    }
+
+    HugeCount insertHuge(AEKey key, HugeCount amount, boolean simulate) {
+        if (key == null || amount == null || amount.signum() <= 0) {
+            return HugeCount.ZERO;
+        }
+        MinecraftServer server = server();
+        if (server == null) {
+            return HugeCount.ZERO;
+        }
+        if (isNestedBoundCell(key) || !matchesPartition(key)) {
+            return HugeCount.ZERO;
+        }
+        if (!simulate) {
+            InfiniteCellData data = resolveData(server, true);
+            if (data == null) {
+                return HugeCount.ZERO;
+            }
+            data.insertHuge(key, amount);
+            markSummaryChanged();
+            notifyOutsideChange(server);
+        }
+        return amount;
+    }
+
+    HugeCount extractHuge(AEKey key, HugeCount amount, boolean simulate) {
+        if (key == null || amount == null || amount.signum() <= 0) {
+            return HugeCount.ZERO;
+        }
+        MinecraftServer server = server();
+        if (server == null) {
+            return HugeCount.ZERO;
+        }
+        InfiniteCellData data = resolveData(server, false);
+        if (data == null) {
+            return HugeCount.ZERO;
+        }
+        HugeCount extracted = data.extractHuge(key, amount, simulate);
+        if (!simulate && extracted.signum() > 0) {
+            markSummaryChanged();
+            notifyOutsideChange(server);
+        }
+        return extracted;
+    }
+
     BigInteger insertBig(AEKey key, BigInteger amount, boolean simulate) {
         if (key == null || amount == null || amount.signum() <= 0) {
             return BigInteger.ZERO;
@@ -259,7 +311,7 @@ final class InfiniteStorageCell implements StorageCell {
         }
         InfiniteCellData data = this.cachedData != null ? this.cachedData : resolveData(server(), false);
         if (data != null) {
-            InfiniteStorageCellItem.setSummary(this.stack, this.cachedId, data.total());
+            InfiniteStorageCellItem.setSummaryHuge(this.stack, this.cachedId, data.totalHuge());
             this.summaryDirty = false;
         }
     }

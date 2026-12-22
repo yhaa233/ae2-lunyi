@@ -7,13 +7,13 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 对 creat-id（配方探测器）的可选依赖。
- * <p>
- * 装了它就直接查询它启动时建立的配方索引，判断"某个物品/流体/化学品是否有真实配方产出"，
- * 比我们自己反射扫描更快也更准（尤其是 Mekanism 的化学品与闪电科技的机器配方）。
- * 没装时全部返回"未知"，调用方退回原有逻辑。
+ * 查询必需前置 creat-id 的配方索引。轮椅在启动时检查依赖，
+ * 索引尚未就绪或接口不兼容时，调用方仍可回退到原有逻辑。
  */
 public final class CreatIdCompat {
+    public static final String MOD_ID = "creat_id";
+    public static final String MISSING_MESSAGE = "杂鱼，去下载前置creat-id";
+
     private static boolean checked;
     private static boolean available;
     private static Method producesMethod;
@@ -34,9 +34,6 @@ public final class CreatIdCompat {
         }
         checked = true;
         try {
-            if (!net.neoforged.fml.ModList.get().isLoaded("creat_id")) {
-                return;
-            }
             Class<?> index = Class.forName("com.dianzhong.creatid.RecipeIndex");
             isReadyMethod = index.getMethod("isReady");
             producesMethod = index.getMethod("produces", String.class);

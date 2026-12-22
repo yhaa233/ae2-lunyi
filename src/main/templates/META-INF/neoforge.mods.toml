@@ -86,6 +86,15 @@ file="META-INF/accesstransformer.cfg"
     ordering="NONE"
     side="BOTH"
 
+[[dependencies.${mod_id}]]
+    modId="creat_id"
+    # Enforced by Ae2LunyiMixinPlugin. A missing "required" dependency
+    # removes our Mixin config before it can show the startup error.
+    type="optional"
+    reason="杂鱼，去下载前置creat-id"
+    ordering="AFTER"
+    side="BOTH"
+
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't
 # stop your mod loading on the server for example.

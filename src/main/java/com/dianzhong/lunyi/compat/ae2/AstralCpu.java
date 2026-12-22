@@ -11,6 +11,8 @@ import appeng.api.stacks.GenericStack;
 import appeng.crafting.CraftingLink;
 import appeng.crafting.execution.CraftingCpuHelper;
 import appeng.me.service.CraftingService;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftPlan;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -45,7 +47,7 @@ public final class AstralCpu implements ICraftingCPU, FastCraftJob {
     }
 
     public static final class Pool {
-        private final AstralCpu available = new AstralCpu(this, null, 0L, 0L);
+        private final AstralCpu available = new AstralCpu(this, null, HugeCount.ZERO, 0L, 0L);
         private final Set<AstralCpu> jobs = new LinkedHashSet<>();
         private BigInteger activeBytes = BigInteger.ZERO;
         private long nextId = 1L;
@@ -70,8 +72,23 @@ public final class AstralCpu implements ICraftingCPU, FastCraftJob {
 
         /** 无限容量预约：不受 long 总量上限约束，永远不会因容量不足拒绝任务。 */
         public synchronized AstralCpu reserve(GenericStack output, long bytes) {
+            return reserveHuge(output, output == null ? HugeCount.ZERO : HugeCount.of(output.amount()), bytes);
+        }
+
+        /** 支持任意 BigInteger 数量的无限容量预约。 */
+        public synchronized AstralCpu reserve(GenericStack output, BigInteger exactAmount, long bytes) {
+            return reserveHuge(output, exactAmount != null && exactAmount.signum() > 0
+                    ? HugeCount.of(exactAmount)
+                    : (output == null ? HugeCount.ZERO : HugeCount.of(output.amount())), bytes);
+        }
+
+        /** 支持任意无上限 HugeCount 数量的无限容量预约。 */
+        public synchronized AstralCpu reserveHuge(GenericStack output, HugeCount exactAmount, long bytes) {
             long needed = Math.max(1L, bytes);
-            AstralCpu cpu = new AstralCpu(this, output, needed, nextId++);
+            HugeCount requested = exactAmount != null && exactAmount.signum() > 0
+                    ? exactAmount
+                    : (output == null ? HugeCount.ZERO : HugeCount.of(output.amount()));
+            AstralCpu cpu = new AstralCpu(this, output, requested, needed, nextId++);
             activeBytes = activeBytes.add(BigInteger.valueOf(needed));
             jobs.add(cpu);
             return cpu;
@@ -87,18 +104,21 @@ public final class AstralCpu implements ICraftingCPU, FastCraftJob {
     private final Pool pool;
     @Nullable
     private final GenericStack output;
+    private final HugeCount exactRequested;
     private final long bytes;
     private final long id;
     private final long started = System.nanoTime();
     private int pendingKeys;
     private long delivered;
+    private HugeCount exactDelivered = HugeCount.ZERO;
     @Nullable
     private CraftingLink cpuLink;
     private long requesterRemaining;
 
-    private AstralCpu(Pool pool, @Nullable GenericStack output, long bytes, long id) {
+    private AstralCpu(Pool pool, @Nullable GenericStack output, HugeCount exactRequested, long bytes, long id) {
         this.pool = pool;
         this.output = output;
+        this.exactRequested = exactRequested;
         this.bytes = bytes;
         this.id = id;
     }
@@ -143,12 +163,50 @@ public final class AstralCpu implements ICraftingCPU, FastCraftJob {
         if (this.cpuLink != null && this.requesterRemaining == 0 && !this.cpuLink.isDone() && !this.cpuLink.isCanceled()) {
             this.cpuLink.markDone();
         }
-        if (this.output != null && this.output.what().equals(key)) {
-            this.delivered += Math.min(inserted, this.output.amount() - this.delivered);
+        if (this.output != null && this.output.what().equals(key) && inserted > 0L) {
+            this.exactDelivered = this.exactDelivered.add(inserted).min(this.exactRequested);
+            this.delivered = this.exactDelivered.clampToLong();
         }
         if (finished && --this.pendingKeys <= 0) {
             this.pool.release(this);
         }
+    }
+
+    @Override
+    public void onBigDelivery(AEKey key, BigInteger inserted, boolean finished) {
+        onHugeDelivery(key, inserted == null ? HugeCount.ZERO : HugeCount.of(inserted), finished);
+    }
+
+    @Override
+    public void onHugeDelivery(AEKey key, HugeCount inserted, boolean finished) {
+        if (this.cpuLink != null && this.requesterRemaining == 0 && !this.cpuLink.isDone() && !this.cpuLink.isCanceled()) {
+            this.cpuLink.markDone();
+        }
+        if (this.output != null && this.output.what().equals(key) && inserted != null && inserted.signum() > 0) {
+            this.exactDelivered = this.exactDelivered.add(inserted).min(this.exactRequested);
+            this.delivered = this.exactDelivered.clampToLong();
+        }
+        if (finished && --this.pendingKeys <= 0) {
+            this.pool.release(this);
+        }
+    }
+
+    public HugeCount exactRequestedHuge() {
+        return this.exactRequested;
+    }
+
+    public HugeCount exactDeliveredHuge() {
+        return this.exactDelivered;
+    }
+
+    public BigInteger exactRequested() {
+        BigInteger bi = this.exactRequested.toBigIntegerOrNull(36_000);
+        return bi != null ? bi : InfiniteCellData.MAX_SAFE_WIRE_BIGINT;
+    }
+
+    public BigInteger exactDelivered() {
+        BigInteger bi = this.exactDelivered.toBigIntegerOrNull(36_000);
+        return bi != null ? bi : InfiniteCellData.MAX_SAFE_WIRE_BIGINT;
     }
 
     @Override

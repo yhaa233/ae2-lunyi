@@ -30,6 +30,7 @@
     "FriendlyByteBufNbtMixin",
     "Ae2ctPlanSummaryCompatMixin",
     "Ae2tsExactCpuMixin",
+    "Ae2tsTimePlanningMixin",
     "CraftConfirmLongAmountMixin",
     "Ae2ltBigConfirmCompatMixin",
     "ScepterGridNodeChannelMixin",

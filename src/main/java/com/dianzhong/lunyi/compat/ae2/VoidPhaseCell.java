@@ -35,7 +35,7 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 final class VoidPhaseCell implements StorageCell {
     private static final VoidPhaseCell INSTANCE = new VoidPhaseCell();
-    private static Set<AEKey> cachedCatalog;
+    private static volatile Set<AEKey> cachedCatalog;
 
     static void register() {
         StorageCells.addCellHandler(new ICellHandler() {
@@ -54,14 +54,21 @@ final class VoidPhaseCell implements StorageCell {
     }
 
     private static Set<AEKey> catalog() {
+        var cached = cachedCatalog;
+        if (cached != null) {
+            return cached;
+        }
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null || !server.isSameThread()) {
             return Set.of();
         }
-        if (cachedCatalog == null) {
-            cachedCatalog = buildCatalog(server.registryAccess(), server.getWorldData().enabledFeatures());
-        }
-        return cachedCatalog;
+        cached = buildCatalog(server.registryAccess(), server.getWorldData().enabledFeatures());
+        cachedCatalog = cached;
+        return cached;
+    }
+
+    boolean supplies(AEKey key) {
+        return key != null && catalog().contains(key);
     }
 
     private static Set<AEKey> buildCatalog(RegistryAccess registries, FeatureFlagSet features) {

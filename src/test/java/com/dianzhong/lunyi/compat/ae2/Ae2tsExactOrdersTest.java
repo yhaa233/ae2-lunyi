@@ -19,6 +19,7 @@ import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator;
 import com.google.common.collect.ImmutableSet;
 import java.lang.reflect.InvocationHandler;
@@ -239,9 +240,9 @@ class Ae2tsExactOrdersTest {
             assertEquals(false, exact.getClass().getMethod("simulation").invoke(exact));
             var order = Ae2tsExactOrders.Order.read(exact, output,
                     (Map<?, ?>) exact.getClass().getMethod("tasks").invoke(exact));
-            assertEquals(Map.of(pattern, amount), order.tasks());
+            assertEquals(Map.of(pattern, HugeCount.of(amount)), order.tasks());
             assertTrue(order.infinite().contains(raw));
-            assertEquals(need, order.used().get(raw));
+            assertEquals(HugeCount.of(need), order.used().get(raw));
             return order;
         }
     }
@@ -259,5 +260,172 @@ class Ae2tsExactOrdersTest {
         });
         assertSame(CraftingSubmitResult.INCOMPLETE_PLAN, result);
         jobs.forEach(child -> fail("Rejected child retained"));
+    }
+
+    @Test
+    void concreteDriveDiscoverySupportsHuge1e255OrderAndInstantSameTickReturnToGalaxyHeart() {
+        var grid = mock(IGrid.class);
+        var service = mock(CraftingService.class);
+        var storage = mock(MEStorage.class);
+        var network = mock(IStorageService.class);
+        var level = mock(Level.class);
+        var drive = mock(appeng.blockentity.storage.DriveBlockEntity.class);
+        var preferredCell = mock(InfiniteStorageCell.class);
+        var otherCell = mock(InfiniteStorageCell.class);
+        var source = IActionSource.empty();
+
+        when(grid.getCraftingService()).thenReturn(service);
+        when(grid.getStorageService()).thenReturn(network);
+        when(network.getInventory()).thenReturn(storage);
+        // Real AE2 behavior: interface lookup returns empty, concrete class lookup via getMachineClasses() succeeds.
+        when(grid.getMachines(IChestOrDrive.class)).thenReturn(Set.of());
+        when(grid.getMachineClasses()).thenReturn(Set.of(appeng.blockentity.storage.DriveBlockEntity.class));
+        when(grid.getMachines(appeng.blockentity.storage.DriveBlockEntity.class)).thenReturn(Set.of(drive));
+        when(grid.getActiveMachines(appeng.blockentity.storage.DriveBlockEntity.class)).thenReturn(Set.of(drive));
+        when(drive.isPowered()).thenReturn(true);
+        when(drive.getCellCount()).thenReturn(2);
+        when(drive.getOriginalCellInventory(0)).thenReturn(otherCell);
+        when(drive.getOriginalCellInventory(1)).thenReturn(preferredCell);
+
+        var raw = AEItemKey.of(Items.COBBLESTONE);
+        var output = AEItemKey.of(Items.FURNACE);
+        var amount = BigInteger.TEN.pow(255);
+        var need = amount.multiply(BigInteger.valueOf(8));
+
+        when(otherCell.getExactAmount(raw)).thenReturn(BigInteger.ZERO);
+        when(otherCell.extractBig(eq(raw), any(), eq(false))).thenReturn(BigInteger.ZERO);
+        when(otherCell.isPreferredStorageFor(eq(output), any())).thenReturn(false);
+        when(preferredCell.getExactAmount(raw)).thenReturn(need);
+        when(preferredCell.extractBig(raw, need, false)).thenReturn(need);
+        when(preferredCell.isPreferredStorageFor(eq(output), any())).thenReturn(true);
+        when(preferredCell.insertBig(output, amount, false)).thenReturn(amount);
+        when(storage.extract(raw, Long.MAX_VALUE, Actionable.SIMULATE, source)).thenReturn(Long.MAX_VALUE);
+
+        var input = mock(IPatternDetails.IInput.class);
+        when(input.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(raw, 1)});
+        when(input.getMultiplier()).thenReturn(8L);
+        when(input.isValid(eq(raw), eq(level))).thenReturn(true);
+        var pattern = mock(IPatternDetails.class);
+        when(pattern.getInputs()).thenReturn(new IPatternDetails.IInput[]{input});
+        when(pattern.getOutputs()).thenReturn(List.of(new GenericStack(output, 1)));
+        when(pattern.getPrimaryOutput()).thenReturn(new GenericStack(output, 1));
+        when(service.getProviders(pattern)).thenReturn(List.of(mock(CoreCraftingProvider.class)));
+
+        var max = BigInteger.valueOf(Long.MAX_VALUE);
+        var plan = new Plan(
+                output,
+                new Count(amount),
+                Map.of(pattern, new Count(amount)),
+                Map.of(raw, new Count(max)),
+                Set.of(raw),
+                Map.of(raw, new Count(need.subtract(max))),
+                Map.of(),
+                false
+        );
+
+        var wheel = mock(WheelchairCpuBlockEntity.class);
+        var astral = mock(HolographicCoreAeNode.class);
+        var node = mock(IGridNode.class);
+        when(node.isActive()).thenReturn(true);
+        when(astral.getActionableNode()).thenReturn(node);
+        when(astral.isIntegrated()).thenReturn(true);
+        when(astral.level()).thenReturn(level);
+        when(wheel.getCluster()).thenReturn(mock(CraftingCPUCluster.class));
+        when(wheel.getLevel()).thenReturn(level);
+        when(grid.getActiveMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of(wheel));
+        when(grid.getActiveMachines(HolographicCoreAeNode.class)).thenReturn(Set.of(astral));
+
+        var wheelCpu = WheelchairCpu.pool(grid).available();
+        var astralCpu = AstralCpu.pool(grid).available();
+        var cpus = ImmutableSet.<ICraftingCPU>of(wheelCpu, astralCpu);
+        when(service.getCpus()).thenReturn(cpus);
+
+        try (var validation = mockStatic(RecipeValidator.class)) {
+            validation.when(() -> RecipeValidator.check(level, pattern)).thenReturn(RecipeValidator.Check.OK);
+            for (var cpu : cpus) {
+                var submitted = Ae2tsExactOrders.submit(cpu, grid, plan, source, null,
+                        child -> fail("1e255 order must run in one exact batch, not fall back to single-craft dispatch"));
+                assertTrue(submitted.successful());
+            }
+            assertEquals(1, WheelchairCpu.pool(grid).jobs().size());
+            assertEquals(1, AstralCpu.pool(grid).jobs().size());
+            assertEquals(amount, WheelchairCpu.pool(grid).jobs().get(0).exactRequested());
+            assertEquals(amount, AstralCpu.pool(grid).jobs().get(0).exactRequested());
+
+            // Same-tick flush (tick 0) delivers the entire 1e255 directly to preferred Galaxy Heart in ONE call!
+            PendingDeliveries.flush(0, message -> fail(message));
+            verify(preferredCell, times(2)).extractBig(raw, need, false);
+            verify(preferredCell, times(2)).insertBig(output, amount, false);
+            verify(otherCell, never()).insertBig(eq(output), any(), anyBoolean());
+            assertTrue(WheelchairCpu.pool(grid).jobs().isEmpty());
+            assertTrue(AstralCpu.pool(grid).jobs().isEmpty());
+        }
+    }
+
+    @Test
+    void infiniteSupplyInConcreteDriveHandles100ZWithoutNetworkProbeLimit() throws Exception {
+        var grid = mock(IGrid.class);
+        var service = mock(CraftingService.class);
+        var storage = mock(MEStorage.class);
+        var network = mock(IStorageService.class);
+        var level = mock(Level.class);
+        var drive = mock(appeng.blockentity.storage.DriveBlockEntity.class);
+        var infiniteSupply = mock(VoidPhaseCell.class);
+        var galaxyHeart = mock(InfiniteStorageCell.class);
+        var source = IActionSource.empty();
+
+        var raw = AEItemKey.of(Items.COBBLESTONE);
+        var output = AEItemKey.of(Items.FURNACE);
+        var amount = BigInteger.TEN.pow(23); // 100Z, well above Long.MAX_VALUE * 1024 (~9.44Z)
+        var need = amount.multiply(BigInteger.valueOf(8));
+
+        when(grid.getCraftingService()).thenReturn(service);
+        when(grid.getStorageService()).thenReturn(network);
+        when(network.getInventory()).thenReturn(storage);
+        when(grid.getMachines(IChestOrDrive.class)).thenReturn(Set.of());
+        when(grid.getMachineClasses()).thenReturn(Set.of(appeng.blockentity.storage.DriveBlockEntity.class));
+        when(grid.getMachines(appeng.blockentity.storage.DriveBlockEntity.class)).thenReturn(Set.of(drive));
+        when(drive.isPowered()).thenReturn(true);
+        when(drive.getCellCount()).thenReturn(2);
+        when(drive.getOriginalCellInventory(0)).thenReturn(infiniteSupply);
+        when(drive.getOriginalCellInventory(1)).thenReturn(galaxyHeart);
+
+        when(infiniteSupply.extract(raw, 1L, Actionable.SIMULATE, source)).thenReturn(1L);
+        when(galaxyHeart.insertBig(output, amount, false)).thenReturn(amount);
+
+        var input = mock(IPatternDetails.IInput.class);
+        when(input.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(raw, 1)});
+        when(input.getMultiplier()).thenReturn(8L);
+        when(input.isValid(eq(raw), eq(level))).thenReturn(true);
+        var pattern = mock(IPatternDetails.class);
+        when(pattern.getInputs()).thenReturn(new IPatternDetails.IInput[]{input});
+        when(pattern.getOutputs()).thenReturn(List.of(new GenericStack(output, 1)));
+        when(pattern.getPrimaryOutput()).thenReturn(new GenericStack(output, 1));
+        when(service.getProviders(pattern)).thenReturn(List.of(mock(AstralCraftingProvider.class)));
+
+        var max = BigInteger.valueOf(Long.MAX_VALUE);
+        var plan = new Plan(
+                output,
+                new Count(amount),
+                Map.of(pattern, new Count(amount)),
+                Map.of(raw, new Count(max)),
+                Set.of(raw),
+                Map.of(raw, new Count(need.subtract(max))),
+                Map.of(),
+                false
+        );
+
+        try (var validation = mockStatic(RecipeValidator.class)) {
+            validation.when(() -> RecipeValidator.check(level, pattern)).thenReturn(RecipeValidator.Check.OK);
+            var order = Ae2tsExactOrders.Order.read(plan, output, plan.tasks());
+            var result = order.tryLocal(grid, level, source, true);
+            assertNotNull(result, "100Z order with VoidPhaseCell must not fall back to AE2TS dispatch");
+            assertTrue(result.successful());
+            // Infinite supply requires zero chunked network extracts!
+            verify(storage, never()).extract(eq(raw), anyLong(), eq(Actionable.MODULATE), any());
+            PendingDeliveries.flush(0, message -> fail(message));
+            verify(galaxyHeart, times(1)).insertBig(output, amount, false);
+            assertTrue(AstralCpu.pool(grid).jobs().isEmpty());
+        }
     }
 }

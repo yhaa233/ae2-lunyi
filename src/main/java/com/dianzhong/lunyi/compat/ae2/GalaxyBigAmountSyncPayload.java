@@ -1,27 +1,28 @@
 package com.dianzhong.lunyi.compat.ae2;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
 import appeng.api.stacks.AEKey;
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * 银河之心超大数（> Long.MAX_VALUE）增量同步包（服务端 → 客户端终端）。
+ * 银河之心超大数（> Long.MAX_VALUE / 无上限 {@link HugeCount}）增量同步包（服务端 → 客户端终端）。
  * <p>
- * 仅在未安装引力科技（{@code ae2_gvt}）时启用，避免与引力科技的 {@code BigAmountSync} 重复同步。
+ * 采用紧凑符号编码（{@link HugeCount#encode()}），即便是 {@code 1e100000}、{@code 1e100000000} 或
+ * {@code 10^((6.02e23)^(6.02e23))} 也仅占用数十字节，永不触发网络字节数组上限。
  */
 public record GalaxyBigAmountSyncPayload(
         int containerId,
         boolean fullReset,
         List<Entry> entries
 ) implements CustomPacketPayload {
-    public record Entry(AEKey key, BigInteger amount) {}
+    public record Entry(AEKey key, HugeCount amount) {}
 
     public static final Type<GalaxyBigAmountSyncPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "galaxy_big_amount_sync"));
@@ -37,8 +38,8 @@ public record GalaxyBigAmountSyncPayload(
         for (int i = 0; i < count; i++) {
             Entry e = payload.entries.get(i);
             AEKey.writeKey(buf, e.key());
-            byte[] bytes = e.amount().signum() <= 0 ? new byte[0] : e.amount().toByteArray();
-            buf.writeByteArray(bytes);
+            String encoded = e.amount() == null || e.amount().signum() <= 0 ? "" : e.amount().encode();
+            buf.writeUtf(encoded, 65536);
         }
     }
 
@@ -49,9 +50,16 @@ public record GalaxyBigAmountSyncPayload(
         List<Entry> entries = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             AEKey key = AEKey.readKey(buf);
-            byte[] bytes = buf.readByteArray(16384);
+            String encoded = buf.readUtf(65536);
             if (key != null) {
-                BigInteger amt = bytes.length == 0 ? BigInteger.ZERO : new BigInteger(1, bytes);
+                HugeCount amt = HugeCount.ZERO;
+                if (!encoded.isEmpty()) {
+                    try {
+                        amt = HugeCount.decode(encoded);
+                    } catch (IllegalArgumentException ignored) {
+                        amt = HugeCount.ZERO;
+                    }
+                }
                 entries.add(new Entry(key, amt));
             }
         }

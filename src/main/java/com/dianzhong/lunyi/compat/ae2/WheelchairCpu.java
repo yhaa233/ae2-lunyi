@@ -12,6 +12,9 @@ import appeng.api.networking.crafting.CraftingJobStatus;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftPlan;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,7 +39,7 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
     public static final class Pool {
         private Pool(IGrid ignored) {}
 
-        private final WheelchairCpu available = new WheelchairCpu(this, null, 0, 0);
+        private final WheelchairCpu available = new WheelchairCpu(this, null, HugeCount.ZERO, 0, 0);
         private final Set<WheelchairCpu> jobs = new LinkedHashSet<>();
         private long nextId = 1;
 
@@ -53,8 +56,21 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
         }
 
         synchronized WheelchairCpu reserve(GenericStack output, long bytes) {
+            return reserveHuge(output, output == null ? HugeCount.ZERO : HugeCount.of(output.amount()), bytes);
+        }
+
+        synchronized WheelchairCpu reserve(GenericStack output, BigInteger exactAmount, long bytes) {
+            return reserveHuge(output, exactAmount != null && exactAmount.signum() > 0
+                    ? HugeCount.of(exactAmount)
+                    : (output == null ? HugeCount.ZERO : HugeCount.of(output.amount())), bytes);
+        }
+
+        synchronized WheelchairCpu reserveHuge(GenericStack output, HugeCount exactAmount, long bytes) {
             long needed = Math.max(1, bytes);
-            WheelchairCpu cpu = new WheelchairCpu(this, output, needed, nextId++);
+            HugeCount requested = exactAmount != null && exactAmount.signum() > 0
+                    ? exactAmount
+                    : (output == null ? HugeCount.ZERO : HugeCount.of(output.amount()));
+            WheelchairCpu cpu = new WheelchairCpu(this, output, requested, needed, nextId++);
             jobs.add(cpu);
             return cpu;
         }
@@ -66,11 +82,13 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
 
     private final Pool pool;
     private final GenericStack output;
+    private final HugeCount exactRequested;
     private final long bytes;
     private final long id;
     private final long started = System.nanoTime();
     private int pendingKeys;
     private long delivered;
+    private HugeCount exactDelivered = HugeCount.ZERO;
     private CraftingLink cpuLink;
     private long requesterRemaining;
 
@@ -101,9 +119,10 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
         return accepted;
     }
 
-    private WheelchairCpu(Pool pool, @Nullable GenericStack output, long bytes, long id) {
+    private WheelchairCpu(Pool pool, @Nullable GenericStack output, HugeCount exactRequested, long bytes, long id) {
         this.pool = pool;
         this.output = output;
+        this.exactRequested = exactRequested;
         this.bytes = bytes;
         this.id = id;
     }
@@ -116,8 +135,40 @@ public final class WheelchairCpu implements ICraftingCPU, FastCraftJob {
     @Override
     public void onDelivery(AEKey key, long inserted, boolean finished) {
         if (cpuLink != null && requesterRemaining == 0 && !cpuLink.isDone() && !cpuLink.isCanceled()) cpuLink.markDone();
-        if (output.what().equals(key)) delivered += Math.min(inserted, output.amount() - delivered);
-        if (finished && --pendingKeys == 0) pool.release(this);
+        if (output != null && output.what().equals(key) && inserted > 0L) {
+            exactDelivered = exactDelivered.add(inserted).min(exactRequested);
+            delivered = exactDelivered.clampToLong();
+        }
+        if (finished && --pendingKeys <= 0) pool.release(this);
+    }
+
+    @Override
+    public void onBigDelivery(AEKey key, BigInteger inserted, boolean finished) {
+        onHugeDelivery(key, inserted == null ? HugeCount.ZERO : HugeCount.of(inserted), finished);
+    }
+
+    @Override
+    public void onHugeDelivery(AEKey key, HugeCount inserted, boolean finished) {
+        if (cpuLink != null && requesterRemaining == 0 && !cpuLink.isDone() && !cpuLink.isCanceled()) cpuLink.markDone();
+        if (output != null && output.what().equals(key) && inserted != null && inserted.signum() > 0) {
+            exactDelivered = exactDelivered.add(inserted).min(exactRequested);
+            delivered = exactDelivered.clampToLong();
+        }
+        if (finished && --pendingKeys <= 0) pool.release(this);
+    }
+
+    public HugeCount exactRequestedHuge() { return exactRequested; }
+
+    public HugeCount exactDeliveredHuge() { return exactDelivered; }
+
+    public BigInteger exactRequested() {
+        BigInteger bi = exactRequested.toBigIntegerOrNull(36_000);
+        return bi != null ? bi : InfiniteCellData.MAX_SAFE_WIRE_BIGINT;
+    }
+
+    public BigInteger exactDelivered() {
+        BigInteger bi = exactDelivered.toBigIntegerOrNull(36_000);
+        return bi != null ? bi : InfiniteCellData.MAX_SAFE_WIRE_BIGINT;
     }
 
     @Override public boolean isBusy() { return output != null && pool.contains(this); }

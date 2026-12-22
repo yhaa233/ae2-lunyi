@@ -18,12 +18,11 @@
 ## 安装
 
 1. 使用 Java 21 启动 Minecraft 1.21.1，安装适用于该版本的 NeoForge 21.1.250 或更高的 21.1.x 版本。
-2. 将 `ae2_lunyi-*.jar` 和 Applied Energistics 2 放进实例的 `mods/` 目录。项目使用 AE2 **19.2.18** 编译。联机时请在客户端与服务端安装相同版本。
+2. 将 `ae2_lunyi-*.jar`、Applied Energistics 2 和必需的配方索引前置 [creat-id](https://github.com/yhaa233/creat-id)（`creat_id-*.jar`）放进实例的 `mods/` 目录。项目使用 AE2 **19.2.18** 编译。联机时请在客户端与服务端安装相同版本。
 3. 按需加入下表中的模组。升级已有世界前建议先备份存档，探索新生成的主世界区块时才有机会找到虹彩行星撞击坑。
 
 | 可选模组 | 用途 |
 | --- | --- |
-| [creat-id](https://github.com/yhaa233/creat-id) | （必须下）提供配方索引，推荐用于包含大量机器配方的整合包 |
 | JEI | 转移配方、辅助校验，查看多方块用料和庭院宝箱掉落 |
 | Productive Bees（丰产蜜蜂） | 在星渊仪的无限蜂箱中管理蜜蜂 |
 | Mystical Agriculture（神秘农业） | 在神秘种子库中培育种子、研究耕地 |

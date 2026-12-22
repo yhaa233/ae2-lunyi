@@ -2,6 +2,7 @@ package com.dianzhong.lunyi;
 
 import org.slf4j.Logger;
 
+import com.dianzhong.lunyi.compat.CreatIdCompat;
 import com.dianzhong.lunyi.entity.WheelchairEntity;
 import com.dianzhong.lunyi.registry.ModBlocks;
 import com.dianzhong.lunyi.registry.ModEntities;
@@ -27,6 +28,9 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.ModLoadingException;
+import net.neoforged.fml.ModLoadingIssue;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
@@ -87,6 +91,12 @@ public class ae2lunyi {
     // The constructor for the mod class is the first code that is run when your mod is loaded.
     // FML will recognize some parameter types like IEventBus or ModContainer and pass them in automatically.
     public ae2lunyi(IEventBus modEventBus, ModContainer modContainer) {
+        // 即使启动器跳过了 Mixin 插件，也不能在缺少前置时注册轮椅。
+        if (!ModList.get().isLoaded(CreatIdCompat.MOD_ID)) {
+            throw new ModLoadingException(ModLoadingIssue.error(CreatIdCompat.MISSING_MESSAGE)
+                    .withAffectedMod(modContainer.getModInfo()));
+        }
+
         // Register the commonSetup method for modloading
         // /ae2lunyi scan：扫描损坏物品
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(

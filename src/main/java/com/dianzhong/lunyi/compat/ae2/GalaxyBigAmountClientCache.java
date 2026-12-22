@@ -1,18 +1,18 @@
 package com.dianzhong.lunyi.compat.ae2;
 
-import java.math.BigInteger;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import appeng.api.stacks.AEKey;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 客户端 ME 终端超大数缓存（仅存储超过 {@code Long.MAX_VALUE} 的精确总量）。
+ * 客户端 ME 终端超大数缓存（支持任意无上限 {@link HugeCount}）。
  */
 public final class GalaxyBigAmountClientCache {
     private static volatile int activeContainerId = -1;
-    private static final Map<AEKey, BigInteger> AMOUNTS = new ConcurrentHashMap<>();
+    private static final Map<AEKey, HugeCount> AMOUNTS = new ConcurrentHashMap<>();
 
     private GalaxyBigAmountClientCache() {}
 
@@ -22,7 +22,7 @@ public final class GalaxyBigAmountClientCache {
             activeContainerId = payload.containerId();
         }
         for (GalaxyBigAmountSyncPayload.Entry entry : payload.entries()) {
-            if (entry.amount().signum() <= 0) {
+            if (entry.amount() == null || entry.amount().signum() <= 0) {
                 AMOUNTS.remove(entry.key());
             } else {
                 AMOUNTS.put(entry.key(), entry.amount());
@@ -31,7 +31,7 @@ public final class GalaxyBigAmountClientCache {
     }
 
     @Nullable
-    public static BigInteger get(int containerId, @Nullable AEKey key) {
+    public static HugeCount get(int containerId, @Nullable AEKey key) {
         if (key == null || containerId != activeContainerId) {
             return null;
         }

@@ -11,6 +11,8 @@ import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftPlan;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftPlanner2;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCraftPlan;
 import com.dianzhong.lunyi.compat.ae2.planner.PatternIndex;
 import com.dianzhong.lunyi.compat.ae2.planner.RecipeValidator;
 
@@ -166,9 +168,19 @@ public final class CraftExecutor {
     static SubmitOutcome submitPlanned(IGrid grid, GenericStack output, long planBytes, boolean useAstralCpu,
                                        CraftPlan plan, MeInfiniteCellBridge.Session cellSession,
                                        @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
+        return submitPlanned(grid, output, null, planBytes, useAstralCpu, plan, cellSession, machine);
+    }
+
+    static SubmitOutcome submitPlanned(IGrid grid, GenericStack output, @Nullable BigInteger exactAmount,
+                                       long planBytes, boolean useAstralCpu,
+                                       CraftPlan plan, MeInfiniteCellBridge.Session cellSession,
+                                       @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
+        BigInteger requested = exactAmount != null && exactAmount.signum() > 0
+                ? exactAmount
+                : plan.bigDeliveries().getOrDefault(output.what(), BigInteger.valueOf(output.amount()));
         FastCraftJob job = useAstralCpu
-                ? AstralCpu.pool(grid).reserve(output, planBytes)
-                : WheelchairCpu.pool(grid).reserve(output, planBytes);
+                ? AstralCpu.pool(grid).reserve(output, requested, planBytes)
+                : WheelchairCpu.pool(grid).reserve(output, requested, planBytes);
         boolean queued = false;
         try {
             SubmitOutcome result = extractAndQueue(grid, plan, cellSession, job, machine);
@@ -177,6 +189,58 @@ public final class CraftExecutor {
         } finally {
             if (!queued) job.cancelJob();
         }
+    }
+
+    static SubmitOutcome submitPlannedHuge(IGrid grid, GenericStack output, HugeCount exactAmount,
+                                           long planBytes, boolean useAstralCpu,
+                                           HugeCraftPlan plan, MeInfiniteCellBridge.Session cellSession,
+                                           @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
+        HugeCount requested = exactAmount != null && exactAmount.signum() > 0
+                ? exactAmount
+                : plan.deliveries().getOrDefault(output.what(), HugeCount.of(output.amount()));
+        FastCraftJob job = useAstralCpu
+                ? AstralCpu.pool(grid).reserveHuge(output, requested, planBytes)
+                : WheelchairCpu.pool(grid).reserveHuge(output, requested, planBytes);
+        boolean queued = false;
+        try {
+            SubmitOutcome result = extractAndQueueHuge(grid, plan, cellSession, job, machine);
+            queued = result instanceof SubmitOutcome.Success;
+            return result;
+        } finally {
+            if (!queued) job.cancelJob();
+        }
+    }
+
+    private static SubmitOutcome extractAndQueueHuge(IGrid grid, HugeCraftPlan plan,
+                                                     MeInfiniteCellBridge.Session cellSession,
+                                                     FastCraftJob job,
+                                                     @Nullable appeng.api.networking.crafting.ICraftingRequester machine) {
+        Map<AEKey, HugeCount> toExtract = plan.baseNeeds();
+        Map<AEKey, HugeCount> extracted = new LinkedHashMap<>();
+
+        for (Map.Entry<AEKey, HugeCount> entry : toExtract.entrySet()) {
+            AEKey key = entry.getKey();
+            HugeCount need = entry.getValue();
+            if (need == null || need.signum() <= 0) continue;
+            HugeCount got = cellSession.extractHuge(key, need);
+            if (got.signum() > 0) extracted.put(key, got);
+            if (got.compareTo(need) < 0) {
+                for (Map.Entry<AEKey, HugeCount> rb : extracted.entrySet()) {
+                    cellSession.rollbackHuge(rb.getKey(), rb.getValue());
+                }
+                ae2lunyi.LOGGER.warn("WheelchairCpu: huge extraction failed mid-transaction ({} need {} got {}), rolled back",
+                        key, need.formatShort(), got.formatShort());
+                return new SubmitOutcome.MissingMaterials(key, need.clampToLong(), got.clampToLong());
+            }
+        }
+
+        long tick = currentTick();
+        var link = machine == null ? null : job.connectRequester((appeng.me.service.CraftingService) grid.getCraftingService(), machine);
+        PendingDeliveries.addJobHuge(grid, job, plan.deliveries(), tick);
+
+        ae2lunyi.LOGGER.debug("WheelchairCpu: huge crafted {} x{} from {} ingredient types",
+                plan.target().what(), plan.requestedAmount().formatShort(), toExtract.size());
+        return new SubmitOutcome.Success(link);
     }
 
     private static SubmitOutcome extractAndQueue(IGrid grid, CraftPlan plan, MeInfiniteCellBridge.Session cellSession,
