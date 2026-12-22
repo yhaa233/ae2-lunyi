@@ -10,6 +10,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.crafting.execution.CraftingSubmitResult;
+import appeng.crafting.pattern.AECraftingPattern;
 import appeng.me.service.CraftingService;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralResearchData;
@@ -26,6 +27,10 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 public final class Ae2tsExactOrders {
+    // Bound speculative work on the server thread for opaque ME inventories. Known infinite
+    // supplies and exact BigInteger cells do not need speculative network transfers.
+    private static final BigInteger MAX_NETWORK_PROBE = BigInteger.valueOf(Long.MAX_VALUE).multiply(BigInteger.valueOf(1024));
+
     private Ae2tsExactOrders() {}
 
     public static ICraftingSubmitResult submit(ICraftingCPU cpu, IGrid grid, Object exactPlan, IActionSource source,
@@ -79,7 +84,7 @@ public final class Ae2tsExactOrders {
                 if (local != null) return local;
             }
         } catch (ReflectiveOperationException e) {
-            ae2lunyi.LOGGER.debug("Using AE2TS ledger for an unexpandable exact order", e);
+            ae2lunyi.LOGGER.warn("Wheelchair CPU: cannot expand exact order, using AE2TS dispatch", e);
         }
         // Keep the original ExactCount, schedule, source and requester intact for mixed orders.
         return jobs == null ? CraftingSubmitResult.CPU_OFFLINE : jobs.submitExact(submitToAe2ts);
@@ -94,11 +99,18 @@ public final class Ae2tsExactOrders {
                  Map<AEKey, BigInteger> used, Set<?> infinite) {
         static Order read(Object plan, AEKey output, Map<?, ?> tasks) throws ReflectiveOperationException {
             var type = plan.getClass();
-            return new Order(output,
-                    expand(type.getMethod("amount").invoke(plan)),
-                    counts(tasks, IPatternDetails.class),
-                    counts(type.getMethod("used").invoke(plan), AEKey.class),
-                    (Set<?>) type.getMethod("infiniteKeys").invoke(plan));
+            var used = counts(type.getMethod("used").invoke(plan), AEKey.class);
+            var infinite = (Set<?>) type.getMethod("infiniteKeys").invoke(plan);
+            // AE2TS caps used at Long.MAX_VALUE for saturated keys and stores the rest separately.
+            // This is a material budget, never proof of a bottomless cell.
+            if (!infinite.isEmpty()) {
+                var extra = counts(type.getMethod("infiniteCompletion").invoke(plan), AEKey.class);
+                extra.forEach((key, value) -> {
+                    if (infinite.contains(key)) used.merge(key, value, BigInteger::add);
+                });
+            }
+            return new Order(output, expand(type.getMethod("amount").invoke(plan)),
+                    counts(tasks, IPatternDetails.class), used, infinite);
         }
 
         private static BigInteger expand(Object count) throws ReflectiveOperationException {
@@ -119,28 +131,52 @@ public final class Ae2tsExactOrders {
             for (var pattern : tasks.keySet()) {
                 boolean local = false;
                 for (var provider : service.getProviders(pattern)) {
-                    if (PatternIndex.isLocalProvider(provider)) {
+                    // A decoded workbench recipe can run on the selected core. External processing
+                    // patterns still need the physical machine and its return path.
+                    if (PatternIndex.isLocalProvider(provider) || pattern instanceof AECraftingPattern) {
                         local = true;
                         break;
                     }
                 }
-                if (!local) return null;
+                if (!local) {
+                    ae2lunyi.LOGGER.info("Wheelchair CPU: AE2TS dispatch for {} x{}, external pattern {}",
+                            output, amount, pattern.getClass().getName());
+                    return null;
+                }
             }
-            var index = PatternIndex.ofPatterns(tasks.keySet());
-            if (!index.containsOutput(output)) return null;
-            var cells = MeInfiniteCellBridge.openSession(grid, grid.getStorageService().getInventory(), source);
-            // Only use inputs the player confirmed. Check the full task counts before extracting anything.
-            CraftPlanner2.BigStockView stock = key -> {
-                var available = cells.queryStock(key);
-                if (infinite.contains(key)) return available;
-                var allowed = used.getOrDefault(key, BigInteger.ZERO);
-                return available == null ? allowed : allowed.min(available);
-            };
+            var index = PatternIndex.forConfirmedTasks(tasks.keySet(), used.keySet());
+            // Reproduce the confirmed plan. A network SIMULATE query can only see one long-sized
+            // transfer. CraftExecutor must actually withdraw the entire budget before any delivery.
+            CraftPlanner2.BigStockView stock = key -> used.getOrDefault(key, BigInteger.ZERO);
             var display = new GenericStack(output, CraftPlan.clampToLong(amount));
             var plan = CraftPlanner2.planBig(display, amount, stock, index, level, CraftPlanner2.DEFAULT_NODE_LIMIT);
-            if (!plan.success() || !tasks.equals(plan.patternCrafts())) return null;
+            if (!plan.success() || !tasks.equals(plan.patternCrafts())) {
+                ae2lunyi.LOGGER.warn("Wheelchair CPU: AE2TS dispatch for {} x{}, cannot reproduce exact tasks, missing={}, errors={}",
+                        output, amount, plan.missing(), plan.errors());
+                return null;
+            }
+            var cells = MeInfiniteCellBridge.openSession(grid, grid.getStorageService().getInventory(), source);
+            for (var entry : plan.bigBaseNeeds().entrySet()) {
+                var key = entry.getKey();
+                var available = cells.queryStock(key);
+                if (available == null || available.compareTo(entry.getValue()) >= 0) continue;
+                // A saturated simulation only establishes a lower bound. Withdraw in whole network
+                // transfers, and roll back if the actual balance runs out before the last one.
+                if (infinite.contains(key) && available.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) >= 0) {
+                    if (entry.getValue().compareTo(MAX_NETWORK_PROBE) <= 0) continue;
+                    ae2lunyi.LOGGER.warn("Wheelchair CPU: AE2TS dispatch for {} x{}, no bulk storage API for {}",
+                            output, amount, key);
+                    return null;
+                }
+                return CraftingSubmitResult.missingIngredient(new GenericStack(key,
+                        CraftPlan.clampToLong(entry.getValue().subtract(available))));
+            }
             var result = CraftExecutor.submitPlanned(grid, display, Long.MAX_VALUE, astral, plan, cells, null);
-            if (result instanceof SubmitOutcome.Success success) return CraftingSubmitResult.successful(success.link());
+            if (result instanceof SubmitOutcome.Success success) {
+                ae2lunyi.LOGGER.info("Wheelchair CPU: exact batch queued for {} x{}, patterns={}, inputs={}",
+                        output, amount, tasks.size(), plan.bigBaseNeeds().size());
+                return CraftingSubmitResult.successful(success.link());
+            }
             if (result instanceof SubmitOutcome.MissingMaterials missing) {
                 return CraftingSubmitResult.missingIngredient(new GenericStack(missing.item(),
                         Math.max(1, missing.need() - missing.have())));

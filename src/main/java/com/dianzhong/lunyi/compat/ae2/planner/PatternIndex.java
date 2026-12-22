@@ -23,25 +23,51 @@ import org.jetbrains.annotations.Nullable;
 public final class PatternIndex {
     public record Candidate(IPatternDetails pattern, AEKey output, long perCraftYield, boolean fromCore) {}
     private final Map<AEKey, List<Candidate>> index;
+    private final Set<AEKey> confirmed;
 
-    private PatternIndex(Map<AEKey, List<Candidate>> index) {
+    private PatternIndex(Map<AEKey, List<Candidate>> index, Set<AEKey> confirmed) {
         this.index = Map.copyOf(index);
+        this.confirmed = confirmed;
     }
 
     public static PatternIndex ofCandidates(Map<AEKey, List<Candidate>> candidates) {
         Map<AEKey, List<Candidate>> copy = new LinkedHashMap<>(candidates.size() * 2);
         candidates.forEach((k, v) -> copy.put(k, List.copyOf(v)));
-        return new PatternIndex(copy);
+        return new PatternIndex(copy, Set.of());
     }
 
     /** Build a PatternIndex directly from a collection of decoded patterns (e.g. Wheelchair terminal). */
     public static PatternIndex ofPatterns(Iterable<IPatternDetails> patterns) {
+        return ofPatterns(patterns, Set.of());
+    }
+
+    /** Only the confirmed materials and intermediates can resolve a substitution. */
+    public static PatternIndex forConfirmedTasks(Set<IPatternDetails> tasks, Set<AEKey> materials) {
+        Set<AEKey> confirmed = new LinkedHashSet<>(materials);
+        for (var pattern : tasks) {
+            for (var stack : pattern.getOutputs()) confirmed.add(stack.what());
+        }
+        return ofPatterns(tasks, Set.copyOf(confirmed));
+    }
+
+    @Nullable GenericStack selectInput(GenericStack[] options) {
+        if (options.length == 1) return options[0];
+        GenericStack selected = null;
+        for (var option : options) {
+            if (!confirmed.contains(option.what())) continue;
+            if (selected != null && !selected.equals(option)) return null;
+            selected = option;
+        }
+        return selected;
+    }
+
+    private static PatternIndex ofPatterns(Iterable<IPatternDetails> patterns, Set<AEKey> confirmed) {
         Map<AEKey, List<Candidate>> candidates = new LinkedHashMap<>();
         List<IPatternDetails> unique = new ArrayList<>();
         Set<IPatternDetails> seen = new LinkedHashSet<>();
         for (IPatternDetails pattern : patterns) {
             if (pattern == null || !seen.add(pattern)) continue;
-            if (!hasConcreteSingleInputs(pattern)) continue;
+            if (confirmed.isEmpty() && !hasConcreteSingleInputs(pattern)) continue;
             var outputs = pattern.getOutputs();
             if (outputs.isEmpty()) continue;
             unique.add(pattern);
@@ -50,7 +76,8 @@ public final class PatternIndex {
                     .add(new Candidate(pattern, primary.what(), primary.amount(), true));
         }
         addSecondaryOutputs(unique, candidates, false);
-        return ofCandidates(candidates);
+        candidates.replaceAll((key, list) -> List.copyOf(list));
+        return new PatternIndex(candidates, confirmed);
     }
 
     /**

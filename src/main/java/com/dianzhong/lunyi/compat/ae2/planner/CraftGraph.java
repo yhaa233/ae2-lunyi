@@ -215,9 +215,9 @@ final class CraftGraph {
         for (int ci = 0; ci < candidates.size(); ci++) {
             PatternIndex.Candidate candidate = candidates.get(ci);
             IPatternDetails pattern = candidate.pattern();
-            ParsedPattern parsed = parsePattern(item, candidate);
+            ParsedPattern parsed = parsePattern(item, candidate, index, level);
             if (parsed == null) {
-                lastReason = "quantity overflow";
+                lastReason = "unresolved input or quantity overflow";
                 continue;
             }
 
@@ -307,7 +307,8 @@ final class CraftGraph {
             Map<AEKey, Long> retained
     ) {}
 
-    private static @Nullable ParsedPattern parsePattern(AEKey item, PatternIndex.Candidate candidate) {
+    private static @Nullable ParsedPattern parsePattern(AEKey item, PatternIndex.Candidate candidate,
+                                                         PatternIndex index, Level level) {
         IPatternDetails pattern = candidate.pattern();
         var mmcrRetained = MmcrPatterns.retained(pattern);
         Map<AEKey, Long> retained = mmcrRetained == null ? new LinkedHashMap<>() : new LinkedHashMap<>(mmcrRetained);
@@ -342,9 +343,11 @@ final class CraftGraph {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 GenericStack[] possible = input.getPossibleInputs();
                 if (possible.length == 0) continue;
-                AEKey inputKey = possible[0].what();
+                GenericStack selected = index.selectInput(possible);
+                if (selected == null || (possible.length > 1 && !input.isValid(selected.what(), level))) return null;
+                AEKey inputKey = selected.what();
                 long mult = Math.max(1L, input.getMultiplier());
-                long amt = Math.multiplyExact(possible[0].amount(), mult);
+                long amt = Math.multiplyExact(selected.amount(), mult);
                 long borrowed = Math.min(amt, unassigned.getOrDefault(inputKey, 0L));
                 if (borrowed > 0) {
                     unassigned.merge(inputKey, -borrowed, Long::sum);
@@ -394,7 +397,7 @@ final class CraftGraph {
     ) {
         for (PatternIndex.Candidate candidate : index.forOutput(item)) {
             if (candidate.pattern() == excludePattern) continue;
-            ParsedPattern parsed = parsePattern(item, candidate);
+            ParsedPattern parsed = parsePattern(item, candidate, index, level);
             if (parsed == null || parsed.selfInput() > 0L) continue;
             boolean cyclic = false;
             for (AEKey inputKey : parsed.edgeAmounts().keySet()) {
