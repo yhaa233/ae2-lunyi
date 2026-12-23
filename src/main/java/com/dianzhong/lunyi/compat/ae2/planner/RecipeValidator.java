@@ -225,7 +225,8 @@ public final class RecipeValidator {
                 continue;
             }
             if (holder != null && (OverloadProcessingPatterns.supports(holder.value().getClass())
-                    || ProductiveBeesCentrifugePatterns.supports(holder.value().getClass()))) {
+                    || ProductiveBeesCentrifugePatterns.supports(holder.value().getClass())
+                    || isCompressorRecipe(holder.value()))) {
                 indexedIds.remove(id.toString());
                 if (ProductiveBeesCentrifugePatterns.supports(holder.value().getClass())) {
                     sawCandidate = true;
@@ -236,6 +237,8 @@ public final class RecipeValidator {
                 if (matchesRecipe(level, holder, details, patternInputs, patternIds, patternSlots, patternOutputIds)) {
                     return matched(id, wanted, verbose);
                 }
+            } else if (holder != null && hasComponentMismatchProducer(level, holder.value(), wanted)) {
+                indexedIds.remove(id.toString());
             }
             if (id.equals(hint) && indexedIds.remove(id.toString())
                     && matchesIndex(id.toString(), wanted, outputs, patternIds, patternSlots, patternOutputIds)) {
@@ -339,6 +342,9 @@ public final class RecipeValidator {
         if (OverloadProcessingPatterns.supports(recipe.getClass())) {
             return OverloadProcessingPatterns.matches(level, recipe, details);
         }
+        if (isCompressorRecipe(recipe)) {
+            return matchesCompressor(level, holder, details, patternSlots);
+        }
         if (patternInputs == null) {
             var recipeIds = recipeInputIds(recipe);
             // the recipe must be fully covered by the pattern; tags are resolved by index slots
@@ -348,7 +354,12 @@ public final class RecipeValidator {
             if (!producerSlots.isEmpty()) {
                 ok = slotMatch(producerSlots, patternSlots);
             } else {
-                ok = !recipeIds.isEmpty() && subsetMatch(recipeIds, patternIds);
+                var countedSlots = recipeCountedSlots(recipe);
+                if (!countedSlots.isEmpty()) {
+                    ok = slotMatch(countedSlots, patternSlots);
+                } else {
+                    ok = !recipeIds.isEmpty() && subsetMatch(recipeIds, patternIds);
+                }
             }
             if (verbose) {
                 ae2lunyi.LOGGER.info("mixed check {} recipe={} patternIn={} recipeIn={} -> {}",
@@ -443,11 +454,197 @@ public final class RecipeValidator {
             return false;
         }
 
+        // 通用机器配方：优先使用 creat-id 的带数量/流体/化学品槽位，避免 getIngredients()/getCatalyst() 丢失真实数量（如压缩机、SizedIngredient、带流体机器）
+        var producerSlots = com.dianzhong.lunyi.compat.CreatIdCompat.slotsOf(String.valueOf(holder.id()));
+        if (!producerSlots.isEmpty()) {
+            return slotMatch(producerSlots, patternSlots)
+                    && outputsCovered(recipeOutputIds(level, recipe), patternOutputIds)
+                    && !overclaims(recipeOutputAmount(level, recipe, wanted), outputs);
+        }
+
+        // 未接入 creat-id 时的兜底：按带真实数量的槽位比对，避免 ItemStack/SizedIngredient 丢失数量或忽略流体输入
+        List<String> countedSlots = recipeCountedSlots(recipe);
+        if (!countedSlots.isEmpty()) {
+            return slotMatch(countedSlots, patternSlots)
+                    && outputsCovered(recipeOutputIds(level, recipe), patternOutputIds)
+                    && !overclaims(recipeOutputAmount(level, recipe, wanted), outputs);
+        }
+
         List<ItemStack> machineInputs = recipeInputs(recipe);
         // unreadable inputs must NOT count as a match: fall through to the index, which has slots
         return !machineInputs.isEmpty() && sameMultiset(patternInputs, machineInputs)
                 && outputsCovered(recipeOutputIds(level, recipe), patternOutputIds)
                 && !overclaims(recipeOutputAmount(level, recipe, wanted), outputs);
+    }
+
+    /** 判断是否为量子压缩机 / 中子态素压缩机等独立计数压缩配方。 */
+    static boolean isCompressorRecipe(Object recipe) {
+        if (recipe == null) {
+            return false;
+        }
+        Class<?> cls = recipe.getClass();
+        String name = cls.getName();
+        if (name.equals("com.blakebr0.extendedcrafting.crafting.recipe.CompressorRecipe")
+                || name.equals("committee.nova.mods.avaritia.common.crafting.recipe.CompressorRecipe")) {
+            return true;
+        }
+        return cls.getSimpleName().equals("CompressorRecipe")
+                && (hasNoArgMethod(cls, "getInputCount") || hasMethod(cls, "getCount", int.class));
+    }
+
+    /**
+     * 校验压缩机配方（如 Extended Crafting 量子压缩机、Avaritia 中子态素压缩机）：
+     * 强制要求样板输入满足真实压缩数量（如 10000 个物品），杜绝“1 个物品 + 催化剂 -> 1 个奇点”绕过；
+     * 同时对所有产物做完整输出校验（含奇点 DataComponents）。
+     */
+    private static boolean matchesCompressor(Level level, RecipeHolder<?> holder,
+                                             IPatternDetails details, List<String> patternSlots) {
+        Object recipe = holder.value();
+        List<String> requiredSlots = extractCompressorSlots(recipe);
+        if (requiredSlots.isEmpty()) {
+            requiredSlots = com.dianzhong.lunyi.compat.CreatIdCompat.slotsOf(String.valueOf(holder.id()));
+        }
+        if (requiredSlots.isEmpty()) {
+            return false;
+        }
+        List<GenericStack> outputs = details.getOutputs();
+        if (outputs.isEmpty()) {
+            return false;
+        }
+        long totalClaimed = 0L;
+        for (GenericStack out : outputs) {
+            if (out == null || out.amount() <= 0L || !recipeProduces(level, recipe, out.what())) {
+                return false;
+            }
+            try {
+                totalClaimed = Math.addExact(totalClaimed, out.amount());
+            } catch (ArithmeticException ex) {
+                return false;
+            }
+        }
+        long recipeOutAmount = Math.max(1L, recipeOutputAmount(level, recipe, outputs.getFirst().what()));
+        long scale = Math.ceilDiv(totalClaimed, recipeOutAmount);
+        return slotMatchScaled(requiredSlots, patternSlots, scale);
+    }
+
+    static List<String> extractCompressorSlots(Object recipe) {
+        List<String> out = new ArrayList<>();
+        Class<?> cls = recipe.getClass();
+        // 1. 优先尝试按槽位取数的 getCount(int) + getIngredients()
+        if (hasMethod(cls, "getCount", int.class)) {
+            try {
+                Object rawIngredients = cls.getMethod("getIngredients").invoke(recipe);
+                Method getCount = cls.getMethod("getCount", int.class);
+                if (rawIngredients instanceof List<?> list && !list.isEmpty()) {
+                    for (int i = 0; i < list.size(); i++) {
+                        Object rawCount = getCount.invoke(recipe, i);
+                        long count = rawCount instanceof Number n ? Math.max(1L, n.longValue()) : 1L;
+                        List<String> nested = new ArrayList<>();
+                        collectCountedSlots(list.get(i), nested, 0);
+                        for (String slot : nested) {
+                            out.add(scaleSlotCount(slot, count));
+                        }
+                    }
+                    if (!out.isEmpty()) {
+                        return out;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 回退到 getInputCount()
+            }
+        }
+        // 2. 尝试 getInputCount() + (getInput() 或 getIngredients())
+        if (hasNoArgMethod(cls, "getInputCount")) {
+            try {
+                Object rawCount = cls.getMethod("getInputCount").invoke(recipe);
+                long count = rawCount instanceof Number n ? Math.max(1L, n.longValue()) : 1L;
+                Object input = null;
+                if (hasNoArgMethod(cls, "getInput")) {
+                    input = cls.getMethod("getInput").invoke(recipe);
+                }
+                if (input == null && hasNoArgMethod(cls, "getIngredients")) {
+                    Object rawIngredients = cls.getMethod("getIngredients").invoke(recipe);
+                    Object catalyst = hasNoArgMethod(cls, "getCatalyst")
+                            ? cls.getMethod("getCatalyst").invoke(recipe)
+                            : null;
+                    if (rawIngredients instanceof List<?> list && !list.isEmpty()) {
+                        for (Object ing : list) {
+                            if (ing == null || (list.size() > 1 && isSameAsCatalyst(ing, catalyst))) {
+                                continue;
+                            }
+                            List<String> nested = new ArrayList<>();
+                            collectCountedSlots(ing, nested, 0);
+                            for (String slot : nested) {
+                                out.add(scaleSlotCount(slot, count));
+                            }
+                        }
+                        if (!out.isEmpty()) {
+                            return out;
+                        }
+                    }
+                }
+                if (input != null) {
+                    List<String> nested = new ArrayList<>();
+                    collectCountedSlots(input, nested, 0);
+                    for (String slot : nested) {
+                        out.add(scaleSlotCount(slot, count));
+                    }
+                    if (!out.isEmpty()) {
+                        return out;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 无法读取则返回空，绝不回退到 1 个物品匹配
+            }
+        }
+        return out;
+    }
+
+    private static boolean isSameAsCatalyst(Object ingredientObj, @Nullable Object catalyst) {
+        if (catalyst == null) {
+            return false;
+        }
+        if (ingredientObj == catalyst) {
+            return true;
+        }
+        if (ingredientObj instanceof Ingredient ing) {
+            if (catalyst instanceof ItemStack catStack && !catStack.isEmpty()) {
+                ItemStack[] items = ing.getItems();
+                return items.length == 1 && ItemStack.isSameItem(items[0], catStack);
+            }
+            if (catalyst instanceof Ingredient catIng) {
+                ItemStack[] a = ing.getItems();
+                ItemStack[] b = catIng.getItems();
+                if (a.length == 1 && b.length == 1) {
+                    return ItemStack.isSameItem(a[0], b[0]);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasNoArgMethod(Class<?> cls, String name) {
+        try {
+            cls.getMethod(name);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean hasMethod(Class<?> cls, String name, Class<?>... paramTypes) {
+        try {
+            cls.getMethod(name, paramTypes);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String scaleSlotCount(String slot, long count) {
+        int at = slot.lastIndexOf('#');
+        String ids = at > 0 ? slot.substring(0, at) : slot;
+        return ids + "#" + Math.max(1L, count);
     }
 
     private static boolean matchesIndex(String id, AEKey wanted, List<GenericStack> outputs,
@@ -531,12 +728,14 @@ public final class RecipeValidator {
             return false;
         }
         if (result instanceof ItemStack stack) {
-            if (stack.isEmpty() || !(wanted instanceof AEItemKey)) {
+            if (stack.isEmpty() || !(wanted instanceof AEItemKey itemKey)) {
                 return false;
             }
-            // 按物品 id 比对：样板产物常带 NBT/组件，直接比 AEKey 会永远不相等
             var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            return key != null && key.toString().equals(String.valueOf(wanted.getId()));
+            if (key == null || !key.toString().equals(String.valueOf(wanted.getId()))) {
+                return false;
+            }
+            return componentsCompatible(stack, itemKey.getReadOnlyStack());
         }
         if (result instanceof Iterable<?> iterable) {
             for (Object item : iterable) {
@@ -549,6 +748,75 @@ public final class RecipeValidator {
         if (!(wanted instanceof AEItemKey)) {
             String id = nonItemId(result);
             return id != null && id.equals(String.valueOf(wanted.getId()));
+        }
+        return false;
+    }
+
+    /**
+     * 当配方自身声明的产物带有显式 DataComponents（如奇点的 singularity_id、药水效果、蜜蜂类型等）时，
+     * 要求样板产物上这些组件也完全一致，防止用煤炭奇点配方去通过钻石/下界合金奇点样板的校验。
+     * 若配方产物本身不带任何组件补丁，则仍按物品 ID 宽松匹配（兼容充能工具/NBT 变体）。
+     */
+    private static boolean componentsCompatible(ItemStack recipeOut, ItemStack wantedStack) {
+        var patch = recipeOut.getComponentsPatch();
+        if (patch == null || patch.isEmpty()) {
+            return true;
+        }
+        for (var entry : patch.entrySet()) {
+            var type = entry.getKey();
+            var expected = entry.getValue();
+            if (expected.isPresent()) {
+                Object actual = wantedStack.get(type);
+                if (!java.util.Objects.equals(expected.get(), actual)) {
+                    return false;
+                }
+            } else if (wantedStack.has(type)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 判断配方是否产出同一物品 ID 但 DataComponents 不一致的物品（用于阻止回退到无组件的索引误匹配）。 */
+    private static boolean hasComponentMismatchProducer(Level level, Object recipe, AEKey wanted) {
+        if (!(wanted instanceof AEItemKey itemKey)) {
+            return false;
+        }
+        String wantedId = String.valueOf(wanted.getId());
+        var registries = level.registryAccess();
+        for (Method method : OUTPUT_METHODS.get(recipe.getClass())) {
+            if (method.getParameterCount() == 1 && !method.getParameterTypes()[0].isInstance(registries)) continue;
+            try {
+                Object result = method.getParameterCount() == 0
+                        ? method.invoke(recipe)
+                        : method.invoke(recipe, registries);
+                if (hasComponentMismatchValue(result, wantedId, itemKey.getReadOnlyStack())) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+                // overload not usable
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasComponentMismatchValue(Object result, String wantedId, ItemStack wantedStack) {
+        if (result == null) {
+            return false;
+        }
+        if (result instanceof ItemStack stack) {
+            if (stack.isEmpty()) {
+                return false;
+            }
+            var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            return key != null && key.toString().equals(wantedId) && !componentsCompatible(stack, wantedStack);
+        }
+        if (result instanceof Iterable<?> iterable) {
+            for (Object item : iterable) {
+                if (hasComponentMismatchValue(item, wantedId, wantedStack)) {
+                    return true;
+                }
+            }
         }
         return false;
     }
@@ -634,6 +902,273 @@ public final class RecipeValidator {
             }
         }
         return 1L;
+    }
+
+    /** 按带真实数量的槽位提取机器配方输入（支持 ItemStack count、SizedIngredient、流体/化学品等）。 */
+    private static List<String> recipeCountedSlots(Object recipe) {
+        List<String> out = new ArrayList<>();
+        List<Method> richMethods = new ArrayList<>();
+        for (Method method : recipe.getClass().getMethods()) {
+            if (method.getParameterCount() != 0 || !isRichInputMethod(method)) {
+                continue;
+            }
+            richMethods.add(method);
+        }
+        richMethods.sort(java.util.Comparator.comparing(Method::getName));
+        Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Method method : richMethods) {
+            try {
+                Object val = method.invoke(recipe);
+                if (val == null || !seen.add(val)) {
+                    continue;
+                }
+                collectCountedSlots(val, out, 0);
+            } catch (Throwable ignored) {
+                // overload not usable
+            }
+        }
+        if (!hasAnyItemSlot(out)) {
+            try {
+                Method getIngredients = recipe.getClass().getMethod("getIngredients");
+                if (getIngredients.getParameterCount() == 0) {
+                    Object raw = getIngredients.invoke(recipe);
+                    if (raw != null && seen.add(raw)) {
+                        collectCountedSlots(raw, out, 0);
+                    }
+                }
+            } catch (Throwable ignored) {
+                // no getIngredients
+            }
+        }
+        return out;
+    }
+
+    private static boolean isRichInputMethod(Method method) {
+        Class<?> ret = method.getReturnType();
+        if (ret == void.class || ret.isPrimitive() || Number.class.isAssignableFrom(ret)
+                || ret == Boolean.class || ret == String.class || ret == ResourceLocation.class
+                || ret.isEnum() || net.minecraft.network.chat.Component.class.isAssignableFrom(ret)) {
+            return false;
+        }
+        String low = method.getName().toLowerCase(java.util.Locale.ROOT);
+        if (low.equals("getingredients") || low.equals("getvalidinputs") || low.equals("getinputslist")
+                || low.equals("getinputdisplay") || low.equals("getdisplayinput")
+                || low.equals("getinputitems") || low.equals("getinputfluids")
+                || low.equals("getremainingitems")
+                || low.contains("output") || low.contains("result")
+                || low.startsWith("is") || low.startsWith("has") || low.startsWith("can")
+                || low.startsWith("test") || low.startsWith("match") || low.startsWith("decrement")
+                || low.endsWith("count") || low.endsWith("amount") || low.endsWith("mode")
+                || low.endsWith("cost") || low.endsWith("chance") || low.endsWith("time")
+                || low.endsWith("energy") || low.endsWith("tier") || low.endsWith("display")) {
+            return false;
+        }
+        return low.contains("input") || low.equals("getcatalyst") || low.equals("catalyst")
+                || low.equals("getingredient") || low.equals("ingredient")
+                || low.equals("getfluid") || low.equals("fluid") || low.equals("getfluidingredients");
+    }
+
+    private static boolean hasAnyItemSlot(List<String> slots) {
+        for (String slot : slots) {
+            String[] parts = splitSlot(slot);
+            if (parts == null) {
+                continue;
+            }
+            for (String raw : parts[0].split("\\|")) {
+                ResourceLocation rl = ResourceLocation.tryParse(raw.trim());
+                if (rl != null && BuiltInRegistries.ITEM.containsKey(rl)
+                        && BuiltInRegistries.ITEM.get(rl) != net.minecraft.world.item.Items.AIR) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void collectCountedSlots(Object value, List<String> out, int depth) {
+        if (value == null || depth > 5) {
+            return;
+        }
+        if (value instanceof java.util.Optional<?> opt) {
+            opt.ifPresent(v -> collectCountedSlots(v, out, depth + 1));
+            return;
+        }
+        if (value instanceof ItemStack stack) {
+            if (!stack.isEmpty()) {
+                var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                if (key != null) {
+                    out.add(key + "#" + Math.max(1, stack.getCount()));
+                }
+            }
+            return;
+        }
+        if (value instanceof net.neoforged.neoforge.fluids.FluidStack fs) {
+            if (!fs.isEmpty()) {
+                var key = BuiltInRegistries.FLUID.getKey(fs.getFluid());
+                if (key != null) {
+                    out.add(key + "#" + Math.max(1, fs.getAmount()));
+                }
+            }
+            return;
+        }
+        if (value instanceof net.neoforged.neoforge.fluids.crafting.FluidIngredient fi) {
+            var stacks = fi.getStacks();
+            if (stacks.length > 0) {
+                LinkedHashSet<String> ids = new LinkedHashSet<>();
+                long amt = 1L;
+                for (var fs : stacks) {
+                    if (!fs.isEmpty()) {
+                        var key = BuiltInRegistries.FLUID.getKey(fs.getFluid());
+                        if (key != null) {
+                            ids.add(key.toString());
+                            amt = Math.max(amt, fs.getAmount());
+                        }
+                    }
+                }
+                if (!ids.isEmpty()) {
+                    out.add(String.join("|", ids) + "#" + amt);
+                }
+            }
+            return;
+        }
+        if (value instanceof Ingredient ingredient) {
+            var items = ingredient.getItems();
+            if (items.length > 0) {
+                LinkedHashSet<String> ids = new LinkedHashSet<>();
+                long count = 1L;
+                try {
+                    Object custom = ingredient.getCustomIngredient();
+                    if (custom != null) {
+                        count = Math.max(count, readPositiveCount(custom, 1L));
+                    }
+                } catch (Throwable ignored) {
+                    // plain Ingredient
+                }
+                for (ItemStack item : items) {
+                    if (!item.isEmpty()) {
+                        var key = BuiltInRegistries.ITEM.getKey(item.getItem());
+                        if (key != null) {
+                            ids.add(key.toString());
+                            count = Math.max(count, item.getCount());
+                        }
+                    }
+                }
+                if (!ids.isEmpty()) {
+                    out.add(String.join("|", ids) + "#" + count);
+                }
+            }
+            return;
+        }
+        if (value instanceof Iterable<?> iterable) {
+            for (Object item : iterable) {
+                collectCountedSlots(item, out, depth + 1);
+            }
+            return;
+        }
+        if (value instanceof Object[] array) {
+            for (Object item : array) {
+                collectCountedSlots(item, out, depth + 1);
+            }
+            return;
+        }
+        for (String accessor : new String[]{"ingredient", "getIngredient", "getBaseIngredient", "fluid", "getFluid"}) {
+            try {
+                Method m = value.getClass().getMethod(accessor);
+                if (m.getParameterCount() != 0) {
+                    continue;
+                }
+                Object inner = m.invoke(value);
+                if (inner != null && inner != value) {
+                    long count = readPositiveCount(value, -1L);
+                    boolean fluidWrapper = inner instanceof net.neoforged.neoforge.fluids.crafting.FluidIngredient
+                            || inner instanceof net.neoforged.neoforge.fluids.FluidStack
+                            || inner instanceof Fluid
+                            || value.getClass().getName().toLowerCase(java.util.Locale.ROOT).contains("fluid");
+                    List<String> nested = new ArrayList<>();
+                    collectCountedSlots(inner, nested, depth + 1);
+                    if (!nested.isEmpty()) {
+                        for (String slot : nested) {
+                            String[] parts = splitSlot(slot);
+                            if (parts == null) {
+                                continue;
+                            }
+                            long base = parseAmount(parts[1]);
+                            long finalAmt;
+                            if (count > 0L) {
+                                if (fluidWrapper) {
+                                    finalAmt = count;
+                                } else {
+                                    try {
+                                        finalAmt = Math.multiplyExact(base, count);
+                                    } catch (ArithmeticException ex) {
+                                        finalAmt = Long.MAX_VALUE;
+                                    }
+                                }
+                            } else {
+                                finalAmt = base;
+                            }
+                            out.add(parts[0] + "#" + Math.max(1L, finalAmt));
+                        }
+                        return;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // try next accessor
+            }
+        }
+        try {
+            Object reps = value.getClass().getMethod("getRepresentations").invoke(value);
+            if (reps instanceof Iterable<?> iterableReps) {
+                LinkedHashSet<String> ids = new LinkedHashSet<>();
+                long amt = 1L;
+                for (Object rep : iterableReps) {
+                    if (rep instanceof ItemStack stack && !stack.isEmpty()) {
+                        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                        if (key != null) {
+                            ids.add(key.toString());
+                            amt = Math.max(amt, stack.getCount());
+                        }
+                    } else {
+                        String id = nonItemId(rep);
+                        if (id != null) {
+                            ids.add(id);
+                            amt = Math.max(amt, nonItemAmount(rep));
+                        }
+                    }
+                }
+                if (!ids.isEmpty()) {
+                    out.add(String.join("|", ids) + "#" + amt);
+                }
+                return;
+            }
+        } catch (Throwable ignored) {
+            // not a representation wrapper
+        }
+        String cls = value.getClass().getSimpleName();
+        if (cls.contains("Stack") || cls.contains("Fluid") || cls.contains("Chemical") || cls.contains("Gas")) {
+            String id = nonItemId(value);
+            if (id != null) {
+                out.add(id + "#" + Math.max(1L, nonItemAmount(value)));
+            }
+        }
+    }
+
+    private static long readPositiveCount(Object target, long fallback) {
+        for (String name : new String[]{"count", "getCount", "amount", "getAmount"}) {
+            try {
+                Method m = target.getClass().getMethod(name);
+                if (m.getParameterCount() != 0) {
+                    continue;
+                }
+                Object raw = m.invoke(target);
+                if (raw instanceof Number n && n.longValue() > 0L) {
+                    return n.longValue();
+                }
+            } catch (Throwable ignored) {
+                // try next
+            }
+        }
+        return fallback;
     }
 
     private static List<ItemStack> recipeInputs(Object recipe) {
@@ -924,18 +1459,22 @@ public final class RecipeValidator {
         return slotMatchScaled(recipeSlots, patternSlots, 1L);
     }
 
-    private static boolean slotMatchScaled(List<String> recipeSlots, List<String> patternSlots, long scale) {
+    static boolean slotMatchScaled(List<String> recipeSlots, List<String> patternSlots, long scale) {
         // patterns often split N copies into N single-item inputs, while the index keeps one slot of N,
         // so aggregate the pattern amounts per id before comparing
-        java.util.Map<String, Long> patternAmounts = new java.util.HashMap<>();
+        java.util.Map<String, Long> remaining = new java.util.HashMap<>();
         for (String patternSlot : patternSlots) {
             String[] parts = splitSlot(patternSlot);
             if (parts == null) {
                 continue;
             }
             long amount = parseAmount(parts[1]);
-            for (String id : parts[0].split("\\|")) {
-                patternAmounts.merge(id, amount, (a, b) -> {
+            for (String rawId : parts[0].split("\\|")) {
+                String id = rawId.trim();
+                if (id.isEmpty()) {
+                    continue;
+                }
+                remaining.merge(id, amount, (a, b) -> {
                     try {
                         return Math.addExact(a, b);
                     } catch (ArithmeticException ex) {
@@ -944,6 +1483,8 @@ public final class RecipeValidator {
                 });
             }
         }
+        record ParsedSlot(List<String> options, long need) {}
+        List<ParsedSlot> required = new ArrayList<>(recipeSlots.size());
         for (String recipeSlot : recipeSlots) {
             String[] recipeParts = splitSlot(recipeSlot);
             if (recipeParts == null) {
@@ -960,16 +1501,34 @@ public final class RecipeValidator {
             } catch (ArithmeticException ex) {
                 return false;
             }
-            boolean satisfied = false;
-            for (String id : recipeParts[0].split("\\|")) {
-                if (patternAmounts.getOrDefault(id, 0L) >= need) {
-                    satisfied = true;
-                    break;
+            List<String> options = new ArrayList<>();
+            for (String rawId : recipeParts[0].split("\\|")) {
+                String trimmed = rawId.trim();
+                if (!trimmed.isEmpty()) {
+                    options.add(trimmed);
                 }
             }
-            if (!satisfied) {
+            if (options.isEmpty()) {
+                continue;
+            }
+            required.add(new ParsedSlot(options, need));
+        }
+        // 先匹配单物品槽再匹配多选标签槽，并在消耗后扣减剩余数量，防止 1 个物品重复满足多个同料槽位
+        required.sort(java.util.Comparator.comparingInt(s -> s.options().size()));
+        for (ParsedSlot slot : required) {
+            String chosen = null;
+            long bestAvail = -1L;
+            for (String id : slot.options()) {
+                long avail = remaining.getOrDefault(id, 0L);
+                if (avail >= slot.need() && avail > bestAvail) {
+                    chosen = id;
+                    bestAvail = avail;
+                }
+            }
+            if (chosen == null) {
                 return false;
             }
+            remaining.put(chosen, bestAvail - slot.need());
         }
         return true;
     }
