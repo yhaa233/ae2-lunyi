@@ -161,8 +161,9 @@ public final class CraftPlanner {
             }
             BigInteger remaining = amount;
 
-            IPatternDetails pattern = null;
-            BigInteger selfInput = BigInteger.ZERO;
+            List<IPatternDetails> candidates = new ArrayList<>();
+            List<BigInteger> candidateSelfInputs = new ArrayList<>();
+            List<PlanError> validationErrors = new ArrayList<>();
             for (IPatternDetails candidate : resolver.resolve(what)) {
                 BigInteger candidateSelf = selfInputAmount(candidate, what);
                 if (loopsOther(candidate, what, path)) {
@@ -174,19 +175,78 @@ public final class CraftPlanner {
                 }
                 Validation validation = validator.validate(candidate, what);
                 if (validation.verdict() != Verdict.OK) {
-                    errors.add(new PlanError(what, validation.reason() == null
+                    validationErrors.add(new PlanError(what, validation.reason() == null
                             ? validation.verdict().name() : validation.reason()));
                     continue;
                 }
-                pattern = candidate;
-                selfInput = candidateSelf;
-                break;
+                candidates.add(candidate);
+                candidateSelfInputs.add(candidateSelf);
             }
-            if (pattern == null) {
+            if (candidates.isEmpty()) {
+                errors.addAll(validationErrors);
                 baseNeeds.merge(what, remaining, BigInteger::add);
                 return true;
             }
 
+            if (!path.add(what)) {
+                baseNeeds.merge(what, remaining, BigInteger::add);
+                return true;
+            }
+            try {
+                // 单候选直接展开；多候选时按原版 AE2 回溯逻辑尝试各备选样板（优先全无限/有足够现货的路线）
+                if (candidates.size() == 1) {
+                    return expandCandidate(what, remaining, candidates.get(0), candidateSelfInputs.get(0), path, depth);
+                }
+
+                // 优先把“非自环且全部输入均无限供应”的候选提到最前
+                List<Integer> order = new ArrayList<>(candidates.size());
+                for (int i = 0; i < candidates.size(); i++) {
+                    if (candidateSelfInputs.get(i).signum() == 0 && allInputsInfinite(candidates.get(i))) {
+                        order.add(i);
+                    }
+                }
+                for (int i = 0; i < candidates.size(); i++) {
+                    if (!order.contains(i)) order.add(i);
+                }
+
+                Map<AEKey, BigInteger> snapBase = new LinkedHashMap<>(baseNeeds);
+                Map<AEKey, BigInteger> snapSurplus = new LinkedHashMap<>(surplus);
+                Map<AEKey, BigInteger> snapCrafts = new LinkedHashMap<>(crafts);
+                int snapErrSize = errors.size();
+
+                Map<AEKey, BigInteger> fallbackBase = null;
+                Map<AEKey, BigInteger> fallbackSurplus = null;
+                Map<AEKey, BigInteger> fallbackCrafts = null;
+                List<PlanError> fallbackErrors = null;
+
+                for (int idx : order) {
+                    restoreState(snapBase, snapSurplus, snapCrafts, snapErrSize);
+                    boolean ok = expandCandidate(what, remaining, candidates.get(idx), candidateSelfInputs.get(idx), path, depth);
+                    boolean satisfied = ok && errors.size() == snapErrSize && toNeeds().isEmpty();
+                    if (satisfied) {
+                        return true;
+                    }
+                    if (fallbackBase == null) {
+                        fallbackBase = new LinkedHashMap<>(baseNeeds);
+                        fallbackSurplus = new LinkedHashMap<>(surplus);
+                        fallbackCrafts = new LinkedHashMap<>(crafts);
+                        fallbackErrors = new ArrayList<>(errors);
+                    }
+                }
+                if (fallbackBase != null) {
+                    baseNeeds.clear(); baseNeeds.putAll(fallbackBase);
+                    surplus.clear(); surplus.putAll(fallbackSurplus);
+                    crafts.clear(); crafts.putAll(fallbackCrafts);
+                    errors.clear(); errors.addAll(fallbackErrors);
+                }
+                return true;
+            } finally {
+                path.remove(what);
+            }
+        }
+
+        private boolean expandCandidate(AEKey what, BigInteger remaining, IPatternDetails pattern,
+                                        BigInteger selfInput, Set<AEKey> path, int depth) {
             BigInteger outPerCraft = BigInteger.valueOf(Math.max(1L, primaryOutput(pattern)));
             BigInteger netPerCraft = outPerCraft.subtract(selfInput);
             BigInteger craftCount = CraftPlanner2.ceilDiv(remaining, netPerCraft);
@@ -200,31 +260,42 @@ public final class CraftPlanner {
                 surplus.merge(what, leftover, BigInteger::add);
             }
 
-            if (!path.add(what)) {
-                baseNeeds.merge(what, remaining, BigInteger::add);
-                return true;
-            }
-            try {
-                for (IPatternDetails.IInput input : pattern.getInputs()) {
-                    GenericStack[] possible = input.getPossibleInputs();
-                    if (possible.length == 0) {
-                        errors.add(new PlanError(what, "样板输入为空"));
-                        return false;
-                    }
-                    if (possible[0].what().equals(what)) {
-                        continue; // self-input accounted for via netPerCraft & seed
-                    }
-                    BigInteger need = BigInteger.valueOf(possible[0].amount())
-                            .multiply(BigInteger.valueOf(Math.max(1L, input.getMultiplier())))
-                            .multiply(craftCount);
-                    if (!expand(possible[0].what(), need, path, depth + 1)) {
-                        return false;
-                    }
+            for (IPatternDetails.IInput input : pattern.getInputs()) {
+                GenericStack[] possible = input.getPossibleInputs();
+                if (possible.length == 0) {
+                    errors.add(new PlanError(what, "样板输入为空"));
+                    return false;
                 }
-            } finally {
-                path.remove(what);
+                if (possible[0].what().equals(what)) {
+                    continue;
+                }
+                BigInteger need = BigInteger.valueOf(possible[0].amount())
+                        .multiply(BigInteger.valueOf(Math.max(1L, input.getMultiplier())))
+                        .multiply(craftCount);
+                if (!expand(possible[0].what(), need, path, depth + 1)) {
+                    return false;
+                }
             }
             return true;
+        }
+
+        private boolean allInputsInfinite(IPatternDetails pattern) {
+            boolean any = false;
+            for (IPatternDetails.IInput input : pattern.getInputs()) {
+                GenericStack[] possible = input.getPossibleInputs();
+                if (possible.length == 0 || possible[0] == null || possible[0].what() == null) return false;
+                any = true;
+                if (stockBig(possible[0].what()) != null) return false;
+            }
+            return any;
+        }
+
+        private void restoreState(Map<AEKey, BigInteger> snapBase, Map<AEKey, BigInteger> snapSurplus,
+                                  Map<AEKey, BigInteger> snapCrafts, int snapErrSize) {
+            baseNeeds.clear(); baseNeeds.putAll(snapBase);
+            surplus.clear(); surplus.putAll(snapSurplus);
+            crafts.clear(); crafts.putAll(snapCrafts);
+            while (errors.size() > snapErrSize) errors.remove(errors.size() - 1);
         }
 
         private static BigInteger selfInputAmount(IPatternDetails pattern, AEKey what) {

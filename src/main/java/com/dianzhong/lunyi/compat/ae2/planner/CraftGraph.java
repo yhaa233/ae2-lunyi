@@ -38,6 +38,31 @@ final class CraftGraph {
         TooComplexException(String msg) { super(msg); }
     }
 
+    /**
+     * 当某个候选分支合并出无法增殖的死循环 SCC 时抛出，携带环成员与已选样板供上层回溯切换替代样板。
+     */
+    static final class CyclicBranchException extends TooComplexException {
+        final List<AEKey> members;
+        final Map<AEKey, IPatternDetails> chosenPatterns;
+        final Map<AEKey, List<AEKey>> parentsOf;
+
+        CyclicBranchException(String msg, List<AEKey> members,
+                              Map<AEKey, IPatternDetails> chosenPatterns,
+                              Map<AEKey, List<AEKey>> parentsOf) {
+            super(msg);
+            this.members = List.copyOf(members);
+            this.chosenPatterns = Map.copyOf(chosenPatterns);
+            this.parentsOf = parentsOf;
+        }
+    }
+
+    /** 轻量库存探针：供构图阶段按原版 AE2 逻辑识别无限供应与现货库存。 */
+    interface StockProbe {
+        boolean isInfinite(AEKey key);
+        boolean hasPositiveStock(AEKey key);
+        long stockScore(AEKey key);
+    }
+
     record InputEdge(AEKey item, long amountPerCraft) {}
 
     record SeedRecipe(
@@ -94,6 +119,18 @@ final class CraftGraph {
             Level level,
             int nodeLimit
     ) {
+        return build(target, index, minCheck, level, nodeLimit, null, Map.of());
+    }
+
+    static BuildResult build(
+            AEKey target,
+            PatternIndex index,
+            RecipeValidator.Check minCheck,  // kept for API symmetry
+            Level level,
+            int nodeLimit,
+            @Nullable StockProbe stock,
+            Map<AEKey, Set<IPatternDetails>> bannedPatterns
+    ) {
         Map<AEKey, Node> resolved = new LinkedHashMap<>();
         Map<AEKey, Set<AEKey>> reverseEdges = new HashMap<>();
         Map<AEKey, Set<AEKey>> seedReverseEdges = new HashMap<>();
@@ -104,9 +141,11 @@ final class CraftGraph {
         queued.add(target);
 
         boolean enforceLimit = nodeLimit > 0 && nodeLimit < Integer.MAX_VALUE;
+        Map<AEKey, Set<IPatternDetails>> banned = bannedPatterns == null ? Map.of() : bannedPatterns;
 
         // Pass 1: Resolve all nodes reachable from target via pattern inputs.
-        expandStack(stack, queued, resolved, reverseEdges, seedReverseEdges, index, level, nodeLimit, enforceLimit);
+        expandStack(target, stack, queued, resolved, reverseEdges, seedReverseEdges,
+                index, level, nodeLimit, enforceLimit, stock, banned);
 
         // Pass 2: Extract maximal SCCs, attach optional non-cyclic seed recipes to cyclic /
         // self-recursive nodes, and expand any newly referenced seed inputs (bounded rounds
@@ -128,7 +167,8 @@ final class CraftGraph {
                     scc.sort(Comparator.comparingInt(k -> bfsDepth.getOrDefault(k, Integer.MAX_VALUE)));
                     CycleGroup cg = buildCycleGroup(scc, resolved);
                     if (cg == null) {
-                        throw new TooComplexException("cyclic dependency");
+                        throw new CyclicBranchException("cyclic dependency", scc,
+                                snapshotChosenPatterns(resolved), snapshotParents(resolved));
                     }
                     nextCycles.add(cg);
                     for (AEKey m : cg.members()) {
@@ -158,7 +198,7 @@ final class CraftGraph {
                         continue;
                     }
                     SeedRecipe seed = findNonCyclicSeed(
-                            key, existing.pattern(), index, level, resolved, reverseEdges, seedReverseEdges);
+                            key, existing.pattern(), index, level, resolved, reverseEdges, seedReverseEdges, stock, banned);
                     if (seed != null) {
                         resolved.put(key, withSeed(existing, seed));
                         for (InputEdge e : seed.inputs()) {
@@ -174,7 +214,8 @@ final class CraftGraph {
             if (!addedSeedInput && stack.isEmpty()) {
                 break;
             }
-            expandStack(stack, queued, resolved, reverseEdges, seedReverseEdges, index, level, nodeLimit, enforceLimit);
+            expandStack(target, stack, queued, resolved, reverseEdges, seedReverseEdges,
+                    index, level, nodeLimit, enforceLimit, stock, banned);
         }
 
         // Split internal SCC back-edges from forward tree inputs for clean tree rendering
@@ -214,6 +255,7 @@ final class CraftGraph {
     }
 
     private static void expandStack(
+            AEKey target,
             Deque<AEKey> stack,
             Set<AEKey> queued,
             Map<AEKey, Node> resolved,
@@ -222,13 +264,24 @@ final class CraftGraph {
             PatternIndex index,
             Level level,
             int nodeLimit,
-            boolean enforceLimit
+            boolean enforceLimit,
+            @Nullable StockProbe stock,
+            Map<AEKey, Set<IPatternDetails>> bannedPatterns
     ) {
         while (!stack.isEmpty()) {
             AEKey item = stack.pop();
             if (resolved.containsKey(item)) continue;
 
-            Node tentative = resolve(item, index, level, resolved, reverseEdges, seedReverseEdges);
+            // 原版 AE2 取货逻辑：非下单目标的可合成中间原料若由无限元件直供，直接作为叶子消耗库存，
+            // 不再展开其下层合成样板（避免无意义地落入下层循环或失效样板，也不对纯基础叶子多做查询）。
+            if (!item.equals(target) && stock != null && index.containsOutput(item) && stock.isInfinite(item)) {
+                resolved.put(item, new Node(item, null, 1L, Map.of(), List.of(), Map.of(),
+                        null, 0L, List.of(), null, false));
+                continue;
+            }
+
+            Node tentative = resolve(item, index, level, resolved, reverseEdges, seedReverseEdges,
+                    stock, bannedPatterns);
             resolved.put(item, tentative);
             for (InputEdge e : tentative.inputs()) {
                 reverseEdges.computeIfAbsent(e.item(), ignored -> new HashSet<>()).add(item);
@@ -276,19 +329,29 @@ final class CraftGraph {
             Level level,
             Map<AEKey, Node> resolved,
             Map<AEKey, Set<AEKey>> reverseEdges,
-            Map<AEKey, Set<AEKey>> seedReverseEdges
+            Map<AEKey, Set<AEKey>> seedReverseEdges,
+            @Nullable StockProbe stock,
+            Map<AEKey, Set<IPatternDetails>> bannedPatterns
     ) {
         List<PatternIndex.Candidate> candidates = index.forOutput(item);
+        Set<IPatternDetails> bannedForItem = bannedPatterns.getOrDefault(item, Set.of());
         String lastReason = null;
 
         // Precompute ancestors of `item` lazily (only if a candidate has an already-resolved input).
         Set<AEKey> patternAncestors = null;
         Set<AEKey> allAncestors = null;
 
+        // 当存在多个候选样板且接入库存探针时，优先选择“非循环且全部输入均无限直供”的样板（例如无限陨石精华 → 陨石块），
+        // 其余候选保持原样板优先级顺序；若后续分支出现缺料或死循环，CraftPlanner2 会自动回溯切换备选样板。
+        Node firstUsable = null;
+
         for (int ci = 0; ci < candidates.size(); ci++) {
             PatternIndex.Candidate candidate = candidates.get(ci);
             IPatternDetails pattern = candidate.pattern();
-            ParsedPattern parsed = parsePattern(item, candidate, index, level);
+            if (bannedForItem.contains(pattern)) {
+                continue;
+            }
+            ParsedPattern parsed = parsePattern(item, candidate, index, level, stock);
             if (parsed == null) {
                 lastReason = "unresolved input or quantity overflow";
                 continue;
@@ -309,6 +372,7 @@ final class CraftGraph {
                 }
             }
 
+            boolean closesPatternCycle = false;
             if (hasResolvedInput) {
                 if (patternAncestors == null) {
                     patternAncestors = collectAncestors(item, reverseEdges, null);
@@ -322,7 +386,6 @@ final class CraftGraph {
                 // Forbid closing a cycle that relies on a seedRecipe edge (seed subtrees must stay acyclic
                 // relative to the SCC they bootstrap).
                 boolean hitsSeedOnlyAncestor = false;
-                boolean closesPatternCycle = false;
                 for (AEKey inputKey : parsed.edgeAmounts().keySet()) {
                     if (patternAncestors.contains(inputKey)) {
                         closesPatternCycle = true;
@@ -379,15 +442,71 @@ final class CraftGraph {
                 edges.add(new InputEdge(e.getKey(), e.getValue()));
             }
 
-            return new Node(item, pattern, perCraftYield,
+            Node built = new Node(item, pattern, perCraftYield,
                     Collections.unmodifiableMap(parsed.sideOutputs()),
                     Collections.unmodifiableList(edges),
                     Collections.unmodifiableMap(parsed.retained()),
                     null, selfInput, List.of(), null, candidate.fromCore());
+
+            if (candidates.size() == 1 || stock == null) {
+                return built;
+            }
+            boolean acyclicAllInfinite = selfInput == 0L
+                    && !closesPatternCycle
+                    && !edges.isEmpty()
+                    && allInputsInfinite(edges, parsed.retained().keySet(), stock);
+            if (acyclicAllInfinite) {
+                return built;
+            }
+            if (firstUsable == null) {
+                firstUsable = built;
+            }
+        }
+
+        if (firstUsable != null) {
+            return firstUsable;
         }
 
         // No usable candidate → base material
         return new Node(item, null, 1L, Map.of(), List.of(), Map.of(), lastReason, 0L, List.of(), null, false);
+    }
+
+    private static boolean allInputsInfinite(List<InputEdge> edges, Set<AEKey> retainedKeys, StockProbe stock) {
+        for (InputEdge e : edges) {
+            if (!stock.isInfinite(e.item())) return false;
+        }
+        for (AEKey rk : retainedKeys) {
+            if (!stock.isInfinite(rk) && !stock.hasPositiveStock(rk)) return false;
+        }
+        return true;
+    }
+
+    private static Map<AEKey, IPatternDetails> snapshotChosenPatterns(Map<AEKey, Node> resolved) {
+        Map<AEKey, IPatternDetails> map = new LinkedHashMap<>();
+        for (Node n : resolved.values()) {
+            if (n.pattern() != null) {
+                map.put(n.item(), n.pattern());
+            }
+        }
+        return map;
+    }
+
+    private static Map<AEKey, List<AEKey>> snapshotParents(Map<AEKey, Node> resolved) {
+        Map<AEKey, List<AEKey>> parents = new HashMap<>(resolved.size() * 2);
+        for (Node n : resolved.values()) {
+            for (InputEdge e : n.inputs()) {
+                parents.computeIfAbsent(e.item(), ignored -> new ArrayList<>()).add(n.item());
+            }
+            for (InputEdge back : n.cycleBackEdges()) {
+                parents.computeIfAbsent(back.item(), ignored -> new ArrayList<>()).add(n.item());
+            }
+            if (n.seedRecipe() != null) {
+                for (InputEdge e : n.seedRecipe().inputs()) {
+                    parents.computeIfAbsent(e.item(), ignored -> new ArrayList<>()).add(n.item());
+                }
+            }
+        }
+        return parents;
     }
 
     private record ParsedPattern(
@@ -399,7 +518,8 @@ final class CraftGraph {
     ) {}
 
     private static @Nullable ParsedPattern parsePattern(AEKey item, PatternIndex.Candidate candidate,
-                                                        PatternIndex index, Level level) {
+                                                        PatternIndex index, Level level,
+                                                        @Nullable StockProbe stock) {
         IPatternDetails pattern = candidate.pattern();
         var mmcrRetained = MmcrPatterns.retained(pattern);
         Map<AEKey, Long> retained = mmcrRetained == null ? new LinkedHashMap<>() : new LinkedHashMap<>(mmcrRetained);
@@ -434,7 +554,7 @@ final class CraftGraph {
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 GenericStack[] possible = input.getPossibleInputs();
                 if (possible.length == 0) continue;
-                GenericStack selected = index.selectInput(possible);
+                GenericStack selected = index.selectInput(possible, stock, item);
                 if (selected == null || (possible.length > 1 && !input.isValid(selected.what(), level))) return null;
                 AEKey inputKey = selected.what();
                 long mult = Math.max(1L, input.getMultiplier());
@@ -486,12 +606,16 @@ final class CraftGraph {
             Level level,
             Map<AEKey, Node> resolved,
             Map<AEKey, Set<AEKey>> reverseEdges,
-            Map<AEKey, Set<AEKey>> seedReverseEdges
+            Map<AEKey, Set<AEKey>> seedReverseEdges,
+            @Nullable StockProbe stock,
+            Map<AEKey, Set<IPatternDetails>> bannedPatterns
     ) {
         Set<AEKey> forbidden = null;
+        Set<IPatternDetails> bannedForItem = bannedPatterns.getOrDefault(item, Set.of());
+        SeedRecipe firstValid = null;
         for (PatternIndex.Candidate candidate : index.forOutput(item)) {
-            if (candidate.pattern() == excludePattern) continue;
-            ParsedPattern parsed = parsePattern(item, candidate, index, level);
+            if (candidate.pattern() == excludePattern || bannedForItem.contains(candidate.pattern())) continue;
+            ParsedPattern parsed = parsePattern(item, candidate, index, level, stock);
             if (parsed == null || parsed.selfInput() > 0L) continue;
             if (forbidden == null) {
                 forbidden = collectAncestors(item, reverseEdges, seedReverseEdges);
@@ -511,15 +635,21 @@ final class CraftGraph {
             }
             List<InputEdge> edges = new ArrayList<>(parsed.edgeAmounts().size());
             parsed.edgeAmounts().forEach((k, v) -> edges.add(new InputEdge(k, v)));
-            return new SeedRecipe(
+            SeedRecipe seed = new SeedRecipe(
                     candidate.pattern(),
                     parsed.perCraftYield(),
                     Collections.unmodifiableMap(parsed.sideOutputs()),
                     Collections.unmodifiableList(edges),
                     Collections.unmodifiableMap(parsed.retained())
             );
+            if (stock != null && !edges.isEmpty() && allInputsInfinite(edges, parsed.retained().keySet(), stock)) {
+                return seed;
+            }
+            if (firstValid == null) {
+                firstValid = seed;
+            }
         }
-        return null;
+        return firstValid;
     }
 
     // -----------------------------------------------------------------------
@@ -946,7 +1076,14 @@ final class CraftGraph {
 
         Collections.reverse(sorted);
         if (emittedGroups != groupMembers.size() || sorted.size() != nodes.size()) {
-            throw new TooComplexException("cyclic dependency");
+            List<AEKey> stuck = new ArrayList<>();
+            for (Map.Entry<AEKey, Integer> e : inDegree.entrySet()) {
+                if (e.getValue() > 0) {
+                    stuck.addAll(groupMembers.getOrDefault(e.getKey(), List.of()));
+                }
+            }
+            throw new CyclicBranchException("cyclic dependency", stuck,
+                    snapshotChosenPatterns(nodes), snapshotParents(nodes));
         }
         return sorted;
     }

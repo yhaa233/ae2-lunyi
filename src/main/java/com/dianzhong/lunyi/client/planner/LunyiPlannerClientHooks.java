@@ -54,7 +54,7 @@ public final class LunyiPlannerClientHooks {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof LunyiPlannerScreen plannerScreen) {
             if (payload.closeScreen()) {
-                plannerScreen.closeBackToGame();
+                plannerScreen.returnToTerminal();
                 notifyPlayer(mc, payload.message(), payload.success());
             } else {
                 plannerScreen.showToast(payload.message(), !payload.success());
@@ -63,7 +63,7 @@ public final class LunyiPlannerClientHooks {
         }
         if (mc.screen instanceof LunyiAmountScreen amountScreen) {
             if (payload.closeScreen()) {
-                amountScreen.closeBackToGame();
+                amountScreen.returnToTerminal();
                 notifyPlayer(mc, payload.message(), payload.success());
             } else {
                 amountScreen.showToast(payload.message(), !payload.success());

@@ -141,21 +141,41 @@ public final class LunyiPlannerSessionManager {
         if (index != null && index.containsOutput(targetKey)) {
             var candidates = index.forOutput(targetKey);
             if (!candidates.isEmpty()) {
-                var first = candidates.get(0);
-                yieldPerCraft = Math.max(1L, first.perCraftYield());
-                if (first.fromCore()) {
-                    RecipeValidator.Check chk = RecipeValidator.check(level, first.pattern());
-                    if (chk != RecipeValidator.Check.OK) {
-                        validationCode = chk.name();
-                        validationNote = PlannerDiagnostics.humanizeReason(chk.name());
+                PatternIndex.Candidate bestValid = null;
+                String firstFailCode = null;
+                String firstFailNote = null;
+                for (PatternIndex.Candidate cand : candidates) {
+                    if (cand.fromCore()) {
+                        RecipeValidator.Check chk = RecipeValidator.check(level, cand.pattern());
+                        if (chk == RecipeValidator.Check.OK) {
+                            bestValid = cand;
+                            break;
+                        }
+                        if (firstFailCode == null) {
+                            firstFailCode = chk.name();
+                            firstFailNote = PlannerDiagnostics.humanizeReason(chk.name());
+                        }
+                    } else if (!RecipeValidator.hasLockedResearchOutput(level, cand.pattern())) {
+                        if (bestValid == null) {
+                            bestValid = cand;
+                        }
+                    } else if (firstFailCode == null) {
+                        firstFailCode = "FORGED";
+                        firstFailNote = "该物品尚未解锁星渊仪研究门控";
                     }
-                } else {
-                    providerLoc = "外部机器样板供应器";
-                    if (RecipeValidator.hasLockedResearchOutput(level, first.pattern())) {
-                        validationCode = "FORGED";
-                        validationNote = "该物品尚未解锁星渊仪研究门控";
-                    } else {
+                }
+                PatternIndex.Candidate chosen = bestValid != null ? bestValid : candidates.get(0);
+                yieldPerCraft = Math.max(1L, chosen.perCraftYield());
+                if (bestValid != null) {
+                    if (!bestValid.fromCore()) {
+                        providerLoc = "外部机器样板供应器";
                         validationNote = "该物品由外部机器提供，下单时将自动交给 AE2 合成核心调度";
+                    }
+                } else if (firstFailCode != null) {
+                    validationCode = firstFailCode;
+                    validationNote = firstFailNote;
+                    if (!chosen.fromCore()) {
+                        providerLoc = "外部机器样板供应器";
                     }
                 }
             }

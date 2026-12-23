@@ -177,7 +177,7 @@ final class CraftTreeBuilder {
             HugeCount fromStock = baseNeeds.getOrDefault(key, HugeCount.ZERO);
             HugeCount missingAmt = HugeCount.ZERO;
             String rawErr = errorByKey.get(key);
-            if (rawErr == null && gn != null) {
+            if (rawErr == null && gn != null && gn.rejectReason() != null && missingByKey.containsKey(key)) {
                 rawErr = gn.rejectReason();
             }
 

@@ -54,6 +54,14 @@ public final class PatternIndex {
     }
 
     @Nullable GenericStack selectInput(GenericStack[] options) {
+        return selectInput(options, null, null);
+    }
+
+    @Nullable GenericStack selectInput(
+            GenericStack[] options,
+            @Nullable CraftGraph.StockProbe stock,
+            @Nullable AEKey avoidKey
+    ) {
         if (options.length == 0) return null;
         if (options.length == 1) return options[0];
         if (!confirmed.isEmpty()) {
@@ -65,7 +73,38 @@ public final class PatternIndex {
             }
             return selected;
         }
-        return allowPrimarySubstitution ? options[0] : null;
+        if (!allowPrimarySubstitution) {
+            return null;
+        }
+        // 原版 AE2 替换输入取货优先级：无限供应 > 现有库存最高 > 可合成且不自环 > 编码主原料
+        if (stock != null) {
+            for (var option : options) {
+                if (option != null && option.what() != null && stock.isInfinite(option.what())) {
+                    return option;
+                }
+            }
+            GenericStack bestStocked = null;
+            long bestScore = 0L;
+            for (var option : options) {
+                if (option == null || option.what() == null) continue;
+                long score = stock.stockScore(option.what());
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestStocked = option;
+                }
+            }
+            if (bestStocked != null) {
+                return bestStocked;
+            }
+        }
+        for (var option : options) {
+            if (option != null && option.what() != null
+                    && !option.what().equals(avoidKey)
+                    && containsOutput(option.what())) {
+                return option;
+            }
+        }
+        return options[0];
     }
 
     private static PatternIndex ofPatterns(Iterable<IPatternDetails> patterns, Set<AEKey> confirmed) {
@@ -134,9 +173,13 @@ public final class PatternIndex {
                 }
                 for (var input : pattern.getInputs()) {
                     GenericStack[] possible = input.getPossibleInputs();
-                    if (possible.length > 0 && possible[0] != null && possible[0].what() != null
-                            && visitedKeys.size() < maxKeys && visitedKeys.add(possible[0].what())) {
-                        queue.add(possible[0].what());
+                    int limit = Math.min(possible.length, 16);
+                    for (int pi = 0; pi < limit; pi++) {
+                        GenericStack opt = possible[pi];
+                        if (opt != null && opt.what() != null
+                                && visitedKeys.size() < maxKeys && visitedKeys.add(opt.what())) {
+                            queue.add(opt.what());
+                        }
                     }
                 }
             }

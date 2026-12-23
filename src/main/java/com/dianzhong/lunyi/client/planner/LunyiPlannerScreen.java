@@ -140,6 +140,20 @@ public final class LunyiPlannerScreen extends Screen {
         }
     }
 
+    /** 开始合成或无需合成后切回原终端界面（而非直接退出到游戏主画面）。 */
+    public void returnToTerminal() {
+        if (minecraft == null) return;
+        if (returnScreen != null) {
+            minecraft.setScreen(returnScreen);
+        } else if (minecraft.player != null
+                && minecraft.getConnection() != null
+                && minecraft.player.containerMenu instanceof appeng.menu.ISubMenu) {
+            PacketDistributor.sendToServer(appeng.core.network.serverbound.SwitchGuisPacket.returnToParentMenu());
+        } else {
+            closeBackToGame();
+        }
+    }
+
     @Override
     protected void init() {
         resizer.init(this.width, this.height);

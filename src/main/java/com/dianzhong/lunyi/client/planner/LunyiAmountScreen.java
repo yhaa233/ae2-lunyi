@@ -157,6 +157,11 @@ public final class LunyiAmountScreen extends Screen {
         }
     }
 
+    /** 开始合成或返回时切回原终端界面（而非直接退出到游戏主画面）。 */
+    public void returnToTerminal() {
+        closeOrReturn();
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         LunyiPlannerPalette.resetRenderState();

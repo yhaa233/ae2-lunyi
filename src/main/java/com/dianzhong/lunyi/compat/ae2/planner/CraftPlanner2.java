@@ -98,14 +98,14 @@ public final class CraftPlanner2 {
         HugeCount effectiveNet = netCraftAmount == null || netCraftAmount.signum() <= 0
                 ? HugeCount.ONE : netCraftAmount;
         try {
-            CraftGraph.BuildResult graph = CraftGraph.build(
-                    target.what(), index, RecipeValidator.Check.OK, level, nodeLimit);
             HugeStockCache cache = new HugeStockCache(stock);
-            HugeCraftPlan plan = calculateHugeQuantities(target, effectiveNet, cache, graph);
+            HugeResolved resolved = planHugeWithBacktracking(target, effectiveNet, cache, index, level, nodeLimit);
+            CraftGraph.BuildResult graph = resolved.graph();
+            HugeCraftPlan plan = resolved.plan();
             HugeCount maxCraftable = HugeCount.ZERO;
             if (!plan.success() && plan.errors().isEmpty() && !plan.missing().isEmpty()
                     && effectiveNet.compareTo(HugeCount.ONE) > 0) {
-                maxCraftable = estimateMaxCraftableHugeUpTo(target, effectiveNet, cache, graph);
+                maxCraftable = estimateMaxCraftableHugeUpTo(target, effectiveNet, cache, index, level, nodeLimit);
             }
             long micros = Math.max(1L, (System.nanoTime() - t0) / 1000L);
             CraftTreeSnapshot snapshot = CraftTreeBuilder.buildHuge(
@@ -155,24 +155,25 @@ public final class CraftPlanner2 {
             return new MaxCraftableEstimate(HugeCount.ZERO, false);
         }
         try {
-            CraftGraph.BuildResult graph = CraftGraph.build(
-                    target.what(), index, RecipeValidator.Check.OK, level, DEFAULT_NODE_LIMIT);
             HugeStockCache cache = new HugeStockCache(stock);
-            HugeCraftPlan one = calculateHugeQuantities(target, HugeCount.ONE, cache, graph);
-            if (!one.success()) {
+            HugeResolved oneRes = planHugeWithBacktracking(
+                    target, HugeCount.ONE, cache, index, level, DEFAULT_NODE_LIMIT);
+            if (!oneRes.plan().success()) {
                 return new MaxCraftableEstimate(HugeCount.ZERO, false);
             }
             HugeCount probeInfinite = HugeCount.powerOfTen(1000L);
-            HugeCraftPlan infPlan = calculateHugeQuantities(target, probeInfinite, cache, graph);
-            if (infPlan.success() && infPlan.baseNeeds().isEmpty()) {
+            HugeResolved infRes = planHugeWithBacktracking(
+                    target, probeInfinite, cache, index, level, DEFAULT_NODE_LIMIT);
+            if (infRes.plan().success() && hasOnlyInfiniteBaseNeeds(infRes.plan())) {
                 return new MaxCraftableEstimate(HugeCount.ZERO, true);
             }
             HugeCount lo = HugeCount.ONE;
             HugeCount hi = HugeCount.ONE;
             for (int p = 1; p <= 1024; p *= 2) {
                 HugeCount cand = HugeCount.powerOfTen(p);
-                HugeCraftPlan res = calculateHugeQuantities(target, cand, cache, graph);
-                if (res.success()) {
+                HugeResolved res = planHugeWithBacktracking(
+                        target, cand, cache, index, level, DEFAULT_NODE_LIMIT);
+                if (res.plan().success()) {
                     lo = cand;
                     hi = cand;
                 } else {
@@ -183,7 +184,8 @@ public final class CraftPlanner2 {
             if (lo.equals(hi)) {
                 return new MaxCraftableEstimate(lo, true);
             }
-            return new MaxCraftableEstimate(binarySearchHugeBetween(target, lo, hi, cache, graph), false);
+            return new MaxCraftableEstimate(
+                    binarySearchHugeBetween(target, lo, hi, cache, index, level, DEFAULT_NODE_LIMIT), false);
         } catch (RuntimeException e) {
             return new MaxCraftableEstimate(HugeCount.ZERO, false);
         }
@@ -193,13 +195,15 @@ public final class CraftPlanner2 {
             GenericStack target,
             HugeCount upperExclusive,
             HugeStockCache cache,
-            CraftGraph.BuildResult graph
+            PatternIndex index,
+            Level level,
+            int nodeLimit
     ) {
-        HugeCraftPlan one = calculateHugeQuantities(target, HugeCount.ONE, cache, graph);
-        if (!one.success()) {
+        HugeResolved one = planHugeWithBacktracking(target, HugeCount.ONE, cache, index, level, nodeLimit);
+        if (!one.plan().success()) {
             return HugeCount.ZERO;
         }
-        return binarySearchHugeBetween(target, HugeCount.ONE, upperExclusive, cache, graph);
+        return binarySearchHugeBetween(target, HugeCount.ONE, upperExclusive, cache, index, level, nodeLimit);
     }
 
     private static HugeCount binarySearchHugeBetween(
@@ -207,7 +211,9 @@ public final class CraftPlanner2 {
             HugeCount loSuccess,
             HugeCount hiFail,
             HugeStockCache cache,
-            CraftGraph.BuildResult graph
+            PatternIndex index,
+            Level level,
+            int nodeLimit
     ) {
         HugeCount lo = loSuccess;
         HugeCount hi = hiFail.subtract(1L);
@@ -215,8 +221,8 @@ public final class CraftPlanner2 {
         while (lo.compareTo(hi) < 0 && guard++ < 64) {
             HugeCount mid = lo.add(hi).add(1L).divideFloor(2L);
             if (mid.compareTo(lo) <= 0) break;
-            HugeCraftPlan p = calculateHugeQuantities(target, mid, cache, graph);
-            if (p.success()) {
+            HugeResolved p = planHugeWithBacktracking(target, mid, cache, index, level, nodeLimit);
+            if (p.plan().success()) {
                 lo = mid;
             } else {
                 hi = mid.subtract(1L);
@@ -264,9 +270,8 @@ public final class CraftPlanner2 {
 
         long requestedLong = CraftPlan.clampToLong(amount);
         try {
-            CraftGraph.BuildResult graph = CraftGraph.build(
-                    target.what(), index, RecipeValidator.Check.OK, level, nodeLimit);
-            return calculateQuantities(target, amount, requestedLong, new StockCache(stock), graph);
+            StockCache cache = new StockCache(stock);
+            return planBigWithBacktracking(target, amount, requestedLong, cache, index, level, nodeLimit);
         } catch (CraftGraph.TooComplexException e) {
             var err = new CraftPlan.PlanError(target.what(), e.getMessage());
             return CraftPlan.failure(target, requestedLong, List.of(), List.of(err));
@@ -292,9 +297,8 @@ public final class CraftPlanner2 {
             return HugeCraftPlan.failure(target, amount, List.of(), List.of(), false);
         }
         try {
-            CraftGraph.BuildResult graph = CraftGraph.build(
-                    target.what(), index, RecipeValidator.Check.OK, level, nodeLimit);
-            return calculateHugeQuantities(target, amount, new HugeStockCache(stock), graph);
+            HugeStockCache cache = new HugeStockCache(stock);
+            return planHugeWithBacktracking(target, amount, cache, index, level, nodeLimit).plan();
         } catch (CraftGraph.TooComplexException e) {
             var err = new CraftPlan.PlanError(target.what(), e.getMessage());
             return HugeCraftPlan.failure(target, amount, List.of(), List.of(err), false);
@@ -305,8 +309,272 @@ public final class CraftPlanner2 {
     }
 
     // -----------------------------------------------------------------------
+    // 冲突驱动多候选样板回溯引擎（模拟原版 AE2 多路径切换 + 死循环逃逸 + 现货/无限优先）
+    // -----------------------------------------------------------------------
 
-    private static final class StockCache {
+    private static final int MAX_BACKTRACK_ATTEMPTS = 32;
+
+    private record HugeResolved(CraftGraph.BuildResult graph, HugeCraftPlan plan) {}
+    private record BacktrackChoice(AEKey owner, IPatternDetails patternToBan) {}
+
+    private static CraftPlan planBigWithBacktracking(
+            GenericStack target,
+            BigInteger amount,
+            long requestedLong,
+            StockCache cache,
+            PatternIndex index,
+            Level level,
+            int nodeLimit
+    ) {
+        Map<AEKey, Set<IPatternDetails>> banned = new LinkedHashMap<>();
+        CraftPlan bestPlan = null;
+
+        for (int attempt = 0; attempt <= MAX_BACKTRACK_ATTEMPTS; attempt++) {
+            CraftGraph.BuildResult graph;
+            try {
+                graph = CraftGraph.build(target.what(), index, RecipeValidator.Check.OK,
+                        level, nodeLimit, cache, banned);
+            } catch (CraftGraph.CyclicBranchException cbe) {
+                BacktrackChoice choice = findChoiceFromCycleMembers(
+                        cbe.members, cbe.chosenPatterns, cbe.parentsOf, index, banned);
+                if (choice == null) {
+                    if (bestPlan != null) return bestPlan;
+                    throw cbe;
+                }
+                banned.computeIfAbsent(choice.owner(), ignored -> new LinkedHashSet<>()).add(choice.patternToBan());
+                continue;
+            }
+
+            CraftPlan plan = calculateQuantities(target, amount, requestedLong, cache, graph);
+            if (plan.success()) {
+                return plan;
+            }
+            if (bestPlan == null || isBetterBigFailure(plan, bestPlan)) {
+                bestPlan = plan;
+            }
+
+            List<AEKey> failingKeys = collectBigFailingKeys(plan);
+            BacktrackChoice choice = findBacktrackChoice(graph, index, banned, failingKeys);
+            if (choice == null) {
+                return bestPlan;
+            }
+            banned.computeIfAbsent(choice.owner(), ignored -> new LinkedHashSet<>()).add(choice.patternToBan());
+        }
+        return bestPlan;
+    }
+
+    private static HugeResolved planHugeWithBacktracking(
+            GenericStack target,
+            HugeCount amount,
+            HugeStockCache cache,
+            PatternIndex index,
+            Level level,
+            int nodeLimit
+    ) {
+        Map<AEKey, Set<IPatternDetails>> banned = new LinkedHashMap<>();
+        HugeResolved best = null;
+
+        for (int attempt = 0; attempt <= MAX_BACKTRACK_ATTEMPTS; attempt++) {
+            CraftGraph.BuildResult graph;
+            try {
+                graph = CraftGraph.build(target.what(), index, RecipeValidator.Check.OK,
+                        level, nodeLimit, cache, banned);
+            } catch (CraftGraph.CyclicBranchException cbe) {
+                BacktrackChoice choice = findChoiceFromCycleMembers(
+                        cbe.members, cbe.chosenPatterns, cbe.parentsOf, index, banned);
+                if (choice == null) {
+                    if (best != null) return best;
+                    throw cbe;
+                }
+                banned.computeIfAbsent(choice.owner(), ignored -> new LinkedHashSet<>()).add(choice.patternToBan());
+                continue;
+            }
+
+            HugeCraftPlan plan = calculateHugeQuantities(target, amount, cache, graph);
+            HugeResolved cur = new HugeResolved(graph, plan);
+            if (plan.success()) {
+                return cur;
+            }
+            if (best == null || isBetterHugeFailure(plan, best.plan())) {
+                best = cur;
+            }
+
+            List<AEKey> failingKeys = collectHugeFailingKeys(plan);
+            BacktrackChoice choice = findBacktrackChoice(graph, index, banned, failingKeys);
+            if (choice == null) {
+                return best;
+            }
+            banned.computeIfAbsent(choice.owner(), ignored -> new LinkedHashSet<>()).add(choice.patternToBan());
+        }
+        return best;
+    }
+
+    private static List<AEKey> collectBigFailingKeys(CraftPlan plan) {
+        Set<AEKey> keys = new LinkedHashSet<>();
+        for (CraftPlan.PlanError err : plan.errors()) {
+            if (err.item() != null) keys.add(err.item());
+        }
+        for (CraftPlan.Missing m : plan.missing()) {
+            if (m.item() != null) keys.add(m.item());
+        }
+        return List.copyOf(keys);
+    }
+
+    private static List<AEKey> collectHugeFailingKeys(HugeCraftPlan plan) {
+        Set<AEKey> keys = new LinkedHashSet<>();
+        for (CraftPlan.PlanError err : plan.errors()) {
+            if (err.item() != null) keys.add(err.item());
+        }
+        for (HugeCraftPlan.Missing m : plan.missing()) {
+            if (m.item() != null) keys.add(m.item());
+        }
+        return List.copyOf(keys);
+    }
+
+    private static boolean isBetterBigFailure(CraftPlan cand, CraftPlan best) {
+        int errCmp = Integer.compare(cand.errors().size(), best.errors().size());
+        if (errCmp != 0) return errCmp < 0;
+        int missCmp = Integer.compare(cand.missing().size(), best.missing().size());
+        if (missCmp != 0) return missCmp < 0;
+        BigInteger candShort = BigInteger.ZERO;
+        for (CraftPlan.Missing m : cand.missing()) {
+            candShort = candShort.add(BigInteger.valueOf(Math.max(0L, m.need() - m.have())));
+        }
+        BigInteger bestShort = BigInteger.ZERO;
+        for (CraftPlan.Missing m : best.missing()) {
+            bestShort = bestShort.add(BigInteger.valueOf(Math.max(0L, m.need() - m.have())));
+        }
+        return candShort.compareTo(bestShort) < 0;
+    }
+
+    private static boolean isBetterHugeFailure(HugeCraftPlan cand, HugeCraftPlan best) {
+        int errCmp = Integer.compare(cand.errors().size(), best.errors().size());
+        if (errCmp != 0) return errCmp < 0;
+        int missCmp = Integer.compare(cand.missing().size(), best.missing().size());
+        if (missCmp != 0) return missCmp < 0;
+        HugeCount candShort = HugeCount.ZERO;
+        for (HugeCraftPlan.Missing m : cand.missing()) {
+            HugeCount need = m.need() == null ? HugeCount.ZERO : m.need();
+            HugeCount have = m.have() == null ? HugeCount.ZERO : m.have();
+            if (need.compareTo(have) > 0) candShort = candShort.add(need.subtract(have));
+        }
+        HugeCount bestShort = HugeCount.ZERO;
+        for (HugeCraftPlan.Missing m : best.missing()) {
+            HugeCount need = m.need() == null ? HugeCount.ZERO : m.need();
+            HugeCount have = m.have() == null ? HugeCount.ZERO : m.have();
+            if (need.compareTo(have) > 0) bestShort = bestShort.add(need.subtract(have));
+        }
+        return candShort.compareTo(bestShort) < 0;
+    }
+
+    private static boolean hasOnlyInfiniteBaseNeeds(HugeCraftPlan plan) {
+        for (AEKey key : plan.baseNeeds().keySet()) {
+            if (!plan.infiniteNeeds().contains(key)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static @Nullable BacktrackChoice findChoiceFromCycleMembers(
+            List<AEKey> members,
+            Map<AEKey, IPatternDetails> chosenPatterns,
+            Map<AEKey, List<AEKey>> parentsOf,
+            PatternIndex index,
+            Map<AEKey, Set<IPatternDetails>> banned
+    ) {
+        Set<AEKey> visited = new HashSet<>();
+        Deque<AEKey> queue = new ArrayDeque<>();
+        for (AEKey m : members) {
+            if (m != null && visited.add(m)) {
+                queue.add(m);
+            }
+        }
+        while (!queue.isEmpty()) {
+            AEKey cur = queue.poll();
+            IPatternDetails chosen = chosenPatterns.get(cur);
+            if (chosen != null && hasAnotherUnbannedCandidate(cur, chosen, index, banned)) {
+                return new BacktrackChoice(cur, chosen);
+            }
+            for (AEKey parent : parentsOf.getOrDefault(cur, List.of())) {
+                if (visited.add(parent)) {
+                    queue.add(parent);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 从缺料/异常/死循环叶子节点沿依赖图向上 BFS，寻找距离冲突最近的、且拥有未尝试替代样板的祖先节点进行回溯切换。
+     */
+    private static @Nullable BacktrackChoice findBacktrackChoice(
+            CraftGraph.BuildResult graph,
+            PatternIndex index,
+            Map<AEKey, Set<IPatternDetails>> banned,
+            List<AEKey> failingKeys
+    ) {
+        if (failingKeys.isEmpty()) return null;
+        Map<AEKey, CraftGraph.Node> nodeByKey = new HashMap<>(graph.nodes().size() * 2);
+        Map<AEKey, List<AEKey>> parentsOf = new HashMap<>(graph.nodes().size() * 2);
+        for (CraftGraph.Node n : graph.nodes()) {
+            nodeByKey.put(n.item(), n);
+            for (CraftGraph.InputEdge e : n.inputs()) {
+                parentsOf.computeIfAbsent(e.item(), ignored -> new ArrayList<>()).add(n.item());
+            }
+            for (CraftGraph.InputEdge back : n.cycleBackEdges()) {
+                parentsOf.computeIfAbsent(back.item(), ignored -> new ArrayList<>()).add(n.item());
+            }
+            if (n.seedRecipe() != null) {
+                for (CraftGraph.InputEdge e : n.seedRecipe().inputs()) {
+                    parentsOf.computeIfAbsent(e.item(), ignored -> new ArrayList<>()).add(n.item());
+                }
+            }
+            for (AEKey cat : n.retained().keySet()) {
+                parentsOf.computeIfAbsent(cat, ignored -> new ArrayList<>()).add(n.item());
+            }
+        }
+
+        Set<AEKey> visited = new HashSet<>();
+        Deque<AEKey> queue = new ArrayDeque<>();
+        for (AEKey fk : failingKeys) {
+            if (visited.add(fk)) queue.add(fk);
+        }
+        while (!queue.isEmpty()) {
+            AEKey cur = queue.poll();
+            CraftGraph.Node gn = nodeByKey.get(cur);
+            if (gn != null && gn.pattern() != null
+                    && hasAnotherUnbannedCandidate(cur, gn.pattern(), index, banned)) {
+                return new BacktrackChoice(cur, gn.pattern());
+            }
+            for (AEKey parent : parentsOf.getOrDefault(cur, List.of())) {
+                if (visited.add(parent)) {
+                    queue.add(parent);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasAnotherUnbannedCandidate(
+            AEKey item,
+            IPatternDetails currentPattern,
+            PatternIndex index,
+            Map<AEKey, Set<IPatternDetails>> banned
+    ) {
+        Set<IPatternDetails> bannedForItem = banned.getOrDefault(item, Set.of());
+        for (PatternIndex.Candidate c : index.forOutput(item)) {
+            IPatternDetails pat = c.pattern();
+            if (pat != currentPattern && !pat.equals(currentPattern) && !bannedForItem.contains(pat)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // -----------------------------------------------------------------------
+
+    private static final class StockCache implements CraftGraph.StockProbe {
         private final StockView delegate;
         private final @Nullable BigStockView bigDelegate;
         private final Map<AEKey, BigInteger> finiteCache = new HashMap<>();
@@ -332,9 +600,21 @@ public final class CraftPlanner2 {
             }
         }
 
-        boolean isInfinite(AEKey key) {
+        @Override
+        public boolean isInfinite(AEKey key) {
             resolve(key);
             return infiniteCache.contains(key);
+        }
+
+        @Override
+        public boolean hasPositiveStock(AEKey key) {
+            return isInfinite(key) || finite(key).signum() > 0;
+        }
+
+        @Override
+        public long stockScore(AEKey key) {
+            if (isInfinite(key)) return Long.MAX_VALUE;
+            return CraftPlan.clampToLong(finite(key));
         }
 
         BigInteger finite(AEKey key) {
@@ -1763,7 +2043,7 @@ public final class CraftPlanner2 {
     // Unbounded symbolic HugeCount planner (shares CraftGraph with planBig)
     // -----------------------------------------------------------------------
 
-    private static final class HugeStockCache {
+    private static final class HugeStockCache implements CraftGraph.StockProbe {
         private final StockView delegate;
         private final @Nullable BigStockView bigDelegate;
         private final @Nullable HugeStockView hugeDelegate;
@@ -1798,9 +2078,21 @@ public final class CraftPlanner2 {
             }
         }
 
-        boolean isInfinite(AEKey key) {
+        @Override
+        public boolean isInfinite(AEKey key) {
             resolve(key);
             return infiniteCache.contains(key);
+        }
+
+        @Override
+        public boolean hasPositiveStock(AEKey key) {
+            return isInfinite(key) || finite(key).signum() > 0;
+        }
+
+        @Override
+        public long stockScore(AEKey key) {
+            if (isInfinite(key)) return Long.MAX_VALUE;
+            return finite(key).clampToLong();
         }
 
         HugeCount finite(AEKey key) {
