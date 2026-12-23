@@ -14,9 +14,9 @@ import net.minecraft.client.gui.GuiGraphics;
  * </ul>
  */
 public final class ResizablePanelHelper {
-    public static final int BOTTOM_HANDLE_H = 10;
-    public static final int RIGHT_HANDLE_W = 6;
-    public static final int CORNER_SIZE = 14;
+    public static final int BOTTOM_HANDLE_H = 5;
+    public static final int RIGHT_HANDLE_W = 4;
+    public static final int CORNER_SIZE = 10;
 
     private int screenW;
     private int screenH;

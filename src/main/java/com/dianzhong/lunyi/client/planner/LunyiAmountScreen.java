@@ -88,9 +88,7 @@ public final class LunyiAmountScreen extends Screen {
         exprInput.setValue(prev);
         exprInput.setResponder(text -> {
             this.rawExpr = text;
-            if (text.trim().startsWith("=")) {
-                this.restockMode = true;
-            }
+            this.restockMode = text.trim().startsWith("=");
         });
         addWidget(exprInput);
         setInitialFocus(exprInput);
@@ -167,6 +165,8 @@ public final class LunyiAmountScreen extends Screen {
         resizer.drawCornerGrip(g, mouseX, mouseY);
 
         if (!toastText.isEmpty() && Util.getMillis() < toastExpireMs) {
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 360.0F);
             int tw = Math.min(w - 28, font.width(toastText) + 22);
             int tx = x + (w - tw) / 2;
             int ty = y + h - FOOTER_H - 22;
@@ -175,6 +175,7 @@ public final class LunyiAmountScreen extends Screen {
                     toastError ? 0xFFF5A9A2 : 0xFF8BD3AB);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, toastText, tw - 12),
                     tx + 6, ty + 5, toastError ? 0xFFC0392B : 0xFF1D7A4E, false);
+            g.pose().popPose();
         }
 
         String hoveredTip = findHoveredTooltip(mouseX, mouseY);
@@ -201,7 +202,7 @@ public final class LunyiAmountScreen extends Screen {
         int rx = x + w - 26;
         boolean closeHover = LunyiPlannerPalette.inRect(mouseX, mouseY, rx, y + 8, 18, 18);
         LunyiPlannerPalette.drawSoftButton(g, font, rx, y + 8, 18, 18, "✕", closeHover, false, true);
-        headerClickAreas.add(new ClickArea(rx, y + 8, 18, 18, this::closeOrReturn, "关闭 (Esc)"));
+        headerClickAreas.add(new ClickArea(rx, y + 8, 18, 18, this::closeBackToGame, "关闭 (Esc)"));
 
         int hostW = font.width(hostLabel) + 18;
         int hx = rx - hostW - 6;
@@ -298,7 +299,11 @@ public final class LunyiAmountScreen extends Screen {
         if (canFillMax) {
             clickAreas.add(new ClickArea(maxBtnX, rowY, maxW, 22, () -> {
                 if (unlimitedCraftable) {
+                    restockMode = false;
                     setExprValue("1e12");
+                } else if (restockMode && !infiniteStock && currentStock != null && currentStock.signum() > 0) {
+                    HugeCount targetStock = currentStock.add(maxCraftable);
+                    setExprValue(QuantityExprParser.formatFull(targetStock).replace(",", ""));
                 } else {
                     setExprValue(QuantityExprParser.formatFull(maxCraftable).replace(",", ""));
                 }
@@ -452,19 +457,22 @@ public final class LunyiAmountScreen extends Screen {
         // 4.3 基础原料保留
         g.drawString(font, "基础原料安全保留", rightX + 10, oy, LunyiPlannerPalette.TEXT_SECONDARY, false);
         oy += 12;
-        String[][] resModes = {{"none", "不保留"}, {"fixed", "留 1 组"}, {"percent", "留 10%"}};
-        int rw = (rightW - 20 - 6) / 3;
+        String[][] resModes = {{"none", "不保留"}, {"fixed", "留 1 组"}, {"percent", "留 10%"}, {"global", "全局表"}};
+        int rw = (rightW - 20 - 9) / 4;
         for (int i = 0; i < resModes.length; i++) {
             int rx = rightX + 10 + i * (rw + 3);
             boolean act = resModes[i][0].equals(ClientSettings.plannerReserveMode);
             boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, rx, oy, rw, 17);
             LunyiPlannerPalette.drawSoftButton(g, font, rx, oy, rw, 17, resModes[i][1], hov, act, true);
             String rid = resModes[i][0];
+            String rTip = "global".equals(rid)
+                    ? ("仅保留已标记的全局保护原料（当前 " + ClientSettings.plannerGlobalReserves.size() + " 项）")
+                    : null;
             clickAreas.add(new ClickArea(rx, oy, rw, 17, () -> {
                 ClientSettings.plannerReserveMode = rid;
                 ClientSettings.save();
                 requestMetadata();
-            }, null));
+            }, rTip));
         }
         oy += 26;
 
@@ -556,6 +564,9 @@ public final class LunyiAmountScreen extends Screen {
     }
 
     private void submitPlanRequest(boolean forceAutoStart) {
+        if (waitingForPlan) {
+            return;
+        }
         var parsed = QuantityExprParser.parse(getCurrentExpr());
         if (!parsed.ok() || parsed.value() == null) {
             showToast(parsed.errorMessage() == null ? "请输入合法数量" : parsed.errorMessage(), true);
@@ -587,6 +598,10 @@ public final class LunyiAmountScreen extends Screen {
         if (minecraft != null) {
             if (returnScreen != null) {
                 minecraft.setScreen(returnScreen);
+            } else if (minecraft.player != null
+                    && minecraft.getConnection() != null
+                    && minecraft.player.containerMenu instanceof appeng.menu.ISubMenu) {
+                PacketDistributor.sendToServer(appeng.core.network.serverbound.SwitchGuisPacket.returnToParentMenu());
             } else {
                 closeBackToGame();
             }
@@ -608,7 +623,6 @@ public final class LunyiAmountScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (resizer.mouseClicked(mouseX, mouseY, button)) return true;
         if (button == 0) {
             for (ClickArea a : headerClickAreas) {
                 if (LunyiPlannerPalette.inRect(mouseX, mouseY, a.x(), a.y(), a.w(), a.h())) {
@@ -622,6 +636,9 @@ public final class LunyiAmountScreen extends Screen {
                     return true;
                 }
             }
+        }
+        if (resizer.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button == 0) {
             int bodyY = resizer.top() + HEADER_H;
             int bodyH = resizer.height() - HEADER_H - FOOTER_H;
             if (mouseY >= bodyY && mouseY <= bodyY + bodyH) {
@@ -668,7 +685,7 @@ public final class LunyiAmountScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            closeOrReturn();
+            closeBackToGame();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {

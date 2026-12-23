@@ -47,6 +47,8 @@ public final class LunyiPlannerScreen extends Screen {
     private String toastText = "";
     private boolean toastError = false;
     private long toastExpireMs = 0L;
+    private int lastMouseX = -10000;
+    private int lastMouseY = -10000;
 
     private record Area(int x, int y, int w, int h, Runnable action, @Nullable String tooltip) {}
     private final List<Area> clickAreas = new ArrayList<>();
@@ -59,8 +61,8 @@ public final class LunyiPlannerScreen extends Screen {
         this.activeTab = sanitizeTab(ClientSettings.plannerDefaultSubTab);
         this.selectedCpuId = pickInitialCpu(snapshot);
         this.treeCanvas = new CraftingTreeCanvas(snapshot, this::selectNode, msg -> showToast(msg, false));
-        this.matrixView = new MaterialMatrixView(snapshot, this::selectNode);
-        this.diagView = new LoopsDiagnosticsView(snapshot, this::selectNode);
+        this.matrixView = new MaterialMatrixView(snapshot, this::selectNode, msg -> showToast(msg, false));
+        this.diagView = new LoopsDiagnosticsView(snapshot, this::selectNode, msg -> showToast(msg, false));
         this.inspector = new NodeInspectorPanel(
                 () -> selectNode(null),
                 this::requestReplan,
@@ -116,6 +118,8 @@ public final class LunyiPlannerScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        this.lastMouseX = mouseX;
+        this.lastMouseY = mouseY;
         LunyiPlannerPalette.resetRenderState();
         g.fill(0, 0, this.width, this.height, LunyiPlannerPalette.BACKDROP_DIM);
         clickAreas.clear();
@@ -131,35 +135,43 @@ public final class LunyiPlannerScreen extends Screen {
 
         int bodyY = y + HEADER_H + SUMMARY_H;
         int bodyH = Math.max(80, h - HEADER_H - SUMMARY_H - FOOTER_H);
+        int drawerW = inspector.isVisible() ? Math.min(220, Math.max(156, (int) (w * 0.36F))) : 0;
+        int contentW = Math.max(120, w - 2 - drawerW);
+        int contentMouseX = inspector.isVisible() && mouseX >= x + 1 + contentW ? -10000 : mouseX;
 
         switch (activeTab) {
-            case "matrix" -> matrixView.render(g, font, x + 1, bodyY, w - 2, bodyH, mouseX, mouseY);
-            case "diag" -> diagView.render(g, font, x + 1, bodyY, w - 2, bodyH, mouseX, mouseY);
+            case "matrix" -> matrixView.render(g, font, x + 1, bodyY, contentW, bodyH, contentMouseX, mouseY);
+            case "diag" -> diagView.render(g, font, x + 1, bodyY, contentW, bodyH, contentMouseX, mouseY);
             default -> {
-                int searchW = Math.min(126, Math.max(84, w / 4));
+                int searchW = Math.min(126, Math.max(76, contentW / 4));
                 int sx = x + 9;
                 int sy = bodyY + 5;
-                treeCanvas.render(g, font, x + 1, bodyY, w - 2, bodyH, sx + searchW, mouseX, mouseY);
+                treeCanvas.render(g, font, x + 1, bodyY, contentW, bodyH, sx + searchW, contentMouseX, mouseY);
                 LunyiPlannerPalette.drawRoundedCard(g, sx, sy, searchW, 16, 5, LunyiPlannerPalette.CARD_BG,
                         searchBox.isFocused() ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN);
                 searchBox.setX(sx + 6);
                 searchBox.setY(sy + 4);
                 searchBox.setWidth(searchW - 12);
                 searchBox.setHeight(11);
-                searchBox.render(g, mouseX, mouseY, partialTick);
+                searchBox.render(g, contentMouseX, mouseY, partialTick);
                 LunyiPlannerPalette.resetRenderState();
             }
         }
 
         if (inspector.isVisible()) {
-            int drawerW = Math.min(220, Math.max(156, (int) (w * 0.36F)));
-            inspector.render(g, font, x + w - 1 - drawerW, bodyY, drawerW, bodyH, mouseX, mouseY);
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 200.0F);
+            inspector.render(g, font, x + 1 + contentW, bodyY, w - 2 - contentW, bodyH, mouseX, mouseY);
+            g.pose().popPose();
+            LunyiPlannerPalette.resetRenderState();
         }
 
         renderFooter(g, x, y + h - FOOTER_H, w, mouseX, mouseY);
         resizer.drawCornerGrip(g, mouseX, mouseY);
 
         if (!toastText.isEmpty() && Util.getMillis() < toastExpireMs) {
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 360.0F);
             int tw = Math.min(w - 28, font.width(toastText) + 22);
             int tx = x + (w - tw) / 2;
             int ty = y + h - FOOTER_H - 22;
@@ -168,6 +180,7 @@ public final class LunyiPlannerScreen extends Screen {
                     toastError ? 0xFFF5A9A2 : 0xFF8BD3AB);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, toastText, tw - 12),
                     tx + 6, ty + 5, toastError ? 0xFFC0392B : 0xFF1D7A4E, false);
+            g.pose().popPose();
         }
 
         String tip = findHoveredTooltip(mouseX, mouseY);
@@ -242,6 +255,9 @@ public final class LunyiPlannerScreen extends Screen {
             String tid = t[0];
             clickAreas.add(new Area(cx, y + 7, bw, 16, () -> {
                 activeTab = tid;
+                if (!"tree".equals(tid) && searchBox != null) {
+                    searchBox.setFocused(false);
+                }
                 ClientSettings.plannerDefaultSubTab = tid;
                 ClientSettings.save();
             }, null));
@@ -408,15 +424,19 @@ public final class LunyiPlannerScreen extends Screen {
             if (a.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) return a.tooltip();
         }
         if ("tree".equals(activeTab)) {
-            return treeCanvas.hoveredTooltip(mx, my);
+            int x = resizer.left();
+            int w = resizer.width();
+            int drawerW = inspector.isVisible() ? Math.min(220, Math.max(156, (int) (w * 0.36F))) : 0;
+            int contentW = Math.max(120, w - 2 - drawerW);
+            if (!inspector.isVisible() || mx < x + 1 + contentW) {
+                return treeCanvas.hoveredTooltip(mx, my);
+            }
         }
         return null;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (resizer.mouseClicked(mouseX, mouseY, button)) return true;
-
         if (button == 0) {
             for (Area a : clickAreas) {
                 if (LunyiPlannerPalette.inRect(mouseX, mouseY, a.x(), a.y(), a.w(), a.h())) {
@@ -425,6 +445,7 @@ public final class LunyiPlannerScreen extends Screen {
                 }
             }
         }
+        if (resizer.mouseClicked(mouseX, mouseY, button)) return true;
 
         int x = resizer.left();
         int y = resizer.top();
@@ -432,10 +453,11 @@ public final class LunyiPlannerScreen extends Screen {
         int h = resizer.height();
         int bodyY = y + HEADER_H + SUMMARY_H;
         int bodyH = Math.max(80, h - HEADER_H - SUMMARY_H - FOOTER_H);
+        int drawerW = inspector.isVisible() ? Math.min(220, Math.max(156, (int) (w * 0.36F))) : 0;
+        int contentW = Math.max(120, w - 2 - drawerW);
 
         if (inspector.isVisible()) {
-            int drawerW = Math.min(220, Math.max(156, (int) (w * 0.36F)));
-            if (inspector.mouseClicked(mouseX, mouseY, button, x + w - 1 - drawerW, bodyY, drawerW, bodyH)) {
+            if (inspector.mouseClicked(mouseX, mouseY, button, x + 1 + contentW, bodyY, w - 2 - contentW, bodyH)) {
                 return true;
             }
         }
@@ -446,14 +468,14 @@ public final class LunyiPlannerScreen extends Screen {
                 searchBox.setFocused(true);
                 return true;
             }
-            if (treeCanvas.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, w - 2, bodyH)) {
+            if (treeCanvas.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, contentW, bodyH)) {
                 searchBox.setFocused(false);
                 return true;
             }
         } else if ("matrix".equals(activeTab)) {
-            if (matrixView.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, w - 2, bodyH)) return true;
+            if (matrixView.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, contentW, bodyH)) return true;
         } else if ("diag".equals(activeTab)) {
-            if (diagView.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, w - 2, bodyH)) return true;
+            if (diagView.mouseClicked(mouseX, mouseY, button, x + 1, bodyY, contentW, bodyH)) return true;
         }
 
         return super.mouseClicked(mouseX, mouseY, button);
@@ -481,20 +503,21 @@ public final class LunyiPlannerScreen extends Screen {
         int h = resizer.height();
         int bodyY = y + HEADER_H + SUMMARY_H;
         int bodyH = Math.max(80, h - HEADER_H - SUMMARY_H - FOOTER_H);
+        int drawerW = inspector.isVisible() ? Math.min(220, Math.max(156, (int) (w * 0.36F))) : 0;
+        int contentW = Math.max(120, w - 2 - drawerW);
 
         if (inspector.isVisible()) {
-            int drawerW = Math.min(220, Math.max(156, (int) (w * 0.36F)));
-            if (inspector.mouseScrolled(mouseX, mouseY, scrollYDelta, x + w - 1 - drawerW, bodyY, drawerW, bodyH)) {
+            if (inspector.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1 + contentW, bodyY, w - 2 - contentW, bodyH)) {
                 return true;
             }
         }
-        if ("tree".equals(activeTab) && treeCanvas.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, w - 2, bodyH)) {
+        if ("tree".equals(activeTab) && treeCanvas.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, contentW, bodyH)) {
             return true;
         }
-        if ("matrix".equals(activeTab) && matrixView.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, w - 2, bodyH)) {
+        if ("matrix".equals(activeTab) && matrixView.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, contentW, bodyH)) {
             return true;
         }
-        if ("diag".equals(activeTab) && diagView.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, w - 2, bodyH)) {
+        if ("diag".equals(activeTab) && diagView.mouseScrolled(mouseX, mouseY, scrollYDelta, x + 1, bodyY, contentW, bodyH)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollYDelta);
@@ -519,7 +542,52 @@ public final class LunyiPlannerScreen extends Screen {
         if ("tree".equals(activeTab) && searchBox.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
+        if ((!"tree".equals(activeTab) || !searchBox.isFocused()) && PlannerJeiBridge.isAvailable()) {
+            TreeNode target = resolveHoveredOrSelectedNode();
+            if (target != null) {
+                if (PlannerJeiBridge.isBookmarkKey(keyCode, scanCode)) {
+                    int added = PlannerJeiBridge.bookmarkKeys(List.of(target.key()));
+                    String disp = target.key().getDisplayName().getString();
+                    showToast(added > 0 ? "已为「" + disp + "」加入 JEI 书签" : "当前 JEI 版本暂不支持自动写入书签", added <= 0);
+                    return true;
+                }
+                if (PlannerJeiBridge.isRecipeKey(keyCode, scanCode)) {
+                    if (!PlannerJeiBridge.showRecipes(target.key())) {
+                        showToast("未在 JEI 中找到「" + target.key().getDisplayName().getString() + "」的合成配方", false);
+                    }
+                    return true;
+                }
+                if (PlannerJeiBridge.isUsesKey(keyCode, scanCode)) {
+                    if (!PlannerJeiBridge.showUses(target.key())) {
+                        showToast("未在 JEI 中找到「" + target.key().getDisplayName().getString() + "」的用途", false);
+                    }
+                    return true;
+                }
+            }
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private @Nullable TreeNode resolveHoveredOrSelectedNode() {
+        int x = resizer.left();
+        int y = resizer.top();
+        int w = resizer.width();
+        int h = resizer.height();
+        int bodyY = y + HEADER_H + SUMMARY_H;
+        int bodyH = Math.max(80, h - HEADER_H - SUMMARY_H - FOOTER_H);
+        int drawerW = inspector.isVisible() ? Math.min(220, Math.max(156, (int) (w * 0.36F))) : 0;
+        int contentW = Math.max(120, w - 2 - drawerW);
+
+        if (inspector.isVisible()
+                && LunyiPlannerPalette.inRect(lastMouseX, lastMouseY, x + 1 + contentW, bodyY, w - 2 - contentW, bodyH)) {
+            return inspector.getNode();
+        }
+        TreeNode hovered = switch (activeTab) {
+            case "matrix" -> matrixView.hoveredNode(lastMouseX, lastMouseY, x + 1, bodyY, contentW, bodyH);
+            case "diag" -> diagView.hoveredNode(lastMouseX, lastMouseY, x + 1, bodyY, contentW, bodyH);
+            default -> treeCanvas.hoveredNode(lastMouseX, lastMouseY, x + 1, bodyY, contentW, bodyH);
+        };
+        return hovered != null ? hovered : inspector.getNode();
     }
 
     @Override

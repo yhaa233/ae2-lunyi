@@ -247,7 +247,9 @@ final class CraftTreeBuilder {
             }
 
             String providerLabel = isInfinite ? "无限供应元件"
-                    : (gn != null && gn.pattern() != null ? hostLabel : "ME 网络库存");
+                    : (gn != null && gn.pattern() != null
+                        ? (gn.fromCore() ? hostLabel : "外部样板供应器")
+                        : "ME 网络库存");
             String patternSummary;
             if (status == CraftTreeSnapshot.NodeStatus.ERROR) {
                 patternSummary = PlannerDiagnostics.validationBadge(validationCode);

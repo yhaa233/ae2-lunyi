@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  * 前七项是本机设置，后面各项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
-    private static final int CLIENT_ROW_COUNT = 11;
+    private static final int CLIENT_ROW_COUNT = 10;
     private static final int VEIN_MINE_SIZE_ROW_INDEX = 8;
     private static final int CPU_THREADS_ROW_INDEX = CLIENT_ROW_COUNT;
     private static final int[] VEIN_MINE_SIZE_PRESETS = {

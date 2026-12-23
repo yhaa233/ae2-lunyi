@@ -19,19 +19,21 @@ public final class MaterialMatrixView {
 
     private CraftTreeSnapshot snapshot;
     private final Consumer<TreeNode> onSelectNode;
+    private final Consumer<String> onToast;
     private String filter = "all"; // all | missing | craft | stock | infinite | byproduct
     private String sortMode = "status"; // status | qty | order
     private int scrollY = 0;
     private int contentHeight = 0;
     private int selectedNodeId = -1;
 
-    private record Area(int x, int y, int w, int h, Runnable action) {}
+    private record Area(int x, int y, int w, int h, Runnable action, @org.jetbrains.annotations.Nullable TreeNode node) {}
     private final List<Area> barAreas = new ArrayList<>();
     private final List<Area> cardAreas = new ArrayList<>();
 
-    public MaterialMatrixView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode) {
+    public MaterialMatrixView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode, Consumer<String> onToast) {
         this.snapshot = snapshot;
         this.onSelectNode = onSelectNode;
+        this.onToast = onToast;
     }
 
     public void setSnapshot(CraftTreeSnapshot snapshot) {
@@ -51,6 +53,37 @@ public final class MaterialMatrixView {
         g.fill(x, y, x + w, y + BAR_H, LunyiPlannerPalette.SUBBAR_BG);
         g.fill(x, y + BAR_H - 1, x + w, y + BAR_H, LunyiPlannerPalette.BORDER_SOFT);
 
+        // 右侧排序切换按钮 + 一键缺料加 JEI 书签
+        String sortLabel = switch (sortMode) {
+            case "qty" -> "排序：数量降序";
+            case "order" -> "排序：层级顺序";
+            default -> "排序：异常优先";
+        };
+        int sw = font.width(sortLabel) + 12;
+        int sx = x + w - sw - 6;
+        boolean sHover = LunyiPlannerPalette.inRect(mouseX, mouseY, sx, y + 4, sw, 16);
+        LunyiPlannerPalette.drawSoftButton(g, font, sx, y + 4, sw, 16, sortLabel, sHover, false, true);
+        barAreas.add(new Area(sx, y + 4, sw, 16, this::cycleSortMode, null));
+
+        int rightLimit = sx - 4;
+        List<appeng.api.stacks.AEKey> missingKeys = collectMissingKeys();
+        if (PlannerJeiBridge.isAvailable() && !missingKeys.isEmpty()) {
+            String bmLbl = "★ 缺料加书签";
+            int bmw = font.width(bmLbl) + 10;
+            int bmx = sx - bmw - 4;
+            if (bmx > x + 90) {
+                boolean bmHov = LunyiPlannerPalette.inRect(mouseX, mouseY, bmx, y + 4, bmw, 16);
+                LunyiPlannerPalette.drawSoftButton(g, font, bmx, y + 4, bmw, 16, bmLbl, bmHov, false, true);
+                barAreas.add(new Area(bmx, y + 4, bmw, 16, () -> {
+                    int added = PlannerJeiBridge.bookmarkKeys(missingKeys);
+                    onToast.accept(added > 0
+                            ? "已将 " + added + " 项缺料加入 JEI 书签"
+                            : "当前 JEI 版本暂不支持自动写入书签");
+                }, null));
+                rightLimit = bmx - 4;
+            }
+        }
+
         String[][] filters = {
                 {"all", "全部"},
                 {"missing", "缺失/异常"},
@@ -62,26 +95,14 @@ public final class MaterialMatrixView {
         int fx = x + 6;
         for (String[] f : filters) {
             int bw = font.width(f[1]) + 10;
-            if (fx + bw > x + w - 84) break;
+            if (fx + bw > rightLimit) break;
             boolean active = f[0].equals(filter);
             boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, y + 4, bw, 16);
             LunyiPlannerPalette.drawSoftButton(g, font, fx, y + 4, bw, 16, f[1], hover, active, true);
             String fid = f[0];
-            barAreas.add(new Area(fx, y + 4, bw, 16, () -> { filter = fid; scrollY = 0; }));
+            barAreas.add(new Area(fx, y + 4, bw, 16, () -> { filter = fid; scrollY = 0; }, null));
             fx += bw + 3;
         }
-
-        // 右侧排序切换按钮
-        String sortLabel = switch (sortMode) {
-            case "qty" -> "排序：数量降序";
-            case "order" -> "排序：层级顺序";
-            default -> "排序：异常优先";
-        };
-        int sw = font.width(sortLabel) + 12;
-        int sx = x + w - sw - 6;
-        boolean sHover = LunyiPlannerPalette.inRect(mouseX, mouseY, sx, y + 4, sw, 16);
-        LunyiPlannerPalette.drawSoftButton(g, font, sx, y + 4, sw, 16, sortLabel, sHover, false, true);
-        barAreas.add(new Area(sx, y + 4, sw, 16, this::cycleSortMode));
 
         // 网格视口
         int vpY = y + BAR_H;
@@ -115,7 +136,8 @@ public final class MaterialMatrixView {
 
                 var st = LunyiPlannerPalette.forStatus(n.status());
                 boolean sel = n.nodeId() == selectedNodeId;
-                boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, cy, cardW, cardH);
+                boolean inVp = mouseY >= vpY && mouseY < vpY + vpH && mouseX >= x && mouseX < x + w;
+                boolean hover = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, cx, cy, cardW, cardH);
                 int bd = (sel || hover) ? LunyiPlannerPalette.BORDER_FOCUS : st.border();
                 LunyiPlannerPalette.drawCard(g, cx, cy, cardW, cardH, st.cardBg(), bd);
 
@@ -145,7 +167,7 @@ public final class MaterialMatrixView {
                 cardAreas.add(new Area(cx, cy, cardW, cardH, () -> {
                     selectedNodeId = n.nodeId();
                     onSelectNode.accept(n);
-                }));
+                }, n));
             }
         }
         g.disableScissor();
@@ -191,6 +213,28 @@ public final class MaterialMatrixView {
             case "qty" -> "order";
             default -> "status";
         };
+    }
+
+    private List<appeng.api.stacks.AEKey> collectMissingKeys() {
+        List<appeng.api.stacks.AEKey> keys = new ArrayList<>();
+        for (TreeNode n : snapshot.nodes()) {
+            if (n.status() == NodeStatus.MISSING || n.status() == NodeStatus.ERROR) {
+                keys.add(n.key());
+            }
+        }
+        return keys;
+    }
+
+    public @org.jetbrains.annotations.Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
+        int vpY = y + BAR_H;
+        int vpH = Math.max(20, h - BAR_H);
+        if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) return null;
+        for (Area a : cardAreas) {
+            if (a.node() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                return a.node();
+            }
+        }
+        return null;
     }
 
     public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {

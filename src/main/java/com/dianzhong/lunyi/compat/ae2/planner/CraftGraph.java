@@ -58,7 +58,8 @@ final class CraftGraph {
             @Nullable String rejectReason,            // non-null when all candidates were rejected
             long selfInputPerCraft,                   // > 0 for direct self-recursive amplifying pattern
             List<InputEdge> cycleBackEdges,           // back-edges inside an amplifying SCC (for tree display)
-            @Nullable SeedRecipe seedRecipe           // optional non-cyclic seed recipe for self/cycle bootstrap
+            @Nullable SeedRecipe seedRecipe,          // optional non-cyclic seed recipe for self/cycle bootstrap
+            boolean fromCore                          // true = Lunyi local instant core; false = external AE2 provider
     ) {
         boolean isSelfRecursive() {
             return pattern != null && selfInputPerCraft > 0L;
@@ -200,7 +201,7 @@ final class CraftGraph {
                         resolved.put(m, new Node(
                                 n.item(), n.pattern(), n.perCraftYield(), n.sideOutputs(),
                                 Collections.unmodifiableList(forward), n.retained(), n.rejectReason(),
-                                n.selfInputPerCraft(), Collections.unmodifiableList(back), n.seedRecipe()
+                                n.selfInputPerCraft(), Collections.unmodifiableList(back), n.seedRecipe(), n.fromCore()
                         ));
                     }
                 }
@@ -264,7 +265,7 @@ final class CraftGraph {
     private static Node withSeed(Node node, SeedRecipe seed) {
         return new Node(node.item(), node.pattern(), node.perCraftYield(),
                 node.sideOutputs(), node.inputs(), node.retained(), node.rejectReason(),
-                node.selfInputPerCraft(), node.cycleBackEdges(), seed);
+                node.selfInputPerCraft(), node.cycleBackEdges(), seed, node.fromCore());
     }
 
     // -----------------------------------------------------------------------
@@ -355,15 +356,21 @@ final class CraftGraph {
                 }
             }
 
-            // Validate recipe authenticity
-            RecipeValidator.Check check = RecipeValidator.check(level, pattern);
-            if (check != RecipeValidator.Check.OK) {
-                lastReason = switch (check) {
-                    case STALE   -> "pattern is stale (re-encode it)";
-                    case FORGED  -> "not a real recipe";
-                    case UNKNOWN -> "recipe could not be verified";
-                    default      -> check.name();
-                };
+            // Validate recipe authenticity: strict validation applies to local instant-craft cores;
+            // external physical machine providers still enforce research-lock checks.
+            if (candidate.fromCore()) {
+                RecipeValidator.Check check = RecipeValidator.check(level, pattern);
+                if (check != RecipeValidator.Check.OK) {
+                    lastReason = switch (check) {
+                        case STALE   -> "pattern is stale (re-encode it)";
+                        case FORGED  -> "not a real recipe";
+                        case UNKNOWN -> "recipe could not be verified";
+                        default      -> check.name();
+                    };
+                    continue;
+                }
+            } else if (RecipeValidator.hasLockedResearchOutput(level, pattern)) {
+                lastReason = "not a real recipe";
                 continue;
             }
 
@@ -376,11 +383,11 @@ final class CraftGraph {
                     Collections.unmodifiableMap(parsed.sideOutputs()),
                     Collections.unmodifiableList(edges),
                     Collections.unmodifiableMap(parsed.retained()),
-                    null, selfInput, List.of(), null);
+                    null, selfInput, List.of(), null, candidate.fromCore());
         }
 
         // No usable candidate → base material
-        return new Node(item, null, 1L, Map.of(), List.of(), Map.of(), lastReason, 0L, List.of(), null);
+        return new Node(item, null, 1L, Map.of(), List.of(), Map.of(), lastReason, 0L, List.of(), null, false);
     }
 
     private record ParsedPattern(
@@ -497,7 +504,11 @@ final class CraftGraph {
                 }
             }
             if (cyclic) continue;
-            if (RecipeValidator.check(level, candidate.pattern()) != RecipeValidator.Check.OK) continue;
+            if (candidate.fromCore()) {
+                if (RecipeValidator.check(level, candidate.pattern()) != RecipeValidator.Check.OK) continue;
+            } else if (RecipeValidator.hasLockedResearchOutput(level, candidate.pattern())) {
+                continue;
+            }
             List<InputEdge> edges = new ArrayList<>(parsed.edgeAmounts().size());
             parsed.edgeAmounts().forEach((k, v) -> edges.add(new InputEdge(k, v)));
             return new SeedRecipe(

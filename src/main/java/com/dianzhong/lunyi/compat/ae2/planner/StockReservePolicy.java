@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.compat.ae2.planner;
 
 import appeng.api.stacks.AEKey;
+import com.dianzhong.lunyi.compat.ae2.AeKeyComponentIdentity;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
@@ -91,7 +92,7 @@ public record StockReservePolicy(Mode mode, long fixedAmount, int percent, Map<S
             case PERCENT -> rawStock.multiply(BigInteger.valueOf(percent)).divide(BigInteger.valueOf(100L));
             case GLOBAL -> {
                 if (key == null || globalReserves.isEmpty()) yield BigInteger.ZERO;
-                Long exact = globalReserves.get(String.valueOf(key.getId()));
+                Long exact = lookupGlobalReserve(key);
                 yield exact != null && exact > 0L ? BigInteger.valueOf(exact) : BigInteger.ZERO;
             }
         };
@@ -119,7 +120,7 @@ public record StockReservePolicy(Mode mode, long fixedAmount, int percent, Map<S
             case PERCENT -> rawStock.multiply(percent).divideFloor(100L);
             case GLOBAL -> {
                 if (key == null || globalReserves.isEmpty()) yield HugeCount.ZERO;
-                Long exact = globalReserves.get(String.valueOf(key.getId()));
+                Long exact = lookupGlobalReserve(key);
                 yield exact != null && exact > 0L ? HugeCount.of(exact) : HugeCount.ZERO;
             }
         };
@@ -143,6 +144,23 @@ public record StockReservePolicy(Mode mode, long fixedAmount, int percent, Map<S
             return delegate;
         }
         return key -> applyReserveHuge(key, delegate.countHuge(key), targetKey);
+    }
+
+    public static String keyFor(@Nullable AEKey key) {
+        return AeKeyComponentIdentity.reserveKey(key);
+    }
+
+    private @Nullable Long lookupGlobalReserve(AEKey key) {
+        String specific = AeKeyComponentIdentity.reserveKey(key);
+        Long exact = globalReserves.get(specific);
+        if (exact != null) {
+            return exact;
+        }
+        String baseId = String.valueOf(key.getId());
+        if (!specific.equals(baseId)) {
+            return globalReserves.get(baseId);
+        }
+        return null;
     }
 
     public String describe() {

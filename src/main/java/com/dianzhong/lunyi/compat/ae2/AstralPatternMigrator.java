@@ -132,7 +132,7 @@ final class AstralPatternMigrator {
                 }
                 opt.append(possible[i].what().getType().getId())
                         .append('/')
-                        .append(possible[i].what().getId())
+                        .append(AeKeyComponentIdentity.reserveKey(possible[i].what()))
                         .append('*')
                         .append(possible[i].amount() * input.getMultiplier());
             }
@@ -142,7 +142,7 @@ final class AstralPatternMigrator {
 
         List<String> outParts = new ArrayList<>();
         for (GenericStack out : details.getOutputs()) {
-            outParts.add(out.what().getType().getId() + "/" + out.what().getId() + "*" + out.amount());
+            outParts.add(out.what().getType().getId() + "/" + AeKeyComponentIdentity.reserveKey(out.what()) + "*" + out.amount());
         }
         outParts.sort(Comparator.naturalOrder());
         return String.join("+", inParts) + "=>" + String.join("+", outParts);

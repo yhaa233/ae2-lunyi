@@ -37,7 +37,8 @@
     "ScepterGridNodeStateBlockMixin",
     "ScepterGridNodeStatePartMixin",
     "TimeAuthorityPacketDistributorMixin",
-    "TimeAuthorityLevelVisualMixin"
+    "TimeAuthorityLevelVisualMixin",
+    "EaepCraftableKeyResolverMixin"
   ],
   "client": [
     "PatternSearchMixin",
@@ -46,7 +47,8 @@
     "CraftAmountLongScreenMixin",
     "CraftCpuStatusMixin",
     "Ae2tsCpuStatusMixin",
-    "GalaxyBigAmountScreenMixin"
+    "GalaxyBigAmountScreenMixin",
+    "EaepNetworkItemCacheMixin"
   ],
   "injectors": {
     "defaultRequire": 1

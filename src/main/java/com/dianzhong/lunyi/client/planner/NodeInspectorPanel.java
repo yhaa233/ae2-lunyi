@@ -3,6 +3,7 @@ package com.dianzhong.lunyi.client.planner;
 import com.dianzhong.lunyi.client.ClientSettings;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.TreeNode;
 import com.dianzhong.lunyi.compat.ae2.planner.PlannerDiagnostics;
+import com.dianzhong.lunyi.compat.ae2.planner.StockReservePolicy;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import org.jetbrains.annotations.Nullable;
@@ -139,13 +140,14 @@ public final class NodeInspectorPanel {
         g.drawString(font, "快捷操作", x + pad, curY, LunyiPlannerPalette.TEXT_SECONDARY, false);
         curY += 12;
 
+        boolean inBody = mouseX >= x + 1 && mouseX < x + w && mouseY >= bodyY && mouseY < y + h;
         if (PlannerJeiBridge.isAvailable()) {
-            drawActionBtn(g, font, x + pad, curY, iw, "★ 加入 JEI 书签", mouseX, mouseY, () -> {
+            drawActionBtn(g, font, x + pad, curY, iw, "★ 加入 JEI 书签", mouseX, mouseY, inBody, () -> {
                 int added = PlannerJeiBridge.bookmarkKeys(List.of(node.key()));
                 onToast.accept(added > 0 ? "已为「" + dispName + "」加入 JEI 书签" : "当前 JEI 版本暂不支持自动写入书签");
             });
             curY += 21;
-            drawActionBtn(g, font, x + pad, curY, iw, "查看 JEI 合成配方", mouseX, mouseY, () -> {
+            drawActionBtn(g, font, x + pad, curY, iw, "查看 JEI 合成配方", mouseX, mouseY, inBody, () -> {
                 if (!PlannerJeiBridge.showRecipes(node.key())) {
                     onToast.accept("未在 JEI 中找到「" + dispName + "」的合成配方");
                 }
@@ -153,13 +155,18 @@ public final class NodeInspectorPanel {
             curY += 21;
         }
 
-        boolean reserved = ClientSettings.plannerGlobalReserves.containsKey(itemId);
+        String reserveKey = StockReservePolicy.keyFor(node.key());
+        boolean reserved = ClientSettings.plannerGlobalReserves.containsKey(reserveKey);
         String resLabel = reserved ? "取消全局保留原料 (已保护)" : "设为全局保留原料 (留 64)";
-        drawActionBtn(g, font, x + pad, curY, iw, resLabel, mouseX, mouseY, () -> {
-            ClientSettings.toggleGlobalReserve(itemId, 64L);
-            boolean now = ClientSettings.plannerGlobalReserves.containsKey(itemId);
+        drawActionBtn(g, font, x + pad, curY, iw, resLabel, mouseX, mouseY, inBody, () -> {
+            ClientSettings.toggleGlobalReserve(reserveKey, 64L);
+            boolean now = ClientSettings.plannerGlobalReserves.containsKey(reserveKey);
             if (now) {
                 ClientSettings.plannerReserveMode = "global";
+                ClientSettings.save();
+            } else if (ClientSettings.plannerGlobalReserves.isEmpty()
+                    && "global".equals(ClientSettings.plannerReserveMode)) {
+                ClientSettings.plannerReserveMode = "none";
                 ClientSettings.save();
             }
             onToast.accept(now ? "已保护「" + dispName + "」（全局保留 64）" : "已取消「" + dispName + "」的全局保留");
@@ -180,8 +187,8 @@ public final class NodeInspectorPanel {
     }
 
     private void drawActionBtn(GuiGraphics g, Font font, int x, int y, int w, String label,
-                               int mouseX, int mouseY, Runnable action) {
-        boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, x, y, w, 18);
+                               int mouseX, int mouseY, boolean inBody, Runnable action) {
+        boolean hover = inBody && LunyiPlannerPalette.inRect(mouseX, mouseY, x, y, w, 18);
         LunyiPlannerPalette.drawSoftButton(g, font, x, y, w, 18, label, hover, false, true);
         buttons.add(new Btn(x, y, w, 18, action));
     }
@@ -209,10 +216,12 @@ public final class NodeInspectorPanel {
                 return true;
             }
         }
-        for (Btn b : buttons) {
-            if (LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
-                b.action().run();
-                return true;
+        if (my >= y + 22 && my < y + h) {
+            for (Btn b : buttons) {
+                if (LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
+                    b.action().run();
+                    return true;
+                }
             }
         }
         return true; // 消费抽屉内点击避免穿透到后面画布

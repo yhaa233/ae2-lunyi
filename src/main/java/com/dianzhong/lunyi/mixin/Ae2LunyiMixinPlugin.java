@@ -93,6 +93,13 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
             LoadingModList mods = FMLLoader.getLoadingModList();
             return mods != null && mods.getModFileById("ae2") != null && mods.getModFileById("ae2lt") == null;
         }
+        if (mixinClassName.equals("com.dianzhong.lunyi.mixin.EaepNetworkItemCacheMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.EaepCraftableKeyResolverMixin")) {
+            LoadingModList mods = FMLLoader.getLoadingModList();
+            return mods != null
+                    && mods.getModFileById("ae2") != null
+                    && mods.getModFileById("extendedae_plus") != null;
+        }
         if (mixinClassName.equals("com.dianzhong.lunyi.mixin.GalaxyBigAmountScreenMixin")) {
             LoadingModList mods = FMLLoader.getLoadingModList();
             return mods != null && mods.getModFileById("ae2") != null;

@@ -20,15 +20,19 @@ import java.util.function.Consumer;
 public final class LoopsDiagnosticsView {
     private CraftTreeSnapshot snapshot;
     private final Consumer<TreeNode> onSelectNode;
+    private final Consumer<String> onToast;
     private int scrollY = 0;
     private int contentHeight = 0;
 
     private record RowClick(int x, int y, int w, int h, TreeNode node) {}
+    private record ActionBtn(int x, int y, int w, int h, Runnable action) {}
     private final List<RowClick> rowClicks = new ArrayList<>();
+    private final List<ActionBtn> actionBtns = new ArrayList<>();
 
-    public LoopsDiagnosticsView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode) {
+    public LoopsDiagnosticsView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode, Consumer<String> onToast) {
         this.snapshot = snapshot;
         this.onSelectNode = onSelectNode;
+        this.onToast = onToast;
     }
 
     public void setSnapshot(CraftTreeSnapshot snapshot) {
@@ -38,6 +42,7 @@ public final class LoopsDiagnosticsView {
 
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
         rowClicks.clear();
+        actionBtns.clear();
         g.fill(x, y, x + w, y + h, LunyiPlannerPalette.CANVAS_BG);
 
         List<TreeNode> errors = new ArrayList<>();
@@ -59,9 +64,29 @@ public final class LoopsDiagnosticsView {
         g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, issueCount > 0 ? 0xFFEA580C : 0xFF2F9E67);
         g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8, issueCount > 0 ? 0xFFC2410C : 0xFF1D7A4E, false);
         String issueBadge = issueCount > 0 ? (issueCount + " 项需要处理") : "全部正常";
-        LunyiPlannerPalette.drawPill(g, font, x + pad + innerW - font.width(issueBadge) - 16, curY + 6,
+        int badgeX = x + pad + innerW - font.width(issueBadge) - 16;
+        LunyiPlannerPalette.drawPill(g, font, badgeX, curY + 6,
                 issueBadge, issueCount > 0 ? 0xFFFEE2E2 : 0xFFDCFCE7,
                 issueCount > 0 ? 0xFFF8C2BE : 0xFFBFEBD3, issueCount > 0 ? 0xFFC0392B : 0xFF1D7A4E);
+        if (issueCount > 0 && PlannerJeiBridge.isAvailable()) {
+            String bmLbl = "★ 缺料加书签";
+            int bmw = font.width(bmLbl) + 10;
+            int bmx = badgeX - bmw - 6;
+            if (bmx > x + pad + 115) {
+                boolean bmHov = mouseY >= y && mouseY < y + h
+                        && LunyiPlannerPalette.inRect(mouseX, mouseY, bmx, curY + 5, bmw, 15);
+                LunyiPlannerPalette.drawSoftButton(g, font, bmx, curY + 5, bmw, 15, bmLbl, bmHov, false, true);
+                List<appeng.api.stacks.AEKey> allIssues = new ArrayList<>(issueCount);
+                for (TreeNode err : errors) allIssues.add(err.key());
+                for (TreeNode miss : missing) allIssues.add(miss.key());
+                actionBtns.add(new ActionBtn(bmx, curY + 5, bmw, 15, () -> {
+                    int added = PlannerJeiBridge.bookmarkKeys(allIssues);
+                    onToast.accept(added > 0
+                            ? "已将 " + added + " 项缺料加入 JEI 书签"
+                            : "当前 JEI 版本暂不支持自动写入书签");
+                }));
+            }
+        }
 
         int ry = curY + 24;
         if (issueCount == 0) {
@@ -69,8 +94,9 @@ public final class LoopsDiagnosticsView {
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, "所有样板均已通过核验，且所需材料或无限元件全部充足。", innerW - 28),
                     x + pad + 14, ry + 5, 0xFF1D7A4E, false);
         } else {
+            boolean inVp = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
             for (TreeNode err : errors) {
-                boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
+                boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
                 LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 26,
                         0xFFFFF5F0, hov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFFBC4A8);
                 String name = err.key().getDisplayName().getString();
@@ -85,7 +111,7 @@ public final class LoopsDiagnosticsView {
                 ry += 30;
             }
             for (TreeNode miss : missing) {
-                boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
+                boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
                 LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 26,
                         0xFFFEF2F2, hov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFF8C2BE);
                 String name = miss.key().getDisplayName().getString();
@@ -169,8 +195,24 @@ public final class LoopsDiagnosticsView {
         LunyiPlannerPalette.drawScrollbar(g, x + w - 6, y + 4, h - 8, contentHeight, h, scrollY);
     }
 
+    public @org.jetbrains.annotations.Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
+        if (!LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return null;
+        for (RowClick rc : rowClicks) {
+            if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
+                return rc.node();
+            }
+        }
+        return null;
+    }
+
     public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
         if (button != 0 || !LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return false;
+        for (ActionBtn ab : actionBtns) {
+            if (LunyiPlannerPalette.inRect(mx, my, ab.x(), ab.y(), ab.w(), ab.h())) {
+                ab.action().run();
+                return true;
+            }
+        }
         for (RowClick rc : rowClicks) {
             if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
                 onSelectNode.accept(rc.node());

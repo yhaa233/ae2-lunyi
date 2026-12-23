@@ -25,16 +25,18 @@ public final class PatternIndex {
     public record Candidate(IPatternDetails pattern, AEKey output, long perCraftYield, boolean fromCore) {}
     private final Map<AEKey, List<Candidate>> index;
     private final Set<AEKey> confirmed;
+    private final boolean allowPrimarySubstitution;
 
-    private PatternIndex(Map<AEKey, List<Candidate>> index, Set<AEKey> confirmed) {
+    private PatternIndex(Map<AEKey, List<Candidate>> index, Set<AEKey> confirmed, boolean allowPrimarySubstitution) {
         this.index = Map.copyOf(index);
         this.confirmed = confirmed;
+        this.allowPrimarySubstitution = allowPrimarySubstitution;
     }
 
     public static PatternIndex ofCandidates(Map<AEKey, List<Candidate>> candidates) {
         Map<AEKey, List<Candidate>> copy = new LinkedHashMap<>(candidates.size() * 2);
         candidates.forEach((k, v) -> copy.put(k, List.copyOf(v)));
-        return new PatternIndex(copy, Set.of());
+        return new PatternIndex(copy, Set.of(), false);
     }
 
     /** Build a PatternIndex directly from a collection of decoded patterns (e.g. Wheelchair terminal). */
@@ -52,14 +54,18 @@ public final class PatternIndex {
     }
 
     @Nullable GenericStack selectInput(GenericStack[] options) {
+        if (options.length == 0) return null;
         if (options.length == 1) return options[0];
-        GenericStack selected = null;
-        for (var option : options) {
-            if (!confirmed.contains(option.what())) continue;
-            if (selected != null && !selected.equals(option)) return null;
-            selected = option;
+        if (!confirmed.isEmpty()) {
+            GenericStack selected = null;
+            for (var option : options) {
+                if (!confirmed.contains(option.what())) continue;
+                if (selected != null && !selected.equals(option)) return null;
+                selected = option;
+            }
+            return selected;
         }
-        return selected;
+        return allowPrimarySubstitution ? options[0] : null;
     }
 
     private static PatternIndex ofPatterns(Iterable<IPatternDetails> patterns, Set<AEKey> confirmed) {
@@ -76,9 +82,83 @@ public final class PatternIndex {
             candidates.computeIfAbsent(primary.what(), ignored -> new ArrayList<>())
                     .add(new Candidate(pattern, primary.what(), primary.amount(), true));
         }
-        addSecondaryOutputs(unique, candidates, false);
+        addSecondaryOutputs(unique, candidates, false, null);
         candidates.replaceAll((key, list) -> List.copyOf(list));
-        return new PatternIndex(candidates, confirmed);
+        return new PatternIndex(candidates, confirmed, false);
+    }
+
+    /**
+     * 为交互式规划器构建覆盖全网可达样板的混合索引：
+     * <ul>
+     *   <li>同时收录轮椅/星渊仪本地样板（{@code fromCore = true}）与外部 AE2 样板供应器样板（{@code fromCore = false}），
+     *       解决“主产物在星渊仪、子原料在扩展/过载样板供应器或双星调度中枢”时子样板不可见的问题；</li>
+     *   <li>同一产物优先排序本地轮椅样板，再回退到外部样板；</li>
+     *   <li>允许启用替换（Substitution）的工作台样板按主编码原料展开规划树。</li>
+     * </ul>
+     */
+    public static @Nullable PatternIndex fromGridAllReachable(IGrid grid, CraftingService service, AEKey target) {
+        if (grid == null || service == null || target == null) return null;
+        List<IPatternDetails> localPatterns = new ArrayList<>();
+        List<IPatternDetails> externalPatterns = new ArrayList<>();
+        Set<IPatternDetails> seenPatterns = new LinkedHashSet<>();
+        Map<IPatternDetails, Boolean> coreFlags = new LinkedHashMap<>();
+        Set<AEKey> visitedKeys = new LinkedHashSet<>();
+        java.util.Deque<AEKey> queue = new java.util.ArrayDeque<>();
+        visitedKeys.add(target);
+        queue.add(target);
+        int maxKeys = 4096;
+
+        while (!queue.isEmpty() && visitedKeys.size() <= maxKeys) {
+            AEKey cur = queue.poll();
+            var patterns = service.getCraftingFor(cur);
+            if (patterns == null || patterns.isEmpty()) continue;
+            for (IPatternDetails pattern : patterns) {
+                if (pattern == null || !seenPatterns.add(pattern)) continue;
+                var outputs = pattern.getOutputs();
+                if (outputs.isEmpty()) continue;
+                boolean local = false;
+                var providers = service.getProviders(pattern);
+                if (providers != null) {
+                    for (ICraftingProvider provider : providers) {
+                        if (isLocalProvider(provider)) {
+                            local = true;
+                            break;
+                        }
+                    }
+                }
+                coreFlags.put(pattern, local);
+                if (local) {
+                    localPatterns.add(pattern);
+                } else {
+                    externalPatterns.add(pattern);
+                }
+                for (var input : pattern.getInputs()) {
+                    GenericStack[] possible = input.getPossibleInputs();
+                    if (possible.length > 0 && possible[0] != null && possible[0].what() != null
+                            && visitedKeys.size() < maxKeys && visitedKeys.add(possible[0].what())) {
+                        queue.add(possible[0].what());
+                    }
+                }
+            }
+        }
+        if (localPatterns.isEmpty() && externalPatterns.isEmpty()) return null;
+
+        List<IPatternDetails> ordered = new ArrayList<>(localPatterns.size() + externalPatterns.size());
+        ordered.addAll(localPatterns);
+        ordered.addAll(externalPatterns);
+
+        Map<AEKey, List<Candidate>> candidates = new LinkedHashMap<>();
+        for (IPatternDetails pattern : ordered) {
+            var outputs = pattern.getOutputs();
+            if (outputs.isEmpty()) continue;
+            var primary = outputs.getFirst();
+            boolean fromCore = Boolean.TRUE.equals(coreFlags.get(pattern));
+            candidates.computeIfAbsent(primary.what(), ignored -> new ArrayList<>())
+                    .add(new Candidate(pattern, primary.what(), primary.amount(), fromCore));
+        }
+        addSecondaryOutputs(ordered, candidates, false, coreFlags);
+        candidates.replaceAll((key, list) -> List.copyOf(list));
+        return new PatternIndex(candidates, Set.of(), true);
     }
 
     /**
@@ -200,7 +280,7 @@ public final class PatternIndex {
         }
         // Index secondary outputs only when no primary pattern already produces that item,
         // so byproduct-returning patterns do not conflict with dedicated seed recipes.
-        if (!addSecondaryOutputs(patterns, candidates, true)) {
+        if (!addSecondaryOutputs(patterns, candidates, true, null)) {
             return null;
         }
         return candidates.containsKey(plan.finalOutput().what()) ? ofCandidates(candidates) : null;
@@ -273,17 +353,19 @@ public final class PatternIndex {
 
     private static boolean addSecondaryOutputs(List<IPatternDetails> patterns,
                                                Map<AEKey, List<Candidate>> candidates,
-                                               boolean rejectDuplicateSecondary) {
+                                               boolean rejectDuplicateSecondary,
+                                               @Nullable Map<IPatternDetails, Boolean> coreFlags) {
         Map<AEKey, List<Candidate>> secondary = new LinkedHashMap<>();
         for (var pattern : patterns) {
             var outputs = pattern.getOutputs();
             var primaryKey = outputs.getFirst().what();
+            boolean fromCore = coreFlags == null || Boolean.TRUE.equals(coreFlags.get(pattern));
             for (int i = 1; i < outputs.size(); i++) {
                 var output = outputs.get(i);
                 if (output.what().equals(primaryKey) || candidates.containsKey(output.what())) continue;
                 var list = secondary.computeIfAbsent(output.what(), ignored -> new ArrayList<>());
                 if (rejectDuplicateSecondary && !list.isEmpty()) return false;
-                list.add(new Candidate(pattern, output.what(), output.amount(), true));
+                list.add(new Candidate(pattern, output.what(), output.amount(), fromCore));
             }
         }
         candidates.putAll(secondary);
@@ -296,6 +378,32 @@ public final class PatternIndex {
 
     public boolean containsOutput(AEKey key) {
         return !forOutput(key).isEmpty();
+    }
+
+    public boolean hasCoreOutput(AEKey key) {
+        for (Candidate c : forOutput(key)) {
+            if (c.fromCore()) return true;
+        }
+        return false;
+    }
+
+    public boolean isFromCorePattern(@Nullable IPatternDetails pattern) {
+        if (pattern == null) return false;
+        for (List<Candidate> list : index.values()) {
+            for (Candidate c : list) {
+                if (c.pattern().equals(pattern)) {
+                    return c.fromCore();
+                }
+            }
+        }
+        return false;
+    }
+
+    public boolean allFromCore(Iterable<IPatternDetails> patterns) {
+        for (IPatternDetails p : patterns) {
+            if (!isFromCorePattern(p)) return false;
+        }
+        return true;
     }
 
     /**

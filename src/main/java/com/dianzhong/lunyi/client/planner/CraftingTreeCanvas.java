@@ -283,7 +283,7 @@ public final class CraftingTreeCanvas {
             fx += bw + 4;
         }
 
-        // 右侧视图控制按钮（简洁居中 / 缩放 / 展开折叠）
+        // 右侧视图控制按钮（简洁居中 / 缩放 / 展开折叠 / 一键缺料加书签）
         int rx = x + w - 8;
         rx = addRightToolBtn(g, font, rx, y + 4, "居中", false, mouseX, mouseY, () -> resetView(w), "居中并重置缩放");
         rx = addRightToolBtn(g, font, rx, y + 4, "+", false, mouseX, mouseY, () -> adjustZoom(0.15F, w * 0.5F, (h - TOOLBAR_H) * 0.5F), "放大画布");
@@ -294,7 +294,16 @@ public final class CraftingTreeCanvas {
             g.drawString(font, zoomTxt, rx + 3, y + 8, LunyiPlannerPalette.TEXT_SECONDARY, false);
         }
         rx = addRightToolBtn(g, font, rx, y + 4, "-", false, mouseX, mouseY, () -> adjustZoom(-0.15F, w * 0.5F, (h - TOOLBAR_H) * 0.5F), "缩小画布");
-        addRightToolBtn(g, font, rx, y + 4, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false, mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
+        rx = addRightToolBtn(g, font, rx, y + 4, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false, mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
+        List<appeng.api.stacks.AEKey> missingKeys = collectMissingKeys();
+        if (PlannerJeiBridge.isAvailable() && !missingKeys.isEmpty() && rx - (font.width("★ 缺料加书签") + 12) > fx + 4) {
+            addRightToolBtn(g, font, rx, y + 4, "★ 缺料加书签", false, mouseX, mouseY, () -> {
+                int added = PlannerJeiBridge.bookmarkKeys(missingKeys);
+                onToast.accept(added > 0
+                        ? "已将 " + added + " 项缺料加入 JEI 书签"
+                        : "当前 JEI 版本暂不支持自动写入书签");
+            }, "将全部缺失/异常材料加入 JEI 书签（悬停节点按 A 也可单独加书签）");
+        }
 
         // 2. 交互画布区域（严格 enableScissor 裁剪，杜绝缩放溢出遮挡顶栏底栏）
         int vpY = y + TOOLBAR_H;
@@ -340,7 +349,9 @@ public final class CraftingTreeCanvas {
         g.pose().popPose();
         LunyiPlannerPalette.resetRenderState();
 
-        // 若有超大树折叠提示，在右上角显示温和提示胶囊
+        // 若有超大树折叠提示，在右上角显示温和提示胶囊（抬高 Z 层防止节点 3D 物品图标穿透）
+        g.pose().pushPose();
+        g.pose().translate(0.0F, 0.0F, 200.0F);
         if (snapshot.collapsedLeafCount() > 0) {
             String note = "已自动折叠 " + snapshot.collapsedLeafCount() + " 个深层叶子以保持流畅";
             int nw = font.width(note) + 12;
@@ -350,6 +361,7 @@ public final class CraftingTreeCanvas {
 
         // 左下角悬浮图例胶囊
         renderLegend(g, font, x + 6, vpY + vpH - 18, w - 12);
+        g.pose().popPose();
         g.disableScissor();
     }
 
@@ -592,6 +604,33 @@ public final class CraftingTreeCanvas {
         }
         adjustZoom(dy > 0 ? 0.10F : -0.10F, (float) (mx - x), (float) (my - vpY));
         return true;
+    }
+
+    private List<appeng.api.stacks.AEKey> collectMissingKeys() {
+        List<appeng.api.stacks.AEKey> keys = new ArrayList<>();
+        for (TreeNode n : snapshot.nodes()) {
+            if (n.status() == NodeStatus.MISSING || n.status() == NodeStatus.ERROR) {
+                keys.add(n.key());
+            }
+        }
+        return keys;
+    }
+
+    public @Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
+        int vpY = y + TOOLBAR_H;
+        int vpH = h - TOOLBAR_H;
+        if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) {
+            return null;
+        }
+        float lx = (float) ((mx - x - panX) / zoom);
+        float ly = (float) ((my - vpY - panY) / zoom);
+        for (int i = placedNodes.size() - 1; i >= 0; i--) {
+            PlacedNode pn = placedNodes.get(i);
+            if (lx >= pn.x() && lx <= pn.x() + pn.w() && ly >= pn.y() && ly <= pn.y() + pn.h()) {
+                return pn.node();
+            }
+        }
+        return null;
     }
 
     public @Nullable String hoveredTooltip(int mx, int my) {

@@ -143,10 +143,20 @@ public final class LunyiPlannerSessionManager {
             if (!candidates.isEmpty()) {
                 var first = candidates.get(0);
                 yieldPerCraft = Math.max(1L, first.perCraftYield());
-                RecipeValidator.Check chk = RecipeValidator.check(level, first.pattern());
-                if (chk != RecipeValidator.Check.OK) {
-                    validationCode = chk.name();
-                    validationNote = PlannerDiagnostics.humanizeReason(chk.name());
+                if (first.fromCore()) {
+                    RecipeValidator.Check chk = RecipeValidator.check(level, first.pattern());
+                    if (chk != RecipeValidator.Check.OK) {
+                        validationCode = chk.name();
+                        validationNote = PlannerDiagnostics.humanizeReason(chk.name());
+                    }
+                } else {
+                    providerLoc = "外部机器样板供应器";
+                    if (RecipeValidator.hasLockedResearchOutput(level, first.pattern())) {
+                        validationCode = "FORGED";
+                        validationNote = "该物品尚未解锁星渊仪研究门控";
+                    } else {
+                        validationNote = "该物品由外部机器提供，下单时将自动交给 AE2 合成核心调度";
+                    }
                 }
             }
         } else if (!service.getCraftingFor(targetKey).isEmpty()) {
@@ -230,10 +240,8 @@ public final class LunyiPlannerSessionManager {
             return;
         }
 
-        PatternIndex coreIndex = PatternIndex.fromGridCoreProviders(grid, service);
-        PatternIndex fullIndex = buildReachableIndex(grid, service, targetKey);
-        boolean pureLunyi = coreIndex != null && coreIndex.containsOutput(targetKey);
-        PatternIndex effectiveIndex = pureLunyi ? coreIndex : fullIndex;
+        PatternIndex effectiveIndex = buildReachableIndex(grid, service, targetKey);
+        boolean targetHasCore = effectiveIndex != null && effectiveIndex.hasCoreOutput(targetKey);
 
         Map<String, ICraftingCPU> cpuMap = new LinkedHashMap<>();
         List<CraftTreeSnapshot.CpuOption> cpuOptions = collectCpuOptions(grid, service, cpuMap);
@@ -271,7 +279,7 @@ public final class LunyiPlannerSessionManager {
             CraftPlanner2.PlanHugeWithTreeResult res = CraftPlanner2.planHugeWithTree(
                     planId, targetStack, requestedAmount, netAmount, wrappedStock,
                     effectiveIndex, level, CraftPlanner2.DEFAULT_NODE_LIMIT,
-                    !pureLunyi, hostLabel, cpuOptions);
+                    !targetHasCore, hostLabel, cpuOptions);
 
             if (craftLessOnMissing && !res.plan().success()
                     && res.plan().errors().isEmpty()
@@ -281,10 +289,13 @@ public final class LunyiPlannerSessionManager {
                 res = CraftPlanner2.planHugeWithTree(
                         planId, reducedStack, requestedAmount, reduced, wrappedStock,
                         effectiveIndex, level, CraftPlanner2.DEFAULT_NODE_LIMIT,
-                        !pureLunyi, hostLabel, cpuOptions);
+                        !targetHasCore, hostLabel, cpuOptions);
             }
 
             final CraftPlanner2.PlanHugeWithTreeResult finalRes = res;
+            boolean pureLunyi = !finalRes.plan().patternCrafts().isEmpty()
+                    ? effectiveIndex.allFromCore(finalRes.plan().patternCrafts().keySet())
+                    : targetHasCore;
             PlanSession session = new PlanSession(
                     planId, player.getUUID(), grid, targetKey, requestedAmount,
                     finalRes.snapshot().netCraftAmount(), finalRes.plan(), finalRes.snapshot(),
@@ -378,8 +389,10 @@ public final class LunyiPlannerSessionManager {
 
         // 回退至标准 AE2 CraftingService 提交路径（支持普通 AE2 CPU 与外部机器）
         if (!session.netCraftAmount().fitsUnsignedPositiveLong()) {
-            PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(
-                    false, false, "该订单数量超出普通 AE2 核心上限，请改选「星渊仪无限核」或「轮椅合成核心」执行。"));
+            String msg = session.pureLunyiExecutable()
+                    ? "该订单数量超出普通 AE2 核心上限，请改选「星渊仪无限核」或「轮椅合成核心」执行。"
+                    : "该订单包含外部样板供应器，单次下单数量不能超过 9.2E（请调小数量或将相关样板放入星渊仪/轮椅核心）。";
+            PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(false, false, msg));
             return;
         }
         try {
@@ -489,30 +502,7 @@ public final class LunyiPlannerSessionManager {
     }
 
     private static @Nullable PatternIndex buildReachableIndex(IGrid grid, CraftingService service, AEKey target) {
-        PatternIndex local = PatternIndex.fromGridLocalReachable(grid, service, target);
-        if (local != null && local.containsOutput(target)) {
-            return local;
-        }
-        List<IPatternDetails> collected = new ArrayList<>();
-        Set<IPatternDetails> seen = new LinkedHashSet<>();
-        Set<AEKey> visited = new LinkedHashSet<>();
-        Deque<AEKey> queue = new ArrayDeque<>();
-        visited.add(target);
-        queue.add(target);
-        while (!queue.isEmpty() && visited.size() < 4096) {
-            AEKey cur = queue.poll();
-            for (IPatternDetails pat : service.getCraftingFor(cur)) {
-                if (pat == null || !seen.add(pat)) continue;
-                collected.add(pat);
-                for (var input : pat.getInputs()) {
-                    var possible = input.getPossibleInputs();
-                    if (possible.length > 0 && visited.size() < 4096 && visited.add(possible[0].what())) {
-                        queue.add(possible[0].what());
-                    }
-                }
-            }
-        }
-        return collected.isEmpty() ? null : PatternIndex.ofPatterns(collected);
+        return PatternIndex.fromGridAllReachable(grid, service, target);
     }
 
     private static String describeHost(IGrid grid) {
