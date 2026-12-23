@@ -16,7 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 public record ScepterCreationConfigPayload(
         boolean offhand,
         int authorityId,
-        List<String> summonEntities,
+        List<GoldenScepterItem.SummonEntry> summonEntries,
         List<GoldenScepterItem.EffectEntry> effects,
         String structureId,
         int magicSubModeId,
@@ -32,9 +32,11 @@ public record ScepterCreationConfigPayload(
             boolean offhand = buf.readBoolean();
             int authorityId = buf.readByte();
             int entityCount = Math.max(0, Math.min(ByteBufCodecs.VAR_INT.decode(buf), GoldenScepterItem.MAX_MULTI_SELECT));
-            List<String> entities = new ArrayList<>(entityCount);
+            List<GoldenScepterItem.SummonEntry> entities = new ArrayList<>(entityCount);
             for (int i = 0; i < entityCount; i++) {
-                entities.add(ByteBufCodecs.STRING_UTF8.decode(buf));
+                String id = ByteBufCodecs.STRING_UTF8.decode(buf);
+                String nbt = ByteBufCodecs.STRING_UTF8.decode(buf);
+                entities.add(new GoldenScepterItem.SummonEntry(id, nbt));
             }
             int effectCount = Math.max(0, Math.min(ByteBufCodecs.VAR_INT.decode(buf), GoldenScepterItem.MAX_MULTI_SELECT));
             List<GoldenScepterItem.EffectEntry> effects = new ArrayList<>(effectCount);
@@ -62,11 +64,13 @@ public record ScepterCreationConfigPayload(
         public void encode(ByteBuf buf, ScepterCreationConfigPayload value) {
             buf.writeBoolean(value.offhand);
             buf.writeByte(value.authorityId);
-            List<String> entities = value.summonEntities == null ? List.of() : value.summonEntities;
+            List<GoldenScepterItem.SummonEntry> entities = value.summonEntries == null ? List.of() : value.summonEntries;
             int eCount = Math.min(entities.size(), GoldenScepterItem.MAX_MULTI_SELECT);
             ByteBufCodecs.VAR_INT.encode(buf, eCount);
             for (int i = 0; i < eCount; i++) {
-                ByteBufCodecs.STRING_UTF8.encode(buf, entities.get(i));
+                var e = entities.get(i);
+                ByteBufCodecs.STRING_UTF8.encode(buf, e.entityId());
+                ByteBufCodecs.STRING_UTF8.encode(buf, e.nbtSnbt());
             }
             List<GoldenScepterItem.EffectEntry> effects = value.effects == null ? List.of() : value.effects;
             int fCount = Math.min(effects.size(), GoldenScepterItem.MAX_MULTI_SELECT);
@@ -94,7 +98,7 @@ public record ScepterCreationConfigPayload(
         return new ScepterCreationConfigPayload(
                 offhand,
                 s.activeAuthority().id,
-                s.summonEntities(),
+                s.summonEntries(),
                 s.effects(),
                 s.structureId(),
                 s.magicSubMode().id,
@@ -104,7 +108,7 @@ public record ScepterCreationConfigPayload(
     public GoldenScepterItem.CreationSettings toSettings() {
         return new GoldenScepterItem.CreationSettings(
                 GoldenScepterItem.CreationAuthority.byId(authorityId),
-                summonEntities,
+                summonEntries,
                 effects,
                 structureId,
                 GoldenScepterItem.MagicSubMode.byId(magicSubModeId),

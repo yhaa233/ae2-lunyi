@@ -322,4 +322,47 @@ class StructurePreviewWorldTest {
         assertTrue(blocks.stream().filter(b -> !b.state().isAir()).count() > 2048);
         verify(level, never()).setBlock(any(), any(), anyInt());
     }
+
+    @Test
+    void prismImpactProjectsCraterAndCentralLootChestInPreviewWorld() throws Exception {
+        var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        var biomes = new net.minecraft.core.MappedRegistry<>(net.minecraft.core.registries.Registries.BIOME, com.mojang.serialization.Lifecycle.stable());
+        var plains = biomes.register(net.minecraft.world.level.biome.Biomes.PLAINS,
+                mock(net.minecraft.world.level.biome.Biome.class), net.minecraft.core.RegistrationInfo.BUILT_IN);
+        biomes.freeze();
+        biomes.bindTags(java.util.Map.of(net.minecraft.tags.BiomeTags.IS_OVERWORLD, List.of(plains)));
+        var ops = net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE,
+                net.minecraft.core.HolderLookup.Provider.create(java.util.stream.Stream.of(biomes.asLookup())));
+        com.dianzhong.lunyi.world.PrismImpactStructure impact;
+        try (var in = getClass().getResourceAsStream("/data/ae2_lunyi/worldgen/structure/prism_impact.json")) {
+            assertNotNull(in);
+            var parsed = net.minecraft.world.level.levelgen.structure.Structure.DIRECT_CODEC
+                    .parse(ops, com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)))
+                    .getOrThrow();
+            impact = assertInstanceOf(com.dianzhong.lunyi.world.PrismImpactStructure.class, parsed);
+        }
+
+        var level = mock(ServerLevel.class, RETURNS_DEEP_STUBS);
+        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.NETHER);
+        when(level.getMinBuildHeight()).thenReturn(-64);
+        when(level.getMaxBuildHeight()).thenReturn(320);
+        when(level.getSeaLevel()).thenReturn(63);
+        when(level.getSeed()).thenReturn(2026L);
+        when(level.registryAccess()).thenReturn(registries);
+        when(level.getChunkSource().getChunkNow(anyInt(), anyInt())).thenReturn(null);
+
+        var start = impact.createSummonStart(level, new ChunkPos(0, 0));
+        assertTrue(start.isValid());
+        var world = new StructurePreviewWorld(level, 2026L);
+        var writes = world.project(start, new ChunkPos(0, 0));
+        var blueprint = CreationBlueprint.normalize(writes, world.saveBlockEntities(), world.entities, world.markers);
+
+        assertNotNull(blueprint);
+        assertTrue(blueprint.blocks().size() > 4000, "Crater blueprint should contain thousands of blocks");
+        assertFalse(blueprint.air().isEmpty(), "Crater blueprint should carve bowl and interior chamber air");
+        assertEquals(1, blueprint.blocks().stream().filter(b -> b.state().is(Blocks.CHEST)).count());
+        assertTrue(blueprint.tags().values().stream()
+                .anyMatch(tag -> "ae2_lunyi:chests/prism_impact".equals(tag.getString("LootTable"))));
+        verify(level, never()).setBlock(any(), any(), anyInt());
+    }
 }

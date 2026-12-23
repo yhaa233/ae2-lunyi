@@ -12,20 +12,32 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForgeMod;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 坐在轮椅上或物品栏内持有「曜日」的玩家同样无敌：
@@ -92,6 +104,63 @@ public final class PlayerProtection {
                 || (entity instanceof Player player && isProtected(player));
     }
 
+    /** 判断实体是否为敌对生物（实现 Enemy 或分类为 MONSTER）。 */
+    public static boolean isHostileMob(@Nullable Entity entity) {
+        if (!(entity instanceof LivingEntity living) || entity instanceof Player) {
+            return false;
+        }
+        if (living instanceof Enemy) {
+            return true;
+        }
+        EntityType<?> type = living.getType();
+        return type != null && type.getCategory() == MobCategory.MONSTER;
+    }
+
+    /** 玩家物品栏或快捷栏中存在世界权柄时，所有敌对生物不得对该玩家产生仇恨。 */
+    public static boolean shouldPreventHostileAggro(@Nullable Entity attacker, @Nullable Entity target) {
+        return target instanceof Player player
+                && hasGoldenScepter(player)
+                && isHostileMob(attacker);
+    }
+
+    /** 清除附近敌对生物已锁定到持有世界权柄玩家的仇恨与激怒状态。 */
+    public static void clearHostileAggroAround(Player player) {
+        if (player.level().isClientSide() || !hasGoldenScepter(player)) {
+            return;
+        }
+        UUID playerId = player.getUUID();
+        List<Mob> nearby = player.level().getEntitiesOfClass(
+                Mob.class,
+                player.getBoundingBox().inflate(64.0D),
+                mob -> mob.isAlive() && isHostileMob(mob));
+        for (Mob mob : nearby) {
+            boolean hadTarget = mob.getTarget() == player;
+            if (hadTarget) {
+                mob.setTarget(null);
+            }
+            if (mob instanceof NeutralMob neutral && playerId.equals(neutral.getPersistentAngerTarget())) {
+                neutral.stopBeingAngry();
+            }
+            if (mob instanceof Warden warden) {
+                warden.clearAnger(player);
+            }
+            var brain = mob.getBrain();
+            if (brain != null) {
+                if (brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
+                        && brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) == player) {
+                    brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+                }
+                if (brain.hasMemoryValue(MemoryModuleType.ANGRY_AT)
+                        && playerId.equals(brain.getMemory(MemoryModuleType.ANGRY_AT).orElse(null))) {
+                    brain.eraseMemory(MemoryModuleType.ANGRY_AT);
+                }
+            }
+            if (mob instanceof Creeper creeper && creeper.getSwellDir() > 0 && (hadTarget || creeper.getTarget() == null)) {
+                creeper.setSwellDir(-1);
+            }
+        }
+    }
+
     /** 清除玩家身上的所有负面效果。 */
     public static void clearHarmfulEffects(Player player) {
         List<Holder<MobEffect>> harmful = null;
@@ -127,6 +196,16 @@ public final class PlayerProtection {
         player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,
                 WheelchairEntity.NIGHT_VISION_DURATION_TICKS, 0,
                 false, false, true));
+    }
+
+    @SubscribeEvent
+    static void onLivingChangeTarget(LivingChangeTargetEvent event) {
+        if (shouldPreventHostileAggro(event.getEntity(), event.getNewAboutToBeSetTarget())) {
+            event.setCanceled(true);
+            if (event.getEntity() instanceof Mob mob && mob.getTarget() == event.getNewAboutToBeSetTarget()) {
+                mob.setTarget(null);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -173,6 +252,9 @@ public final class PlayerProtection {
             return;
         }
         syncFlight(player);
+        if (player.tickCount % 10 == 0 && hasGoldenScepter(player)) {
+            clearHostileAggroAround(player);
+        }
         if (isRidingWheelchair(player) || !hasProtectiveRelic(player)) {
             return;
         }

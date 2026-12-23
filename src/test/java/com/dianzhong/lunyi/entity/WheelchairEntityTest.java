@@ -21,6 +21,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import org.junit.jupiter.api.Test;
@@ -151,6 +152,62 @@ class WheelchairEntityTest {
 
         PlayerProtection.applyProtectionBuffs(carrier);
         verify(carrier, times(5)).addEffect(any(MobEffectInstance.class));
+    }
+
+    @Test
+    void carryingGoldenScepterInHotbarOrInventorySuppressesHostileAggro() throws Exception {
+        Player hotbarCarrier = mock(Player.class);
+        Inventory hotbarInv = mock(Inventory.class);
+        when(hotbarInv.getContainerSize()).thenReturn(36);
+        when(hotbarInv.getItem(anyInt())).thenReturn(ItemStack.EMPTY);
+        when(hotbarInv.getItem(0)).thenReturn(new ItemStack(ModItems.GOLDEN_SCEPTER.get()));
+        when(hotbarCarrier.getInventory()).thenReturn(hotbarInv);
+
+        Player bagCarrier = mock(Player.class);
+        Inventory bagInv = mock(Inventory.class);
+        when(bagInv.getContainerSize()).thenReturn(36);
+        when(bagInv.getItem(anyInt())).thenReturn(ItemStack.EMPTY);
+        when(bagInv.getItem(22)).thenReturn(new ItemStack(ModItems.GOLDEN_SCEPTER.get()));
+        when(bagCarrier.getInventory()).thenReturn(bagInv);
+
+        Player yaoriOnly = mock(Player.class);
+        Inventory yaoriInv = mock(Inventory.class);
+        when(yaoriInv.getContainerSize()).thenReturn(36);
+        when(yaoriInv.getItem(anyInt())).thenReturn(ItemStack.EMPTY);
+        when(yaoriInv.getItem(0)).thenReturn(new ItemStack(ModItems.YAORI.get()));
+        when(yaoriOnly.getInventory()).thenReturn(yaoriInv);
+
+        Player plainPlayer = mock(Player.class);
+
+        Zombie zombie = mock(Zombie.class);
+        doReturn(net.minecraft.world.entity.EntityType.ZOMBIE).when(zombie).getType();
+        net.minecraft.world.entity.animal.Cow cow = mock(net.minecraft.world.entity.animal.Cow.class);
+        doReturn(net.minecraft.world.entity.EntityType.COW).when(cow).getType();
+
+        assertTrue(PlayerProtection.isHostileMob(zombie));
+        assertFalse(PlayerProtection.isHostileMob(cow));
+        assertFalse(PlayerProtection.isHostileMob(plainPlayer));
+
+        assertTrue(PlayerProtection.shouldPreventHostileAggro(zombie, hotbarCarrier));
+        assertTrue(PlayerProtection.shouldPreventHostileAggro(zombie, bagCarrier));
+        assertFalse(PlayerProtection.shouldPreventHostileAggro(zombie, yaoriOnly));
+        assertFalse(PlayerProtection.shouldPreventHostileAggro(zombie, plainPlayer));
+        assertFalse(PlayerProtection.shouldPreventHostileAggro(cow, hotbarCarrier));
+
+        Method onChangeTarget = PlayerProtection.class.getDeclaredMethod("onLivingChangeTarget", LivingChangeTargetEvent.class);
+        onChangeTarget.setAccessible(true);
+
+        var blockedEvent = new LivingChangeTargetEvent(zombie, hotbarCarrier, LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
+        onChangeTarget.invoke(null, blockedEvent);
+        assertTrue(blockedEvent.isCanceled());
+
+        var bagBlockedEvent = new LivingChangeTargetEvent(zombie, bagCarrier, LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
+        onChangeTarget.invoke(null, bagBlockedEvent);
+        assertTrue(bagBlockedEvent.isCanceled());
+
+        var allowedEvent = new LivingChangeTargetEvent(zombie, plainPlayer, LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
+        onChangeTarget.invoke(null, allowedEvent);
+        assertFalse(allowedEvent.isCanceled());
     }
 
     @Test

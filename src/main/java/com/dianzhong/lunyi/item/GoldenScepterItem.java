@@ -5,6 +5,7 @@ import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
 import com.dianzhong.lunyi.network.YaoriSlashPayload;
 import com.dianzhong.lunyi.registry.ModItems;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,6 +28,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -139,6 +142,8 @@ public class GoldenScepterItem extends PickaxeItem {
     private static final String TAG_CREATION_AUTH = "authority";
     private static final String TAG_CREATION_ENTITY = "entity_id";
     private static final String TAG_CREATION_ENTITIES = "entities";
+    private static final String TAG_CREATION_ENTITY_ENTRIES = "entity_entries";
+    private static final String TAG_CREATION_ENTITY_NBT = "nbt";
     private static final String TAG_CREATION_EFFECT = "effect_id";
     private static final String TAG_CREATION_EFFECT_LVL = "effect_lvl";
     private static final String TAG_CREATION_EFFECT_DUR = "effect_dur";
@@ -169,6 +174,7 @@ public class GoldenScepterItem extends PickaxeItem {
     public static final int DEFAULT_EFFECT_DURATION_SEC = 180;
     public static final int INFINITE_EFFECT_DURATION_SEC = -1;
     public static final int MAX_MULTI_SELECT = 64;
+    public static final int MAX_ENTITY_NBT_LENGTH = 16384;
     /** 破坏权能选区长宽（X / Z）上限，高度（Y）不限。 */
     public static final int MAX_DESTRUCTION_SPAN_XZ = 1024;
     /** 时间权能选区上限：长 16 × 高 5 × 宽 16，默认 2048 倍加速。 */
@@ -182,6 +188,76 @@ public class GoldenScepterItem extends PickaxeItem {
     /** 空间权能选区上限：长 64 × 高 256 × 宽 64。 */
     public static final int MAX_SPACE_SPAN_XZ = 64;
     public static final int MAX_SPACE_SPAN_Y = 256;
+
+    private static final List<String> TRANSIENT_ENTITY_NBT_KEYS = List.of(
+            "id", "UUID", "Pos", "Motion", "Rotation", "Dimension",
+            "WorldUUIDLeast", "WorldUUIDMost", "PortalCooldown",
+            "FallDistance", "OnGround", "HurtTime", "HurtByTimestamp", "DeathTime",
+            "SleepingX", "SleepingY", "SleepingZ", "Leash", "leash", "Brain"
+    );
+
+    public record SummonEntry(String entityId, String nbtSnbt) {
+        public SummonEntry {
+            entityId = (entityId == null) ? "" : entityId.trim();
+            nbtSnbt = normalizeEntityNbt(nbtSnbt);
+        }
+
+        public SummonEntry(String entityId) {
+            this(entityId, "");
+        }
+
+        public boolean hasNbt() {
+            return !nbtSnbt.isEmpty();
+        }
+
+        public String uniqueKey() {
+            return hasNbt() ? entityId + "\0" + nbtSnbt : entityId;
+        }
+
+        public SummonEntry withNbt(String nextNbt) {
+            return new SummonEntry(entityId, nextNbt);
+        }
+
+        public static String normalizeEntityNbt(@Nullable String raw) {
+            if (raw == null) return "";
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty() || "{}".equals(trimmed)) return "";
+            if (trimmed.length() > MAX_ENTITY_NBT_LENGTH) {
+                trimmed = trimmed.substring(0, MAX_ENTITY_NBT_LENGTH);
+            }
+            return trimmed;
+        }
+
+        @Nullable
+        public static CompoundTag parseNbtOrNull(@Nullable String snbt) {
+            String clean = normalizeEntityNbt(snbt);
+            if (clean.isEmpty()) return null;
+            try {
+                return TagParser.parseTag(clean);
+            } catch (CommandSyntaxException ignored) {
+                return null;
+            }
+        }
+
+        public static boolean isValidNbtOrEmpty(@Nullable String snbt) {
+            String clean = normalizeEntityNbt(snbt);
+            return clean.isEmpty() || parseNbtOrNull(clean) != null;
+        }
+
+        public static CompoundTag sanitizeEntityNbt(CompoundTag raw) {
+            CompoundTag clean = raw.copy();
+            for (String key : TRANSIENT_ENTITY_NBT_KEYS) {
+                clean.remove(key);
+            }
+            return clean;
+        }
+
+        public static String captureEntityNbt(Entity entity) {
+            CompoundTag raw = entity.saveWithoutId(new CompoundTag());
+            CompoundTag clean = sanitizeEntityNbt(raw);
+            return clean.isEmpty() ? "" : normalizeEntityNbt(clean.toString());
+        }
+    }
 
     public record EffectEntry(String effectId, int level, int durationSeconds) {
         public EffectEntry {
@@ -243,7 +319,7 @@ public class GoldenScepterItem extends PickaxeItem {
 
     public record CreationSettings(
             CreationAuthority activeAuthority,
-            List<String> summonEntities,
+            List<SummonEntry> summonEntries,
             List<EffectEntry> effects,
             String structureId,
             MagicSubMode magicSubMode,
@@ -256,23 +332,35 @@ public class GoldenScepterItem extends PickaxeItem {
                                 List<String> summonEntities,
                                 List<EffectEntry> effects,
                                 String structureId) {
-            this(activeAuthority, summonEntities, effects, structureId, MagicSubMode.POTION, List.of());
+            this(activeAuthority, toSummonEntries(summonEntities), effects, structureId, MagicSubMode.POTION, List.of());
+        }
+
+        private static List<SummonEntry> toSummonEntries(@Nullable List<String> ids) {
+            if (ids == null || ids.isEmpty()) return List.of();
+            List<SummonEntry> out = new ArrayList<>(ids.size());
+            for (String raw : ids) {
+                if (raw == null) continue;
+                String trimmed = raw.trim();
+                if (!trimmed.isEmpty()) {
+                    out.add(new SummonEntry(trimmed, ""));
+                }
+            }
+            return out;
         }
 
         public CreationSettings {
             activeAuthority = (activeAuthority == null) ? CreationAuthority.LIFE : activeAuthority;
-            // 去重并限制上限
-            LinkedHashSet<String> cleanEntities = new LinkedHashSet<>();
-            if (summonEntities != null) {
-                for (String raw : summonEntities) {
-                    if (raw == null) continue;
-                    String s = raw.trim();
-                    if (!s.isEmpty() && cleanEntities.size() < MAX_MULTI_SELECT) {
-                        cleanEntities.add(s);
-                    }
+            // 去重（按生物 ID + NBT 区分，允许同一生物配置多种不同 NBT）并限制上限
+            Map<String, SummonEntry> cleanEntries = new LinkedHashMap<>();
+            if (summonEntries != null) {
+                for (SummonEntry entry : summonEntries) {
+                    if (entry == null || entry.entityId().isEmpty()) continue;
+                    String key = entry.uniqueKey();
+                    if (!cleanEntries.containsKey(key) && cleanEntries.size() >= MAX_MULTI_SELECT) continue;
+                    cleanEntries.put(key, entry);
                 }
             }
-            summonEntities = List.copyOf(cleanEntities);
+            summonEntries = List.copyOf(cleanEntries.values());
 
             Map<String, EffectEntry> cleanEffects = new LinkedHashMap<>();
             if (effects != null) {
@@ -297,26 +385,39 @@ public class GoldenScepterItem extends PickaxeItem {
             enchantments = List.copyOf(cleanEnchants.values());
         }
 
+        public List<String> summonEntities() {
+            if (summonEntries.isEmpty()) return List.of();
+            List<String> ids = new ArrayList<>(summonEntries.size());
+            for (SummonEntry entry : summonEntries) {
+                ids.add(entry.entityId());
+            }
+            return List.copyOf(ids);
+        }
+
         public CreationSettings withActiveAuthority(CreationAuthority auth) {
-            return new CreationSettings(auth, summonEntities, effects, structureId, magicSubMode, enchantments);
+            return new CreationSettings(auth, summonEntries, effects, structureId, magicSubMode, enchantments);
         }
 
         public CreationSettings withSummonEntities(List<String> ids) {
-            return new CreationSettings(CreationAuthority.LIFE, ids, effects, structureId, magicSubMode, enchantments);
+            return withSummonEntries(toSummonEntries(ids));
+        }
+
+        public CreationSettings withSummonEntries(List<SummonEntry> entries) {
+            return new CreationSettings(CreationAuthority.LIFE, entries, effects, structureId, magicSubMode, enchantments);
         }
 
         public CreationSettings withEffects(List<EffectEntry> list) {
-            return new CreationSettings(CreationAuthority.MAGIC, summonEntities, list, structureId, MagicSubMode.POTION, enchantments);
+            return new CreationSettings(CreationAuthority.MAGIC, summonEntries, list, structureId, MagicSubMode.POTION, enchantments);
         }
 
         public CreationSettings withMagicSelection(MagicSubMode mode,
                                                    List<EffectEntry> effectList,
                                                    List<EnchantEntry> enchantList) {
-            return new CreationSettings(CreationAuthority.MAGIC, summonEntities, effectList, structureId, mode, enchantList);
+            return new CreationSettings(CreationAuthority.MAGIC, summonEntries, effectList, structureId, mode, enchantList);
         }
 
         public CreationSettings withStructure(String id) {
-            return new CreationSettings(CreationAuthority.CREATION, summonEntities, effects, id, magicSubMode, enchantments);
+            return new CreationSettings(CreationAuthority.CREATION, summonEntries, effects, id, magicSubMode, enchantments);
         }
     }
 
@@ -1161,15 +1262,28 @@ public class GoldenScepterItem extends PickaxeItem {
         CompoundTag tag = root.getCompound(TAG_CREATION_ROOT);
         CreationAuthority auth = CreationAuthority.byId(tag.getInt(TAG_CREATION_AUTH));
 
-        List<String> entities = new ArrayList<>();
-        if (tag.contains(TAG_CREATION_ENTITIES, Tag.TAG_LIST)) {
+        List<SummonEntry> entities = new ArrayList<>();
+        if (tag.contains(TAG_CREATION_ENTITY_ENTRIES, Tag.TAG_LIST)) {
+            ListTag list = tag.getList(TAG_CREATION_ENTITY_ENTRIES, Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag item = list.getCompound(i);
+                String eid = item.getString(TAG_CREATION_ENTITY);
+                String nbt = item.getString(TAG_CREATION_ENTITY_NBT);
+                if (!eid.isEmpty()) {
+                    entities.add(new SummonEntry(eid, nbt));
+                }
+            }
+        } else if (tag.contains(TAG_CREATION_ENTITIES, Tag.TAG_LIST)) {
             ListTag list = tag.getList(TAG_CREATION_ENTITIES, Tag.TAG_STRING);
             for (int i = 0; i < list.size(); i++) {
-                entities.add(list.getString(i));
+                String eid = list.getString(i);
+                if (!eid.isEmpty()) {
+                    entities.add(new SummonEntry(eid, ""));
+                }
             }
         } else if (tag.contains(TAG_CREATION_ENTITY, Tag.TAG_STRING)) {
             String legacy = tag.getString(TAG_CREATION_ENTITY);
-            if (!legacy.isEmpty()) entities.add(legacy);
+            if (!legacy.isEmpty()) entities.add(new SummonEntry(legacy, ""));
         }
 
         List<EffectEntry> effects = new ArrayList<>();
@@ -1215,10 +1329,18 @@ public class GoldenScepterItem extends PickaxeItem {
             CompoundTag tag = new CompoundTag();
             tag.putInt(TAG_CREATION_AUTH, cs.activeAuthority().id);
 
+            ListTag entityEntryList = new ListTag();
             ListTag entityList = new ListTag();
-            for (String id : cs.summonEntities()) {
-                entityList.add(StringTag.valueOf(id));
+            for (SummonEntry entry : cs.summonEntries()) {
+                CompoundTag et = new CompoundTag();
+                et.putString(TAG_CREATION_ENTITY, entry.entityId());
+                if (entry.hasNbt()) {
+                    et.putString(TAG_CREATION_ENTITY_NBT, entry.nbtSnbt());
+                }
+                entityEntryList.add(et);
+                entityList.add(StringTag.valueOf(entry.entityId()));
             }
+            tag.put(TAG_CREATION_ENTITY_ENTRIES, entityEntryList);
             tag.put(TAG_CREATION_ENTITIES, entityList);
 
             ListTag effectList = new ListTag();
@@ -1357,10 +1479,9 @@ public class GoldenScepterItem extends PickaxeItem {
 
     // Older standalone packs also registered this blueprint as a jigsaw structure.
     private static final ResourceLocation PRISM_ASCENT = ResourceLocation.parse("ae2_lunyi:prism_ascent");
-    private static final ResourceLocation PRISM_IMPACT = ResourceLocation.parse("ae2_lunyi:prism_impact");
 
     private static boolean excludedStructure(ResourceLocation key) {
-        return PRISM_ASCENT.equals(key) || PRISM_IMPACT.equals(key);
+        return PRISM_ASCENT.equals(key);
     }
 
     /** 收集当前世界可由权杖召唤的结构 ID，按字母排序。 */
@@ -1670,6 +1791,33 @@ public class GoldenScepterItem extends PickaxeItem {
     private static InteractionResult handleCreationInteractEntity(ItemStack stack, Player player, LivingEntity target) {
         if (player.isSpectator()) return InteractionResult.PASS;
         CreationSettings cs = readCreationSettings(stack);
+        if (cs.activeAuthority() == CreationAuthority.LIFE && player.isShiftKeyDown()) {
+            if (target instanceof Player || !target.getType().canSummon()) {
+                return InteractionResult.PASS;
+            }
+            if (player instanceof ServerPlayer sp) {
+                ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
+                if (typeKey != null) {
+                    String nbt = SummonEntry.captureEntityNbt(target);
+                    SummonEntry captured = new SummonEntry(typeKey.toString(), nbt);
+                    List<SummonEntry> updated = new ArrayList<>(cs.summonEntries());
+                    updated.removeIf(e -> e.uniqueKey().equals(captured.uniqueKey()));
+                    if (updated.size() >= MAX_MULTI_SELECT) {
+                        updated.remove(0);
+                    }
+                    updated.add(captured);
+                    writeCreationSettings(stack, cs.withSummonEntries(updated));
+                    sp.inventoryMenu.broadcastChanges();
+                    sp.serverLevel().playSound(null, sp.blockPosition(),
+                            SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8F, 1.4F);
+                    sp.displayClientMessage(
+                            Component.translatable("message.ae2_lunyi.scepter.life_captured_nbt",
+                                    target.getDisplayName()).withStyle(ChatFormatting.GOLD),
+                            true);
+                }
+            }
+            return InteractionResult.sidedSuccess(player.level().isClientSide());
+        }
         if (cs.activeAuthority() == CreationAuthority.MAGIC && cs.magicSubMode() == MagicSubMode.POTION) {
             if (player instanceof ServerPlayer sp) {
                 applySelectedEffect(sp, player.isShiftKeyDown() ? sp : target, cs);
@@ -1695,10 +1843,10 @@ public class GoldenScepterItem extends PickaxeItem {
         }
     }
 
-    /** 生命权能：在右键方块表面召唤所有已选生物（多只时自动微幅散开避免重叠卡死）。 */
+    /** 生命权能：在右键方块表面召唤所有已选生物（支持自定义/预设 NBT，多只时自动微幅散开避免重叠卡死）。 */
     public static boolean summonSelectedEntity(ServerPlayer player, ServerLevel level,
                                                BlockPos clickedPos, Direction face, CreationSettings cs) {
-        List<String> targets = cs.summonEntities();
+        List<SummonEntry> targets = cs.summonEntries();
         if (targets.isEmpty()) {
             player.displayClientMessage(
                     Component.translatable("message.ae2_lunyi.scepter.life_not_selected").withStyle(ChatFormatting.YELLOW),
@@ -1712,18 +1860,25 @@ public class GoldenScepterItem extends PickaxeItem {
         float yRot = (player.getYRot() + 180.0F) % 360.0F;
         int spawnedCount = 0;
         Component lastDesc = null;
+        String invalidNbtEntity = null;
 
         int total = targets.size();
         for (int i = 0; i < total; i++) {
-            String rawId = targets.get(i);
-            ResourceLocation id = ResourceLocation.tryParse(rawId);
+            SummonEntry entry = targets.get(i);
+            ResourceLocation id = ResourceLocation.tryParse(entry.entityId());
             var optType = (id != null) ? BuiltInRegistries.ENTITY_TYPE.getOptional(id) : java.util.Optional.<EntityType<?>>empty();
             if (optType.isEmpty()) continue;
             EntityType<?> type = optType.get();
             if (type == EntityType.PLAYER || !type.canSummon()) continue;
 
-            Entity entity = type.create(level);
-            if (entity == null) continue;
+            CompoundTag customTag = null;
+            if (entry.hasNbt()) {
+                customTag = SummonEntry.parseNbtOrNull(entry.nbtSnbt());
+                if (customTag == null) {
+                    invalidNbtEntity = entry.entityId();
+                    continue;
+                }
+            }
 
             double offsetX = 0.0D;
             double offsetZ = 0.0D;
@@ -1737,22 +1892,26 @@ public class GoldenScepterItem extends PickaxeItem {
             double y = spawnPos.getY();
             double z = spawnPos.getZ() + 0.5D + offsetZ;
 
-            entity.moveTo(x, y, z, yRot, 0.0F);
-            if (entity instanceof Mob mob) {
-                mob.yHeadRot = mob.getYRot();
-                mob.yBodyRot = mob.getYRot();
-                mob.finalizeSpawn(level, level.getCurrentDifficultyAt(spawnPos), MobSpawnType.SPAWN_EGG, null);
-            }
+            Entity entity = createConfiguredSummonEntity(level, type, id, spawnPos, x, y, z, yRot, customTag);
+            if (entity == null) continue;
+
             level.addFreshEntityWithPassengers(entity);
             spawnedCount++;
-            lastDesc = type.getDescription();
+            lastDesc = entity.getDisplayName();
         }
 
         if (spawnedCount == 0) {
-            player.displayClientMessage(
-                    Component.translatable("message.ae2_lunyi.scepter.life_invalid", String.join(", ", targets))
-                            .withStyle(ChatFormatting.RED),
-                    true);
+            if (invalidNbtEntity != null) {
+                player.displayClientMessage(
+                        Component.translatable("message.ae2_lunyi.scepter.life_invalid_nbt", invalidNbtEntity)
+                                .withStyle(ChatFormatting.RED),
+                        true);
+            } else {
+                player.displayClientMessage(
+                        Component.translatable("message.ae2_lunyi.scepter.life_invalid", String.join(", ", cs.summonEntities()))
+                                .withStyle(ChatFormatting.RED),
+                        true);
+            }
             return false;
         }
 
@@ -1772,6 +1931,56 @@ public class GoldenScepterItem extends PickaxeItem {
                     true);
         }
         return true;
+    }
+
+    @Nullable
+    public static Entity createConfiguredSummonEntity(ServerLevel level, EntityType<?> type, ResourceLocation typeId,
+                                                      BlockPos spawnPos, double x, double y, double z, float yRot,
+                                                      @Nullable CompoundTag customTag) {
+        CompoundTag sanitized = (customTag != null && !customTag.isEmpty())
+                ? SummonEntry.sanitizeEntityNbt(customTag)
+                : null;
+        if (sanitized != null && sanitized.contains("Passengers", Tag.TAG_LIST)) {
+            CompoundTag loadTag = sanitized.copy();
+            loadTag.putString("id", typeId.toString());
+            Entity loaded = EntityType.loadEntityRecursive(loadTag, level, e -> {
+                e.moveTo(x, y, z, yRot, 0.0F);
+                e.setUUID(UUID.randomUUID());
+                return e;
+            });
+            if (loaded instanceof Mob mob) {
+                mob.yHeadRot = mob.getYRot();
+                mob.yBodyRot = mob.getYRot();
+            }
+            return loaded;
+        }
+
+        Entity entity = type.create(level);
+        if (entity == null) return null;
+        entity.moveTo(x, y, z, yRot, 0.0F);
+        if (entity instanceof Mob mob) {
+            mob.yHeadRot = mob.getYRot();
+            mob.yBodyRot = mob.getYRot();
+            mob.finalizeSpawn(level, level.getCurrentDifficultyAt(spawnPos), MobSpawnType.SPAWN_EGG, null);
+        }
+        if (sanitized != null && !sanitized.isEmpty()) {
+            CompoundTag merged = entity.saveWithoutId(new CompoundTag());
+            merged.merge(sanitized);
+            entity.load(merged);
+            entity.moveTo(x, y, z, yRot, 0.0F);
+            entity.setUUID(UUID.randomUUID());
+            if (entity instanceof Mob mob) {
+                mob.yHeadRot = mob.getYRot();
+                mob.yBodyRot = mob.getYRot();
+            }
+            if (entity instanceof LivingEntity living && !sanitized.contains("Health")) {
+                float maxHealth = living.getMaxHealth();
+                if (maxHealth > 0.0F && living.getHealth() != maxHealth) {
+                    living.setHealth(maxHealth);
+                }
+            }
+        }
+        return entity;
     }
 
     /** 魔法权能：对自己（Shift+右键）或目标生物（右键生物）一次性施加全部已选药水效果（每项各自等级与时长）。 */
@@ -1924,6 +2133,9 @@ public class GoldenScepterItem extends PickaxeItem {
     }
 
     public static StructureStart generateStructureStart(ServerLevel level, Structure structure, ChunkPos chunk) {
+        if (structure instanceof com.dianzhong.lunyi.world.PrismImpactStructure impactStructure) {
+            return impactStructure.createSummonStart(level, chunk);
+        }
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         return structure.generate(
                 level.registryAccess(), generator, generator.getBiomeSource(),
@@ -2489,10 +2701,12 @@ public class GoldenScepterItem extends PickaxeItem {
             lines.add(Component.translatable("item.ae2_lunyi.scepter.current_auth",
                     Component.translatable(cs.activeAuthority().translationKey).withStyle(ChatFormatting.GOLD))
                     .withStyle(ChatFormatting.YELLOW));
-            if (!cs.summonEntities().isEmpty()) {
-                String summary = cs.summonEntities().size() == 1
-                        ? cs.summonEntities().get(0)
-                        : cs.summonEntities().get(0) + " +" + (cs.summonEntities().size() - 1);
+            if (!cs.summonEntries().isEmpty()) {
+                SummonEntry first = cs.summonEntries().get(0);
+                String firstText = first.hasNbt() ? first.entityId() + " [NBT]" : first.entityId();
+                String summary = cs.summonEntries().size() == 1
+                        ? firstText
+                        : firstText + " +" + (cs.summonEntries().size() - 1);
                 lines.add(Component.translatable("item.ae2_lunyi.scepter.life_selected", summary)
                         .withStyle(ChatFormatting.GRAY));
             }

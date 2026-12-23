@@ -256,9 +256,9 @@ public final class ScepterCreationRadialScreen extends Screen {
     private Component sectorSubLabel(CreationAuthority auth) {
         return switch (auth) {
             case LIFE -> {
-                var list = settings.summonEntities();
+                var list = settings.summonEntries();
                 if (list.isEmpty()) yield Component.translatable("gui.ae2_lunyi.scepter.right_click_cfg");
-                if (list.size() == 1) yield trimText(resolveEntityDisplayName(list.get(0)), 8);
+                if (list.size() == 1) yield trimText(EntityNbtCatalog.resolveEntryDisplayName(list.get(0)), 8);
                 yield Component.translatable("gui.ae2_lunyi.scepter.selected_count_short", list.size());
             }
             case MAGIC -> {
@@ -305,14 +305,16 @@ public final class ScepterCreationRadialScreen extends Screen {
     private Component detailSummary(CreationAuthority auth) {
         return switch (auth) {
             case LIFE -> {
-                var list = settings.summonEntities();
+                var list = settings.summonEntries();
                 if (list.isEmpty()) yield Component.translatable("gui.ae2_lunyi.scepter.life_empty");
                 if (list.size() == 1) {
-                    yield Component.translatable("gui.ae2_lunyi.scepter.life_summary",
-                            resolveEntityDisplayName(list.get(0)), list.get(0));
+                    var only = list.get(0);
+                    String label = EntityNbtCatalog.resolveEntryDisplayName(only);
+                    String idInfo = only.hasNbt() ? only.entityId() + " · NBT" : only.entityId();
+                    yield Component.translatable("gui.ae2_lunyi.scepter.life_summary", label, idInfo);
                 }
                 yield Component.translatable("gui.ae2_lunyi.scepter.life_summary_multi",
-                        list.size(), resolveEntityDisplayName(list.get(0)));
+                        list.size(), EntityNbtCatalog.resolveEntryDisplayName(list.get(0)));
             }
             case MAGIC -> {
                 if (settings.magicSubMode() == GoldenScepterItem.MagicSubMode.ENCHANT) {

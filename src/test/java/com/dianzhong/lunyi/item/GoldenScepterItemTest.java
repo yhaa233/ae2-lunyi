@@ -319,6 +319,67 @@ class GoldenScepterItemTest {
     }
 
     @Test
+    void summonEntriesNbtPersistRoundTripAndValidateCleanly() {
+        GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
+        ItemStack stack = item.getDefaultInstance();
+
+        var entries = java.util.List.of(
+                new GoldenScepterItem.SummonEntry("productivebees:configurable_bee", "{type:\"productivebees:diamond\"}"),
+                new GoldenScepterItem.SummonEntry("productivebees:configurable_bee", "{type:\"productivebees:gold\",NoAI:1b}"),
+                new GoldenScepterItem.SummonEntry("minecraft:creeper", "{powered:1b}"),
+                new GoldenScepterItem.SummonEntry("minecraft:zombie", "{}")
+        );
+        var cs = GoldenScepterItem.CreationSettings.DEFAULT.withSummonEntries(entries);
+        assertEquals(4, cs.summonEntries().size());
+        assertEquals("", cs.summonEntries().get(3).nbtSnbt());
+        assertFalse(cs.summonEntries().get(3).hasNbt());
+        assertTrue(cs.summonEntries().get(0).hasNbt());
+
+        GoldenScepterItem.writeCreationSettings(stack, cs);
+        var loaded = GoldenScepterItem.readCreationSettings(stack);
+        assertEquals(cs, loaded);
+        assertEquals("{type:\"productivebees:diamond\"}", loaded.summonEntries().get(0).nbtSnbt());
+        assertEquals("{type:\"productivebees:gold\",NoAI:1b}", loaded.summonEntries().get(1).nbtSnbt());
+
+        var buf = Unpooled.buffer();
+        com.dianzhong.lunyi.network.ScepterCreationConfigPayload.STREAM_CODEC.encode(
+                buf, com.dianzhong.lunyi.network.ScepterCreationConfigPayload.of(false, cs));
+        var decoded = com.dianzhong.lunyi.network.ScepterCreationConfigPayload.STREAM_CODEC.decode(buf);
+        assertEquals(cs, decoded.toSettings());
+
+        // SNBT 校验与清洗
+        assertTrue(GoldenScepterItem.SummonEntry.isValidNbtOrEmpty(""));
+        assertTrue(GoldenScepterItem.SummonEntry.isValidNbtOrEmpty("{}"));
+        assertTrue(GoldenScepterItem.SummonEntry.isValidNbtOrEmpty("{powered:1b,NoAI:1b}"));
+        assertFalse(GoldenScepterItem.SummonEntry.isValidNbtOrEmpty("{powered:1b"));
+
+        var rawTag = GoldenScepterItem.SummonEntry.parseNbtOrNull(
+                "{id:\"minecraft:creeper\",UUID:[I;1,2,3,4],Pos:[0.0d,64.0d,0.0d],powered:1b,NoAI:1b}");
+        assertNotNull(rawTag);
+        var clean = GoldenScepterItem.SummonEntry.sanitizeEntityNbt(rawTag);
+        assertFalse(clean.contains("id"));
+        assertFalse(clean.contains("UUID"));
+        assertFalse(clean.contains("Pos"));
+        assertTrue(clean.getBoolean("powered"));
+        assertTrue(clean.getBoolean("NoAI"));
+
+        // 通用开关与 NBT 合并
+        String toggled = com.dianzhong.lunyi.client.EntityNbtCatalog.toggleBooleanFlag("{powered:1b}", "NoAI");
+        assertTrue(com.dianzhong.lunyi.client.EntityNbtCatalog.hasBooleanFlag(toggled, "NoAI"));
+        assertTrue(com.dianzhong.lunyi.client.EntityNbtCatalog.hasBooleanFlag(toggled, "powered"));
+        String toggledOff = com.dianzhong.lunyi.client.EntityNbtCatalog.toggleBooleanFlag(toggled, "NoAI");
+        assertFalse(com.dianzhong.lunyi.client.EntityNbtCatalog.hasBooleanFlag(toggledOff, "NoAI"));
+        assertTrue(com.dianzhong.lunyi.client.EntityNbtCatalog.hasBooleanFlag(toggledOff, "powered"));
+
+        String merged = com.dianzhong.lunyi.client.EntityNbtCatalog.mergeNbt(
+                "{type:\"productivebees:diamond\",NoAI:1b}", "{type:\"productivebees:gold\"}");
+        var mergedTag = GoldenScepterItem.SummonEntry.parseNbtOrNull(merged);
+        assertNotNull(mergedTag);
+        assertEquals("productivebees:gold", mergedTag.getString("type"));
+        assertTrue(mergedTag.getBoolean("NoAI"));
+    }
+
+    @Test
     void toolActionsRespectActiveModeAndOmniSubToggles() {
         GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
         ItemStack stack = item.getDefaultInstance();

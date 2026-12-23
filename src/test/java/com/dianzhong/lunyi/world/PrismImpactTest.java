@@ -62,7 +62,7 @@ class PrismImpactTest {
         }
     }
 
-    @Test void structureIsRegisteredForRandomSpreadAndNotSummonable() throws Exception {
+    @Test void structureIsRegisteredForRandomSpreadAndSummonable() throws Exception {
         var key=ResourceLocation.parse("ae2_lunyi:prism_impact");
         var biomes=new MappedRegistry<>(Registries.BIOME,Lifecycle.stable());
         var plains=biomes.register(Biomes.PLAINS,mock(Biome.class),RegistrationInfo.BUILT_IN);
@@ -81,7 +81,21 @@ class PrismImpactTest {
         assertEquals(32,spread.spacing());
         assertEquals(8,spread.separation());
         assertSame(impact,set.structures().getFirst().structure().value());
-        assertNull(GoldenScepterItem.findStructure(mock(ServerLevel.class),key.toString()));
+
+        var level = mock(ServerLevel.class);
+        var access = mock(RegistryAccess.class);
+        when(level.registryAccess()).thenReturn(access);
+        when(access.registryOrThrow(Registries.STRUCTURE)).thenReturn(structures);
+        assertSame(impact, GoldenScepterItem.findStructure(level, key.toString()));
+        assertTrue(GoldenScepterItem.collectRegisteredStructures(level).contains(key.toString()));
+
+        when(level.getMinBuildHeight()).thenReturn(-64);
+        when(level.getMaxBuildHeight()).thenReturn(320);
+        when(level.getSeaLevel()).thenReturn(63);
+        when(level.getSeed()).thenReturn(42L);
+        var start = GoldenScepterItem.generateStructureStart(level, impact, new ChunkPos(0, 0));
+        assertTrue(start.isValid());
+        assertEquals(1, start.getPieces().size());
     }
 
     @Test void savedPieceResumesAcrossChunkBorderWithNoChangesOutsideTheOverworld() {
