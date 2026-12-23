@@ -46,16 +46,18 @@ public final class ClientSettings {
     // -----------------------------------------------------------------------
     /** 是否启用轮椅暖白双页面规划器界面。 */
     public static boolean useLunyiPlannerUi = true;
-    /** 规划器窗口偏好宽度（逻辑像素）。 */
-    public static int plannerWidth = 520;
-    /** 规划器窗口偏好高度（逻辑像素）。 */
-    public static int plannerHeight = 320;
+    /** 规划器窗口偏好宽度（逻辑像素；0 表示按屏幕舒适尺寸自动适配）。 */
+    public static int plannerWidth = 0;
+    /** 规划器窗口偏好高度（逻辑像素；0 表示按屏幕舒适尺寸自动适配）。 */
+    public static int plannerHeight = 0;
     /** 合成树是否使用紧凑节点模式。 */
     public static boolean plannerCompactTree = false;
     /** 是否为左右两侧 JEI 书签栏与物品列表自动留出安全边距。 */
     public static boolean plannerJeiMargins = true;
-    /** 合成树布局模式：auto（大树自动放射） / radial（放射状） / topdown（自顶向下）。 */
-    public static String plannerTreeLayout = "auto";
+    /** 合成树布局模式：topdown（默认自顶向下树状） / radial（中心放射状） / auto（大树自动放射）。 */
+    public static String plannerTreeLayout = "topdown";
+    /** 合成树隐藏模式：non_missing_lines（默认隐藏缺材料连线以外的线） / all_craftable（隐藏全部可合成） / none（不隐藏）。 */
+    public static String plannerTreeHideMode = "non_missing_lines";
     /** 规划页默认子视图：tree / matrix / diag。 */
     public static String plannerDefaultSubTab = "tree";
     /** 执行中枢偏好：auto / astral / wheelchair / vanilla。 */
@@ -157,11 +159,18 @@ public final class ClientSettings {
             if (object.has("veinMineKey")) veinMineKey = object.get("veinMineKey").getAsInt();
             if (object.has("veinMineSize")) veinMineSize = clampVeinMineSize(object.get("veinMineSize").getAsInt());
             if (object.has("useLunyiPlannerUi")) useLunyiPlannerUi = object.get("useLunyiPlannerUi").getAsBoolean();
-            if (object.has("plannerWidth")) plannerWidth = Math.max(320, Math.min(1600, object.get("plannerWidth").getAsInt()));
-            if (object.has("plannerHeight")) plannerHeight = Math.max(220, Math.min(1200, object.get("plannerHeight").getAsInt()));
+            if (object.has("plannerWidth")) {
+                int w = object.get("plannerWidth").getAsInt();
+                plannerWidth = w <= 0 ? 0 : Math.max(320, Math.min(1600, w));
+            }
+            if (object.has("plannerHeight")) {
+                int h = object.get("plannerHeight").getAsInt();
+                plannerHeight = h <= 0 ? 0 : Math.max(220, Math.min(1200, h));
+            }
             if (object.has("plannerCompactTree")) plannerCompactTree = object.get("plannerCompactTree").getAsBoolean();
             if (object.has("plannerJeiMargins")) plannerJeiMargins = object.get("plannerJeiMargins").getAsBoolean();
             if (object.has("plannerTreeLayout")) plannerTreeLayout = object.get("plannerTreeLayout").getAsString();
+            if (object.has("plannerTreeHideMode")) plannerTreeHideMode = object.get("plannerTreeHideMode").getAsString();
             if (object.has("plannerDefaultSubTab")) plannerDefaultSubTab = object.get("plannerDefaultSubTab").getAsString();
             if (object.has("plannerEnginePref")) plannerEnginePref = object.get("plannerEnginePref").getAsString();
             if (object.has("plannerMissingStrategy")) plannerMissingStrategy = object.get("plannerMissingStrategy").getAsString();
@@ -215,7 +224,8 @@ public final class ClientSettings {
             object.addProperty("plannerHeight", plannerHeight);
             object.addProperty("plannerCompactTree", plannerCompactTree);
             object.addProperty("plannerJeiMargins", plannerJeiMargins);
-            object.addProperty("plannerTreeLayout", plannerTreeLayout == null ? "auto" : plannerTreeLayout);
+            object.addProperty("plannerTreeLayout", plannerTreeLayout == null ? "topdown" : plannerTreeLayout);
+            object.addProperty("plannerTreeHideMode", plannerTreeHideMode == null ? "non_missing_lines" : plannerTreeHideMode);
             object.addProperty("plannerDefaultSubTab", plannerDefaultSubTab == null ? "tree" : plannerDefaultSubTab);
             object.addProperty("plannerEnginePref", plannerEnginePref == null ? "auto" : plannerEnginePref);
             object.addProperty("plannerMissingStrategy", plannerMissingStrategy == null ? "report" : plannerMissingStrategy);

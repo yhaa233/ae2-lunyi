@@ -55,8 +55,9 @@ public final class MaterialMatrixView {
         inlineBtnAreas.clear();
 
         // 顶部筛选栏
-        g.fill(x, y, x + w, y + BAR_H, LunyiPlannerPalette.SUBBAR_BG);
-        g.fill(x, y + BAR_H - 1, x + w, y + BAR_H, LunyiPlannerPalette.BORDER_MAIN);
+        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + BAR_H, 0xFFF8F1E7, LunyiPlannerPalette.SUBBAR_BG);
+        LunyiPlannerPalette.drawHairlineH(g, x, y + BAR_H - LunyiPlannerPalette.hairlineWidth(),
+                x + w, LunyiPlannerPalette.BORDER_MAIN);
 
         List<TreeNode> items = filteredNodes();
 
@@ -152,12 +153,15 @@ public final class MaterialMatrixView {
                 boolean inVp = mouseY >= vpY && mouseY < vpY + vpH && mouseX >= x && mouseX < x + w;
                 boolean hover = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, cx, cy, cardW, cardH);
                 int bd = (sel || hover) ? LunyiPlannerPalette.BORDER_FOCUS : st.border();
-                LunyiPlannerPalette.drawElevatedCard(g, cx, cy, cardW, cardH, 6, st.cardBg(), bd);
-                // 左侧 3px 状态强调色条
-                g.fill(cx + 1, cy + 4, cx + 4, cy + cardH - 4, st.accent());
+                if (sel) {
+                    LunyiPlannerPalette.fillRoundedRectF(g, cx - 1.8F, cy - 1.8F, cardW + 3.6F, cardH + 3.6F, 7.6F, 0x36D97706);
+                }
+                LunyiPlannerPalette.drawElevatedCardF(g, cx, cy, cardW, cardH, 6.5F, st.cardBg(), bd);
+                // 左侧平滑圆角状态强调条
+                LunyiPlannerPalette.drawRoundedAccentBar(g, cx + 2.2F, cy + 4.5F, 2.6F, cardH - 9.0F, st.accent());
 
-                LunyiPlannerPalette.drawCard(g, cx + 6, cy + 12, 20, 20, 0xFFFFFCF7, 0xFFD9C3A8);
-                LunyiPlannerPalette.drawKeyIcon(g, n.key(), cx + 8, cy + 14, 16);
+                LunyiPlannerPalette.drawRoundedCardF(g, cx + 7.0F, cy + 12.0F, 20.0F, 20.0F, 5.0F, 0xFFFFFCF7, 0xFFD9C3A8);
+                LunyiPlannerPalette.drawKeyIcon(g, n.key(), cx + 9, cy + 14, 16);
 
                 int tx = cx + 29;
                 int actionRight = cx + cardW - 4;
@@ -194,11 +198,11 @@ public final class MaterialMatrixView {
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.key().getDisplayName().getString(), titleW),
                         tx, cy + 5, LunyiPlannerPalette.TEXT_PRIMARY, false);
 
-                int tw = cardW - 34;
+                int tw = cardW - 35;
                 String badge = n.status().displayName();
-                int bw = font.width(badge) + 6;
-                g.fill(tx, cy + 17, tx + bw, cy + 26, st.badgeBg());
-                g.drawString(font, badge, tx + 3, cy + 18, st.text(), false);
+                int bw = font.width(badge) + 8;
+                LunyiPlannerPalette.fillRoundedRectF(g, tx, cy + 16.5F, bw, 9.5F, 4.5F, st.badgeBg());
+                g.drawString(font, badge, tx + 4, cy + 18, st.text(), false);
 
                 String prov = n.providerLabel();
                 if (tw - bw - 6 > 24) {
@@ -211,8 +215,26 @@ public final class MaterialMatrixView {
                         : n.status() == NodeStatus.INFINITE ? "∞ 直供"
                         : n.toCraft().signum() > 0 ? ("造 " + QuantityExprParser.formatCompact(n.toCraft()))
                         : ("取 " + QuantityExprParser.formatCompact(n.fromStock()));
-                g.drawString(font, needStr, tx, cy + 32, LunyiPlannerPalette.TEXT_SECONDARY, false);
-                g.drawString(font, actStr, cx + cardW - font.width(actStr) - 5, cy + 32, st.text(), false);
+                g.drawString(font, needStr, tx, cy + 31, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                g.drawString(font, actStr, cx + cardW - font.width(actStr) - 5, cy + 31, st.text(), false);
+
+                float stockF = 0.0F;
+                float craftF = 0.0F;
+                float missF = 0.0F;
+                switch (n.status()) {
+                    case STOCK, INFINITE, CATALYST -> stockF = 1.0F;
+                    case ERROR -> missF = 1.0F;
+                    case MISSING -> {
+                        stockF = Math.min(0.92F, CraftingTreeCanvas.ratioFraction(n.fromStock(), n.totalNeed()));
+                        missF = 1.0F - stockF;
+                    }
+                    default -> {
+                        stockF = CraftingTreeCanvas.ratioFraction(n.fromStock(), n.totalNeed());
+                        craftF = 1.0F - stockF;
+                    }
+                }
+                LunyiPlannerPalette.drawMiniRatioBar(g, cx + 7.0F, cy + cardH - 3.8F, cardW - 12.0F, 1.8F,
+                        stockF, craftF, missF, 255);
 
                 cardAreas.add(new Area(cx, cy, cardW, cardH, () -> {
                     selectedNodeId = n.nodeId();

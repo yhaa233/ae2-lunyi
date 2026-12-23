@@ -245,8 +245,8 @@ public final class LunyiAmountScreen extends Screen {
         int hostW = font.width(hostLabel) + 16;
         int hx = rightBound - hostW;
         if (hx > stepX + 108) {
-            LunyiPlannerPalette.drawRoundedCard(g, hx, y + 9, hostW, 14, 7, 0xFF1F3D2D, 0xFF3E8E63);
-            LunyiPlannerPalette.fillRoundedRect(g, hx + 5, y + 14, 4, 4, 2, 0xFF4ADE80);
+            LunyiPlannerPalette.drawRoundedCardF(g, hx, y + 9, hostW, 14.0F, 7.0F, 0xFF1F3D2D, 0xFF3E8E63);
+            LunyiPlannerPalette.fillCircle(g, hx + 7.0F, y + 16.0F, 2.3F, 0xFF4ADE80);
             g.drawString(font, hostLabel, hx + 12, y + 12, 0xFFD1FAE5, false);
         }
     }
@@ -277,10 +277,12 @@ public final class LunyiAmountScreen extends Screen {
         this.targetCardY = curY;
         this.targetCardW = leftW;
         this.targetCardH = targetCardH;
-        LunyiPlannerPalette.drawElevatedCard(g, leftX, curY, leftW, targetCardH, 7,
+        LunyiPlannerPalette.drawElevatedCardF(g, leftX, curY, leftW, targetCardH, 7.0F,
                 LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.fill(leftX + 1, curY + 4, leftX + 4, curY + targetCardH - 4, LunyiPlannerPalette.PRIMARY_TOP);
-        LunyiPlannerPalette.drawRoundedCard(g, leftX + 8, curY + 8, 28, 28, 6, 0xFFFFF7EB, LunyiPlannerPalette.BORDER_MAIN);
+        LunyiPlannerPalette.drawRoundedAccentBar(g, leftX + 2.2F, curY + 5.0F, 2.6F, targetCardH - 10.0F,
+                LunyiPlannerPalette.PRIMARY_TOP);
+        LunyiPlannerPalette.drawRoundedCardF(g, leftX + 8.0F, curY + 8.0F, 28.0F, 28.0F, 6.0F,
+                0xFFFFF7EB, LunyiPlannerPalette.BORDER_MAIN);
         LunyiPlannerPalette.drawKeyIcon(g, targetKey, leftX + 14, curY + 14, 16);
 
         int tx = leftX + 43;
@@ -356,7 +358,10 @@ public final class LunyiAmountScreen extends Screen {
         int maxW = 32;
         int boxX = leftX + 10 + modeW + 4;
         int boxW = Math.max(50, leftW - 20 - modeW - resetW - maxW - 12);
-        LunyiPlannerPalette.drawRoundedCard(g, boxX, rowY, boxW, 22, 6,
+        if (exprInput.isFocused()) {
+            LunyiPlannerPalette.fillRoundedRectF(g, boxX - 1.3F, rowY - 1.3F, boxW + 2.6F, 24.6F, 7.0F, 0x30D97706);
+        }
+        LunyiPlannerPalette.drawRoundedCardF(g, boxX, rowY, boxW, 22.0F, 6.0F,
                 LunyiPlannerPalette.CARD_SOFT_BG,
                 exprInput.isFocused() ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_OUTER);
         exprInput.setX(boxX + 6);
@@ -485,10 +490,10 @@ public final class LunyiAmountScreen extends Screen {
         // 4. 右侧：规划选项
         int rightY = twoCol ? curY : (leftY + 8);
         int optCardH = Math.max(twoCol ? (leftY - curY) : 156, 156);
-        LunyiPlannerPalette.drawElevatedCard(g, rightX, rightY, rightW, optCardH, 7,
+        LunyiPlannerPalette.drawElevatedCardF(g, rightX, rightY, rightW, optCardH, 7.0F,
                 LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
         g.drawString(font, "规划选项", rightX + 10, rightY + 9, LunyiPlannerPalette.TEXT_PRIMARY, false);
-        g.fill(rightX + 10, rightY + 22, rightX + rightW - 10, rightY + 23, LunyiPlannerPalette.BORDER_SOFT);
+        LunyiPlannerPalette.drawHairlineH(g, rightX + 10.0F, rightY + 22.0F, rightX + rightW - 10.0F, LunyiPlannerPalette.BORDER_SOFT);
 
         int oy = rightY + 28;
         g.drawString(font, "执行核心偏好", rightX + 10, oy, LunyiPlannerPalette.TEXT_SECONDARY, false);
@@ -565,9 +570,11 @@ public final class LunyiAmountScreen extends Screen {
     }
 
     private void renderFooter(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        LunyiPlannerPalette.fillRoundedRect(g, x + 1, y, w - 2, FOOTER_H - 1, 7, LunyiPlannerPalette.FOOTER_BG);
-        g.fill(x + 1, y, x + w - 1, y + 7, LunyiPlannerPalette.FOOTER_BG);
-        g.fill(x + 1, y, x + w - 1, y + 1, LunyiPlannerPalette.BORDER_MAIN);
+        float bw = LunyiPlannerPalette.borderWidth();
+        LunyiPlannerPalette.fillRoundedGradientF(g, x + bw, y, w - bw * 2.0F, FOOTER_H - bw, 7.0F,
+                0xFFFFFCF7, LunyiPlannerPalette.FOOTER_BG);
+        LunyiPlannerPalette.fillRectF(g, x + bw, y, x + w - bw, y + 7.0F, 0xFFFFFCF7);
+        LunyiPlannerPalette.drawHairlineH(g, x + bw, y, x + w - bw, LunyiPlannerPalette.BORDER_MAIN);
 
         int backW = 64;
         boolean backHov = LunyiPlannerPalette.inRect(mouseX, mouseY, x + 10, y + 6, backW, 22);

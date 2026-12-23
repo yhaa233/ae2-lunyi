@@ -70,15 +70,19 @@ public final class NodeInspectorPanel {
         buttons.clear();
         headerBtns.clear();
 
-        // 左侧阴影 + 高对比纯白抽屉底
-        g.fill(x - 4, y, x, y + h, 0x3026160A);
-        g.fill(x, y, x + w, y + h, LunyiPlannerPalette.CARD_BG);
-        g.fill(x, y, x + 1, y + h, LunyiPlannerPalette.BORDER_OUTER);
+        // 左侧多层柔和投影 + 高对比纯白抽屉底 + 精细分隔线
+        LunyiPlannerPalette.fillRectF(g, x - 6.0F, y, x, y + h, 0x1026160A);
+        LunyiPlannerPalette.fillRectF(g, x - 3.5F, y, x, y + h, 0x1A26160A);
+        LunyiPlannerPalette.fillRectF(g, x - 1.5F, y, x, y + h, 0x2626160A);
+        LunyiPlannerPalette.fillRectF(g, x, y, x + w, y + h, LunyiPlannerPalette.CARD_BG);
+        LunyiPlannerPalette.drawHairlineV(g, x, y, y + h, LunyiPlannerPalette.BORDER_OUTER);
 
         // 深胡桃木抽屉顶栏
         int topH = 22;
-        g.fillGradient(x + 1, y, x + w, y + topH, LunyiPlannerPalette.HEADER_TOP, LunyiPlannerPalette.HEADER_BOTTOM);
-        g.fill(x + 1, y + topH - 1, x + w, y + topH, 0xFF1F160F);
+        LunyiPlannerPalette.fillGradientF(g, x + LunyiPlannerPalette.hairlineWidth(), y, x + w, y + topH,
+                LunyiPlannerPalette.HEADER_TOP, LunyiPlannerPalette.HEADER_BOTTOM);
+        LunyiPlannerPalette.drawHairlineH(g, x + LunyiPlannerPalette.hairlineWidth(),
+                y + topH - LunyiPlannerPalette.hairlineWidth(), x + w, 0xFF1A120C);
         g.drawString(font, "节点详情", x + 8, y + 7, LunyiPlannerPalette.HEADER_TEXT, false);
 
         int cx = x + w - 19;

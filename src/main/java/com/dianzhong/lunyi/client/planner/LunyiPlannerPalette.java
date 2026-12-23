@@ -5,53 +5,61 @@ import appeng.api.stacks.AEKey;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
+import org.joml.Matrix4f;
 
 /**
- * 高对比度温润陶石 + 深胡桃木顶栏 + 蜂蜜琥珀金 ARGB 色板与纯矢量圆角绘制工具。
+ * 高对比度温润陶石 + 深胡桃木顶栏 + 蜂蜜琥珀金 ARGB 色板与高分辨率抗锯齿矢量绘制工具。
  * <p>
- * 全部控件采用自研多像素圆角几何绘制，不依赖原版 {@code widget/button} 或 {@code text_field} 贴图，
- * 避免被第三方 UI 资源包覆盖导致配色错乱或对比度下降。
+ * 全部几何原语（圆角矩形、渐变卡片、细描边、贝塞尔连线、放射弧线、同心环、圆点徽标与复选框）
+ * 均直接通过 {@link RenderType#gui()} 以物理像素亚像素浮点精度 + 1px 抗锯齿羽化边缘绘制，
+ * 在 1080p / 2K / 4K 及任意 GUI 缩放比例下均呈现细腻无锯齿的高清界面质感，
+ * 且完全不依赖原版贴图，避免被第三方 UI 资源包覆盖。
  */
 public final class LunyiPlannerPalette {
     private LunyiPlannerPalette() {}
 
-    // 窗口与基础层次（增强明暗层次与边界清晰度）
-    public static final int BACKDROP_DIM      = 0x9C14100C;
-    public static final int WINDOW_TOP        = 0xFFFFFDF9;
-    public static final int WINDOW_BOTTOM     = 0xFFFBF3E6;
-    public static final int HEADER_TOP        = 0xFF2D2118;
-    public static final int HEADER_BOTTOM     = 0xFF3E2E22;
-    public static final int HEADER_BG         = 0xFF35271D;
-    public static final int HEADER_BORDER     = 0xFF564130;
+    // 窗口与基础层次（温润细腻层次与高可读边界）
+    public static final int BACKDROP_DIM      = 0xA4130F0B;
+    public static final int WINDOW_TOP        = 0xFFFFFEFA;
+    public static final int WINDOW_BOTTOM     = 0xFFFAF2E4;
+    public static final int HEADER_TOP        = 0xFF281D15;
+    public static final int HEADER_BOTTOM     = 0xFF3A2B1F;
+    public static final int HEADER_BG         = 0xFF32241A;
+    public static final int HEADER_BORDER     = 0xFF5B4533;
     public static final int HEADER_TEXT       = 0xFFFFF8EE;
     public static final int HEADER_SUBTEXT    = 0xFFD9C3AC;
-    public static final int FOOTER_BG         = 0xFFFFF9F0;
-    public static final int SUMMARY_BG        = 0xFFFFFCF6;
-    public static final int SUBBAR_BG         = 0xFFF5ECE0;
-    public static final int CANVAS_BG         = 0xFFECE2D4;
-    public static final int CANVAS_DOT        = 0xFFCBB69B;
-    public static final int RING_GUIDE        = 0x2E8A6A4A;
+    public static final int FOOTER_BG         = 0xFFFFFAF2;
+    public static final int SUMMARY_BG        = 0xFFFFFCF7;
+    public static final int SUBBAR_BG         = 0xFFF6EEE2;
+    public static final int CANVAS_BG         = 0xFFEDE3D6;
+    public static final int CANVAS_DOT        = 0xFFC4AE93;
+    public static final int CANVAS_GRID_LINE  = 0x168A6E4E;
+    public static final int RING_GUIDE        = 0x3A8A6A4A;
     public static final int CARD_BG           = 0xFFFFFFFF;
     public static final int CARD_SOFT_BG      = 0xFFFFFCF7;
-    public static final int WELL_BG           = 0xFFEFE4D5;
-    public static final int BORDER_OUTER      = 0xFF9F8263;
+    public static final int WELL_BG           = 0xFFEDE2D3;
+    public static final int BORDER_OUTER      = 0xFF9C7F60;
     public static final int BORDER_MAIN       = 0xFFCEB79C;
-    public static final int BORDER_SOFT       = 0xFFDDCBB5;
+    public static final int BORDER_SOFT       = 0xFFE0CFC0;
     public static final int BORDER_FOCUS      = 0xFFD97706;
-    public static final int SHADOW_OUTER      = 0x383A220C;
+    public static final int SHADOW_OUTER      = 0x343A220C;
 
     // 强调色（高对比蜂蜜琥珀金）
-    public static final int PRIMARY_TOP       = 0xFFE88422;
+    public static final int PRIMARY_TOP       = 0xFFEC8A26;
     public static final int PRIMARY_BOTTOM    = 0xFFC55710;
-    public static final int PRIMARY_HOVER_TOP = 0xFFF49532;
+    public static final int PRIMARY_HOVER_TOP = 0xFFF69A38;
     public static final int PRIMARY_HOVER_BOT = 0xFFD46318;
-    public static final int DISABLED_BG       = 0xFFE2D7C9;
+    public static final int DISABLED_BG       = 0xFFE3D8CA;
     public static final int DISABLED_TEXT     = 0xFF7D6D5E;
     public static final int ACTIVE_PILL_BG    = 0xFFD97706;
+    public static final int ACTIVE_PILL_TOP   = 0xFFE8861A;
+    public static final int ACTIVE_PILL_BOT   = 0xFFC46208;
     public static final int ACTIVE_PILL_TEXT  = 0xFFFFFFFF;
     public static final int ACTIVE_SOFT_BG    = 0xFFFFEDD2;
     public static final int ACTIVE_SOFT_TEXT  = 0xFF8C3F05;
@@ -60,7 +68,7 @@ public final class LunyiPlannerPalette {
     public static final int BOOKMARK_GOLD_BG  = 0xFFFEF0C7;
 
     // 文字色阶（WCAG AA/AAA 高可读深焙咖色）
-    public static final int TEXT_PRIMARY      = 0xFF1F160F;
+    public static final int TEXT_PRIMARY      = 0xFF1E150E;
     public static final int TEXT_SECONDARY    = 0xFF473729;
     public static final int TEXT_MUTED        = 0xFF6B5644;
     public static final int TEXT_WHITE        = 0xFFFFFFFF;
@@ -89,6 +97,30 @@ public final class LunyiPlannerPalette {
         };
     }
 
+    /** 当前显示器的 1 个物理像素对应的逻辑 GUI 像素大小（如 GUI Scale 4 下为 0.25F）。 */
+    public static float physicalPixel() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getWindow() != null) {
+                double scale = mc.getWindow().getGuiScale();
+                if (scale >= 1.0D) {
+                    return (float) (1.0D / scale);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0.5F;
+    }
+
+    /** 精细分隔线厚度（约 1~1.15 物理像素，告别粗重块状黑线）。 */
+    public static float hairlineWidth() {
+        return Math.max(0.35F, physicalPixel() * 1.15F);
+    }
+
+    /** 精细卡片/控件描边厚度（约 1.35 物理像素，高分屏下依然清脆锐利）。 */
+    public static float borderWidth() {
+        return Math.max(0.50F, physicalPixel() * 1.35F);
+    }
+
     /** 在每个渲染段前重置 GL/RenderSystem 状态，防止光影、HUD 或其他 UI 资源包染色穿透。 */
     public static void resetRenderState() {
         RenderSystem.enableBlend();
@@ -97,142 +129,398 @@ public final class LunyiPlannerPalette {
     }
 
     // -----------------------------------------------------------------------
-    // 真正的多像素平滑圆角几何原语
+    // 亚像素物理级抗锯齿矢量原语（基于 RenderType.gui() 批量合批）
     // -----------------------------------------------------------------------
 
-    private static int cornerInset(int radius, int rowFromEdge) {
-        if (radius <= 0 || rowFromEdge >= radius) return 0;
-        double dy = (radius - 0.5) - rowFromEdge;
-        double dx = Math.sqrt(Math.max(0.0, (double) radius * radius - dy * dy));
-        return Math.max(0, (int) Math.floor(radius - dx + 0.35));
+    private static void putVertex(VertexConsumer vc, Matrix4f pose, float x, float y, int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        vc.addVertex(pose, x, y, 0.0F).setColor(r, g, b, a);
     }
 
-    /** 绘制实心平滑圆角矩形。 */
+    private static void emitQuad(VertexConsumer vc, Matrix4f pose,
+                                 float x0, float y0, int c0,
+                                 float x1, float y1, int c1,
+                                 float x2, float y2, int c2,
+                                 float x3, float y3, int c3) {
+        putVertex(vc, pose, x0, y0, c0);
+        putVertex(vc, pose, x1, y1, c1);
+        putVertex(vc, pose, x2, y2, c2);
+        putVertex(vc, pose, x3, y3, c3);
+    }
+
+    /** 绘制任意浮点坐标纯色矩形（亚像素精度）。 */
+    public static void fillRectF(GuiGraphics g, float x1, float y1, float x2, float y2, int argb) {
+        if (x2 <= x1 || y2 <= y1 || (argb >>> 24) == 0) return;
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        emitQuad(vc, pose, x1, y1, argb, x1, y2, argb, x2, y2, argb, x2, y1, argb);
+    }
+
+    /** 绘制任意浮点坐标垂直渐变矩形。 */
+    public static void fillGradientF(GuiGraphics g, float x1, float y1, float x2, float y2, int topArgb, int botArgb) {
+        if (x2 <= x1 || y2 <= y1) return;
+        if ((topArgb >>> 24) == 0 && (botArgb >>> 24) == 0) return;
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        emitQuad(vc, pose, x1, y1, topArgb, x1, y2, botArgb, x2, y2, botArgb, x2, y1, topArgb);
+    }
+
+    /** 绘制精细水平分隔线（1 物理像素级，替代粗大 1 逻辑像素色块）。 */
+    public static void drawHairlineH(GuiGraphics g, float x1, float y, float x2, int argb) {
+        float h = hairlineWidth();
+        fillRectF(g, x1, y, x2, y + h, argb);
+    }
+
+    /** 绘制精细垂直分隔线（1 物理像素级）。 */
+    public static void drawHairlineV(GuiGraphics g, float x, float y1, float y2, int argb) {
+        float w = hairlineWidth();
+        fillRectF(g, x, y1, x + w, y2, argb);
+    }
+
+    /** 绘制高精度抗锯齿圆角矩形（实心）。 */
     public static void fillRoundedRect(GuiGraphics g, int x, int y, int w, int h, int radius, int argb) {
-        if (w <= 0 || h <= 0 || (argb >>> 24) == 0) return;
-        int r = Math.min(radius, Math.min(w / 2, h / 2));
-        if (r <= 0) {
-            g.fill(x, y, x + w, y + h, argb);
-            return;
-        }
-        if (h > r * 2) {
-            g.fill(x, y + r, x + w, y + h - r, argb);
-        }
-        for (int row = 0; row < r; row++) {
-            int inset = cornerInset(r, row);
-            int lx = x + inset;
-            int rx = x + w - inset;
-            if (rx > lx) {
-                g.fill(lx, y + row, rx, y + row + 1, argb);
-                int by = y + h - 1 - row;
-                if (by > y + row) {
-                    g.fill(lx, by, rx, by + 1, argb);
-                }
-            }
-        }
+        fillRoundedGradientF(g, x, y, w, h, radius, argb, argb);
     }
 
-    /** 绘制垂直渐变的平滑圆角矩形。 */
+    /** 绘制高精度抗锯齿圆角矩形（浮点坐标，实心）。 */
+    public static void fillRoundedRectF(GuiGraphics g, float x, float y, float w, float h, float radius, int argb) {
+        fillRoundedGradientF(g, x, y, w, h, radius, argb, argb);
+    }
+
+    /** 绘制高精度抗锯齿垂直渐变圆角矩形。 */
     public static void fillRoundedGradient(GuiGraphics g, int x, int y, int w, int h, int radius, int topArgb, int botArgb) {
-        if (w <= 0 || h <= 0) return;
-        int r = Math.min(radius, Math.min(w / 2, h / 2));
-        if (r <= 0) {
-            g.fillGradient(x, y, x + w, y + h, topArgb, botArgb);
+        fillRoundedGradientF(g, x, y, w, h, radius, topArgb, botArgb);
+    }
+
+    /** 绘制高精度亚像素抗锯齿垂直渐变圆角矩形（圆角逐弧平滑插值 + 1 物理像素外缘抗锯齿羽化）。 */
+    public static void fillRoundedGradientF(GuiGraphics g, float x, float y, float w, float h,
+                                            float radius, int topArgb, int botArgb) {
+        if (w <= 0.0F || h <= 0.0F) return;
+        if ((topArgb >>> 24) == 0 && (botArgb >>> 24) == 0) return;
+        float r = Math.min(Math.max(0.0F, radius), Math.min(w * 0.5F, h * 0.5F));
+        if (r <= 0.15F) {
+            fillGradientF(g, x, y, x + w, y + h, topArgb, botArgb);
             return;
         }
-        if (h > r * 2) {
-            int midTop = lerpColor(topArgb, botArgb, (float) r / Math.max(1, h - 1));
-            int midBot = lerpColor(topArgb, botArgb, (float) (h - r) / Math.max(1, h - 1));
-            g.fillGradient(x, y + r, x + w, y + h - r, midTop, midBot);
+
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        float px = physicalPixel();
+        float aa = Math.min(0.65F, px * 0.85F);
+        int segs = Math.clamp((int) Math.ceil(r * 2.4F / Math.max(0.25F, px)), 8, 16);
+        float invH = 1.0F / Math.max(0.001F, h);
+
+        // 1. 中间主体水平带
+        if (h > r * 2.0F) {
+            float midY0 = y + r;
+            float midY1 = y + h - r;
+            int cTop = lerpColor(topArgb, botArgb, r * invH);
+            int cBot = lerpColor(topArgb, botArgb, (h - r) * invH);
+            emitQuad(vc, pose, x, midY0, cTop, x, midY1, cBot, x + w, midY1, cBot, x + w, midY0, cTop);
         }
-        for (int row = 0; row < r; row++) {
-            int inset = cornerInset(r, row);
-            int lx = x + inset;
-            int rx = x + w - inset;
-            if (rx > lx) {
-                int tc = lerpColor(topArgb, botArgb, (float) row / Math.max(1, h - 1));
-                g.fill(lx, y + row, rx, y + row + 1, tc);
-                int by = y + h - 1 - row;
-                if (by > y + row) {
-                    int bc = lerpColor(topArgb, botArgb, (float) (h - 1 - row) / Math.max(1, h - 1));
-                    g.fill(lx, by, rx, by + 1, bc);
-                }
+
+        // 2. 上下圆角高密度水平梯形条带 + 两侧 1 物理像素抗锯齿羽化
+        float prevCos = 0.0F;
+        float prevSin = 1.0F;
+        for (int i = 1; i <= segs; i++) {
+            double ang = (Math.PI * 0.5D * i) / segs;
+            float curCos = (float) Math.sin(ang); // 从 0 -> 1（水平展开）
+            float curSin = (float) Math.cos(ang); // 从 1 -> 0（高度下降）
+
+            float dy0 = r * (1.0F - prevSin);
+            float dy1 = r * (1.0F - curSin);
+            float dx0 = r * (1.0F - prevCos);
+            float dx1 = r * (1.0F - curCos);
+
+            // 顶部梯形条
+            float ty0 = y + dy0;
+            float ty1 = y + dy1;
+            int tc0 = lerpColor(topArgb, botArgb, dy0 * invH);
+            int tc1 = lerpColor(topArgb, botArgb, dy1 * invH);
+            float lx0 = x + dx0;
+            float rx0 = x + w - dx0;
+            float lx1 = x + dx1;
+            float rx1 = x + w - dx1;
+            emitQuad(vc, pose, lx0, ty0, tc0, lx1, ty1, tc1, rx1, ty1, tc1, rx0, ty0, tc0);
+
+            // 顶部左右弧段抗锯齿羽化条
+            if (aa > 0.05F) {
+                int tc0z = tc0 & 0x00FFFFFF;
+                int tc1z = tc1 & 0x00FFFFFF;
+                float n0x = -prevCos * aa;
+                float n0y = -prevSin * aa;
+                float n1x = -curCos * aa;
+                float n1y = -curSin * aa;
+                emitQuad(vc, pose,
+                        lx0 + n0x, ty0 + n0y, tc0z,
+                        lx1 + n1x, ty1 + n1y, tc1z,
+                        lx1, ty1, tc1,
+                        lx0, ty0, tc0);
+                emitQuad(vc, pose,
+                        rx0, ty0, tc0,
+                        rx1, ty1, tc1,
+                        rx1 - n1x, ty1 + n1y, tc1z,
+                        rx0 - n0x, ty0 + n0y, tc0z);
+            }
+
+            // 底部镜像梯形条
+            float by0 = y + h - dy0;
+            float by1 = y + h - dy1;
+            int bc0 = lerpColor(topArgb, botArgb, (h - dy0) * invH);
+            int bc1 = lerpColor(topArgb, botArgb, (h - dy1) * invH);
+            emitQuad(vc, pose, lx1, by1, bc1, lx0, by0, bc0, rx0, by0, bc0, rx1, by1, bc1);
+
+            // 底部左右弧段抗锯齿羽化条
+            if (aa > 0.05F) {
+                int bc0z = bc0 & 0x00FFFFFF;
+                int bc1z = bc1 & 0x00FFFFFF;
+                float n0x = -prevCos * aa;
+                float n0y = prevSin * aa;
+                float n1x = -curCos * aa;
+                float n1y = curSin * aa;
+                emitQuad(vc, pose,
+                        lx1 + n1x, by1 + n1y, bc1z,
+                        lx0 + n0x, by0 + n0y, bc0z,
+                        lx0, by0, bc0,
+                        lx1, by1, bc1);
+                emitQuad(vc, pose,
+                        rx1, by1, bc1,
+                        rx0, by0, bc0,
+                        rx0 - n0x, by0 + n0y, bc0z,
+                        rx1 - n1x, by1 + n1y, bc1z);
+            }
+
+            prevCos = curCos;
+            prevSin = curSin;
+        }
+    }
+
+    /** 绘制高精度亚像素抗锯齿圆角描边环（精确物理像素线宽，不吞噬卡片内部空间）。 */
+    public static void strokeRoundedRectF(GuiGraphics g, float x, float y, float w, float h,
+                                          float radius, float strokeW, int argb) {
+        if (w <= 0.5F || h <= 0.5F || strokeW <= 0.05F || (argb >>> 24) == 0) return;
+        float r = Math.min(Math.max(0.0F, radius), Math.min(w * 0.5F, h * 0.5F));
+        float px = physicalPixel();
+        int segs = r <= 0.15F ? 1 : Math.clamp((int) Math.ceil(r * 2.2F / Math.max(0.25F, px)), 8, 16);
+        int count = 4 * (segs + 1);
+        float[] ox = new float[count];
+        float[] oy = new float[count];
+        float[] nx = new float[count];
+        float[] ny = new float[count];
+
+        int idx = 0;
+        // 顺时针构建四个圆角采样点及其精确单位外法线
+        float[] cxs = {x + w - r, x + w - r, x + r, x + r};
+        float[] cys = {y + r,     y + h - r, y + h - r, y + r};
+        double[] starts = {-Math.PI * 0.5D, 0.0D, Math.PI * 0.5D, Math.PI};
+        for (int c = 0; c < 4; c++) {
+            float ccx = cxs[c];
+            float ccy = cys[c];
+            double sa = starts[c];
+            for (int i = 0; i <= segs; i++) {
+                double a = sa + (Math.PI * 0.5D * i) / segs;
+                float cos = (float) Math.cos(a);
+                float sin = (float) Math.sin(a);
+                ox[idx] = ccx + cos * r;
+                oy[idx] = ccy + sin * r;
+                nx[idx] = cos;
+                ny[idx] = sin;
+                idx++;
+            }
+        }
+
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        float aa = Math.min(0.55F, px * 0.75F);
+        int zeroCol = argb & 0x00FFFFFF;
+
+        for (int i = 0; i < count; i++) {
+            int j = (i + 1) % count;
+            float ax = ox[i], ay = oy[i];
+            float bx = ox[j], by = oy[j];
+            if (Math.abs(ax - bx) < 1e-4F && Math.abs(ay - by) < 1e-4F) continue;
+
+            float iax = ax - nx[i] * strokeW;
+            float iay = ay - ny[i] * strokeW;
+            float ibx = bx - nx[j] * strokeW;
+            float iby = by - ny[j] * strokeW;
+
+            // 主描边带
+            emitQuad(vc, pose, ax, ay, argb, iax, iay, argb, ibx, iby, argb, bx, by, argb);
+
+            // 外缘 1 物理像素抗锯齿羽化
+            if (aa > 0.05F) {
+                float eax = ax + nx[i] * aa;
+                float eay = ay + ny[i] * aa;
+                float ebx = bx + nx[j] * aa;
+                float eby = by + ny[j] * aa;
+                emitQuad(vc, pose, eax, eay, zeroCol, ax, ay, argb, bx, by, argb, ebx, eby, zeroCol);
             }
         }
     }
 
-    /** 绘制带 1px 圆角描边与填充的卡片。 */
+    /** 绘制平滑抗锯齿实心圆。 */
+    public static void fillCircle(GuiGraphics g, float cx, float cy, float radius, int argb) {
+        if (radius <= 0.1F || (argb >>> 24) == 0) return;
+        float px = physicalPixel();
+        float aa = Math.min(0.65F, px * 0.85F);
+        int segs = Math.clamp((int) Math.ceil(radius * 4.0F / Math.max(0.25F, px)), 12, 40);
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        int zeroCol = argb & 0x00FFFFFF;
+
+        for (int i = 0; i < segs; i++) {
+            double a0 = (Math.PI * 2.0D * i) / segs;
+            double a1 = (Math.PI * 2.0D * (i + 1)) / segs;
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+            float x0 = cx + c0 * radius, y0 = cy + s0 * radius;
+            float x1 = cx + c1 * radius, y1 = cy + s1 * radius;
+            // 用退化四边形拼圆盘扇面
+            emitQuad(vc, pose, cx, cy, argb, x0, y0, argb, x1, y1, argb, cx, cy, argb);
+            if (aa > 0.05F) {
+                float ox0 = cx + c0 * (radius + aa), oy0 = cy + s0 * (radius + aa);
+                float ox1 = cx + c1 * (radius + aa), oy1 = cy + s1 * (radius + aa);
+                emitQuad(vc, pose, x0, y0, argb, ox0, oy0, zeroCol, ox1, oy1, zeroCol, x1, y1, argb);
+            }
+        }
+    }
+
+    /** 绘制精细圆角卡片（精准物理描边 + 柔和内高光）。 */
     public static void drawRoundedCard(GuiGraphics g, int x, int y, int w, int h, int radius, int bg, int border) {
-        if (w <= 2 || h <= 2) return;
-        int r = Math.min(radius, Math.min(w / 2, h / 2));
-        fillRoundedRect(g, x, y, w, h, r, border);
-        fillRoundedRect(g, x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), bg);
+        drawRoundedCardF(g, x, y, w, h, radius, bg, border);
     }
 
-    /** 绘制带柔和暖底投影的圆角卡片。 */
+    public static void drawRoundedCardF(GuiGraphics g, float x, float y, float w, float h, float radius, int bg, int border) {
+        if (w <= 1.0F || h <= 1.0F) return;
+        float r = Math.min(radius, Math.min(w * 0.5F, h * 0.5F));
+        fillRoundedRectF(g, x, y, w, h, r, bg);
+        strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), border);
+    }
+
+    /** 绘制带多层柔和暖底投影与顶部微光高光的精细圆角卡片。 */
     public static void drawElevatedCard(GuiGraphics g, int x, int y, int w, int h, int radius, int bg, int border) {
-        if (w <= 2 || h <= 2) return;
-        fillRoundedRect(g, x, y + 2, w, h, radius, 0x1F4A2B0E);
-        fillRoundedRect(g, x, y + 1, w, h, radius, 0x144A2B0E);
-        drawRoundedCard(g, x, y, w, h, radius, bg, border);
+        drawElevatedCardF(g, x, y, w, h, radius, bg, border);
     }
 
-    /** 绘制深胡桃木渐变顶栏背景。 */
+    public static void drawElevatedCardF(GuiGraphics g, float x, float y, float w, float h, float radius, int bg, int border) {
+        if (w <= 2.0F || h <= 2.0F) return;
+        // 多层柔和羽化投影
+        fillRoundedRectF(g, x - 0.5F, y + 2.2F, w + 1.0F, h + 0.8F, radius + 1.0F, 0x104A2B0E);
+        fillRoundedRectF(g, x, y + 1.2F, w, h + 0.4F, radius + 0.4F, 0x1A4A2B0E);
+        fillRoundedRectF(g, x, y + 0.6F, w, h, radius, 0x144A2B0E);
+        drawRoundedCardF(g, x, y, w, h, radius, bg, border);
+        // 顶部 1 物理像素柔和陶瓷微高光
+        int bgAlpha = (bg >>> 24) & 0xFF;
+        if (bgAlpha > 180 && w > radius * 2.0F + 4.0F) {
+            float hl = hairlineWidth();
+            float inset = Math.max(2.0F, radius * 0.7F);
+            fillRectF(g, x + inset, y + borderWidth(), x + w - inset, y + borderWidth() + hl,
+                    withAlpha(0xFFFFFF, Math.min(110, bgAlpha / 2)));
+        }
+    }
+
+    /** 绘制卡片左侧平滑圆角状态强调条。 */
+    public static void drawRoundedAccentBar(GuiGraphics g, float x, float y, float w, float h, int argb) {
+        if (w <= 0.1F || h <= 1.0F || (argb >>> 24) == 0) return;
+        fillRoundedRectF(g, x, y, w, h, Math.min(w * 0.5F, 1.5F), argb);
+    }
+
+    /** 绘制卡片底部微缩三段式进度条（库存绿 / 合成琥珀 / 缺料红）。 */
+    public static void drawMiniRatioBar(GuiGraphics g, float x, float y, float w, float h,
+                                        float stockFrac, float craftFrac, float missingFrac, int alpha) {
+        if (w <= 4.0F || h <= 0.5F) return;
+        float r = h * 0.5F;
+        fillRoundedRectF(g, x, y, w, h, r, withAlpha(0xFFE7DAC9, alpha));
+        float s = Math.clamp(stockFrac, 0.0F, 1.0F);
+        float c = Math.clamp(craftFrac, 0.0F, Math.max(0.0F, 1.0F - s));
+        float m = Math.clamp(missingFrac, 0.0F, Math.max(0.0F, 1.0F - s - c));
+        float curX = x;
+        if (s > 0.01F) {
+            float sw = Math.max(h, w * s);
+            fillRoundedRectF(g, curX, y, Math.min(sw, x + w - curX), h, r, withAlpha(ST_STOCK.accent(), alpha));
+            curX += sw;
+        }
+        if (c > 0.01F && curX < x + w) {
+            float cw = Math.max(h, w * c);
+            fillRoundedRectF(g, curX, y, Math.min(cw, x + w - curX), h, r, withAlpha(ST_CRAFT.accent(), alpha));
+            curX += cw;
+        }
+        if (m > 0.01F && curX < x + w) {
+            float mw = Math.min(x + w - curX, Math.max(h, w * m));
+            fillRoundedRectF(g, curX, y, mw, h, r, withAlpha(ST_MISSING.accent(), alpha));
+        }
+    }
+
+    /** 绘制深胡桃木渐变顶栏背景（含细腻金线装饰与顶缘高光）。 */
     public static void drawDarkHeader(GuiGraphics g, int x, int y, int w, int h) {
-        fillRoundedGradient(g, x + 1, y + 1, w - 2, h - 1, 7, HEADER_TOP, HEADER_BOTTOM);
-        g.fill(x + 1, y + h - 7, x + w - 1, y + h, HEADER_BOTTOM);
-        g.fill(x + 8, y + 1, x + w - 8, y + 2, 0x28FFF2DE);
-        g.fill(x + 1, y + h - 1, x + w - 1, y + h, 0xFF1F160F);
+        float bw = borderWidth();
+        fillRoundedGradientF(g, x + bw, y + bw, w - bw * 2.0F, h - bw, 7.0F, HEADER_TOP, HEADER_BOTTOM);
+        fillRectF(g, x + bw, y + h - 7.0F, x + w - bw, y + h, HEADER_BOTTOM);
+        // 顶缘柔和琥珀微光
+        drawHairlineH(g, x + 8.0F, y + bw, x + w - 8.0F, 0x38FFE8C8);
+        // 底缘深胡桃木收边 + 微金分隔线
+        drawHairlineH(g, x + bw, y + h - hairlineWidth() * 2.0F, x + w - bw, 0x2AE88422);
+        drawHairlineH(g, x + bw, y + h - hairlineWidth(), x + w - bw, 0xFF1A120C);
     }
 
-    /** 绘制主窗口高对比圆角陶瓷外框（深层投影 + 清晰外框 + 渐变面板）。 */
+    /** 绘制主窗口高对比圆角陶瓷外框（柔和多层扩散投影 + 精细描边 + 温润渐变面板）。 */
     public static void drawWindowShell(GuiGraphics g, int x, int y, int w, int h, boolean resizing) {
         resetRenderState();
-        fillRoundedRect(g, x - 5, y - 2, w + 10, h + 8, 12, 0x18180E06);
-        fillRoundedRect(g, x - 3, y - 1, w + 6, h + 5, 10, 0x2626160A);
-        fillRoundedRect(g, x - 1, y, w + 2, h + 2, 9, SHADOW_OUTER);
+        fillRoundedRectF(g, x - 6.0F, y - 2.0F, w + 12.0F, h + 10.0F, 13.0F, 0x10140B04);
+        fillRoundedRectF(g, x - 4.0F, y - 1.0F, w + 8.0F, h + 7.0F, 11.0F, 0x1B1F1107);
+        fillRoundedRectF(g, x - 2.0F, y, w + 4.0F, h + 3.5F, 9.5F, 0x2628160A);
+        fillRoundedRectF(g, x - 0.8F, y + 0.5F, w + 1.6F, h + 1.5F, 8.5F, SHADOW_OUTER);
 
+        fillRoundedGradientF(g, x, y, w, h, 8.0F, WINDOW_TOP, WINDOW_BOTTOM);
         int border = resizing ? BORDER_FOCUS : BORDER_OUTER;
-        fillRoundedRect(g, x, y, w, h, 8, border);
-        fillRoundedGradient(g, x + 1, y + 1, w - 2, h - 2, 7, WINDOW_TOP, WINDOW_BOTTOM);
+        strokeRoundedRectF(g, x, y, w, h, 8.0F, Math.max(0.7F, borderWidth() * 1.15F), border);
         if (resizing) {
-            drawRoundedCard(g, x - 1, y - 1, w + 2, h + 2, 9, 0x00000000, 0x88E08524);
+            strokeRoundedRectF(g, x - 1.2F, y - 1.2F, w + 2.4F, h + 2.4F, 9.2F, borderWidth(), 0x88E08524);
         }
     }
 
     /** 绘制标准圆角卡片（默认 5px 圆角）。 */
     public static void drawCard(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
-        drawRoundedCard(g, x, y, w, h, 5, bg, border);
+        drawRoundedCardF(g, x, y, w, h, 5.0F, bg, border);
     }
 
     public static void drawBorder(GuiGraphics g, int x, int y, int w, int h, int color) {
-        g.fill(x, y, x + w, y + 1, color);
-        g.fill(x, y + h - 1, x + w, y + h, color);
-        g.fill(x, y, x + 1, y + h, color);
-        g.fill(x + w - 1, y, x + w, y + h, color);
+        strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), color);
     }
 
     /** 绘制深色顶栏专用高对比按钮。 */
     public static void drawHeaderButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                         String label, boolean hover, boolean active) {
-        int r = Math.min(5, h / 3);
-        int bg;
+        float r = Math.min(5.0F, h / 3.0F);
+        int topBg;
+        int botBg;
         int border;
         int textColor;
         if (active) {
-            bg = hover ? 0xFFEA8A24 : 0xFFD97706;
+            topBg = hover ? PRIMARY_HOVER_TOP : ACTIVE_PILL_TOP;
+            botBg = hover ? PRIMARY_HOVER_BOT : ACTIVE_PILL_BOT;
             border = 0xFFF7B96A;
             textColor = TEXT_WHITE;
         } else if (hover) {
-            bg = 0xFF533E2E;
-            border = 0xFF9C7B5C;
+            topBg = 0xFF5D4635;
+            botBg = 0xFF4B3728;
+            border = 0xFFA68464;
             textColor = TEXT_WHITE;
         } else {
-            bg = 0xFF423124;
+            topBg = 0xFF493628;
+            botBg = 0xFF3C2C20;
             border = HEADER_BORDER;
             textColor = HEADER_TEXT;
         }
-        drawRoundedCard(g, x, y, w, h, r, bg, border);
+        fillRoundedGradientF(g, x, y, w, h, r, topBg, botBg);
+        strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), border);
+        if (w > r * 2.0F + 2.0F) {
+            drawHairlineH(g, x + r, y + borderWidth(), x + w - r, active ? 0x55FFFFFF : 0x22FFFFFF);
+        }
         String shown = ellipsize(font, label, Math.max(8, w - 6));
         g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, textColor, false);
     }
@@ -240,30 +528,39 @@ public final class LunyiPlannerPalette {
     /** 绘制高对比暖白圆角按钮（激活态采用饱满琥珀金白字，清晰区分选中状态）。 */
     public static void drawSoftButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                       String label, boolean hover, boolean active, boolean enabled) {
-        int bg;
+        int topBg;
+        int botBg;
         int border;
         int textColor;
         if (!enabled) {
-            bg = DISABLED_BG;
+            topBg = DISABLED_BG;
+            botBg = 0xFFDAD0C1;
             border = BORDER_SOFT;
             textColor = DISABLED_TEXT;
         } else if (active) {
-            bg = hover ? PRIMARY_HOVER_TOP : ACTIVE_PILL_BG;
-            border = 0xFFB05408;
+            topBg = hover ? PRIMARY_HOVER_TOP : ACTIVE_PILL_TOP;
+            botBg = hover ? PRIMARY_HOVER_BOT : ACTIVE_PILL_BOT;
+            border = 0xFFA84D06;
             textColor = ACTIVE_PILL_TEXT;
         } else if (hover) {
-            bg = HOVER_SOFT_BG;
+            topBg = 0xFFFFF4E6;
+            botBg = HOVER_SOFT_BG;
             border = 0xFFCE8B45;
             textColor = TEXT_PRIMARY;
         } else {
-            bg = CARD_BG;
+            topBg = 0xFFFFFFFF;
+            botBg = 0xFFFAF4EB;
             border = BORDER_MAIN;
             textColor = TEXT_SECONDARY;
         }
-        int r = Math.min(5, h / 3);
-        drawRoundedCard(g, x, y, w, h, r, bg, border);
-        if (enabled && !active) {
-            g.fill(x + r, y + 1, x + w - r, y + 2, 0x88FFFFFF);
+        float r = Math.min(5.0F, h / 3.0F);
+        if (enabled && (active || hover)) {
+            fillRoundedRectF(g, x, y + 0.8F, w, h, r, active ? 0x26A84D06 : 0x144A2B0E);
+        }
+        fillRoundedGradientF(g, x, y, w, h, r, topBg, botBg);
+        strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), border);
+        if (enabled && w > r * 2.0F + 2.0F) {
+            drawHairlineH(g, x + r, y + borderWidth(), x + w - r, active ? 0x52FFFFFF : 0x88FFFFFF);
         }
         String shown = ellipsize(font, label, Math.max(8, w - 6));
         int tx = x + (w - font.width(shown)) / 2;
@@ -274,8 +571,13 @@ public final class LunyiPlannerPalette {
     /** 绘制带语义底色的高对比微强调按钮（如缺料书签/危险清除操作）。 */
     public static void drawTintedButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                         String label, boolean hover, int bg, int hoverBg, int border, int textColor) {
-        int r = Math.min(5, h / 3);
-        drawRoundedCard(g, x, y, w, h, r, hover ? hoverBg : bg, border);
+        float r = Math.min(5.0F, h / 3.0F);
+        int fill = hover ? hoverBg : bg;
+        fillRoundedGradientF(g, x, y, w, h, r, fill, lerpColor(fill, 0xFF000000, 0.035F));
+        strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), border);
+        if (w > r * 2.0F + 2.0F) {
+            drawHairlineH(g, x + r, y + borderWidth(), x + w - r, 0x55FFFFFF);
+        }
         String shown = ellipsize(font, label, Math.max(8, w - 6));
         int tx = x + (w - font.width(shown)) / 2;
         int ty = y + (h - font.lineHeight) / 2;
@@ -285,19 +587,22 @@ public final class LunyiPlannerPalette {
     /** 绘制蜂蜜琥珀金圆角主 CTA 按钮。 */
     public static void drawPrimaryButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                          String label, boolean hover, boolean enabled) {
-        int r = Math.min(6, h / 3);
+        float r = Math.min(6.0F, h / 3.0F);
         if (!enabled) {
-            drawRoundedCard(g, x, y, w, h, r, DISABLED_BG, BORDER_MAIN);
+            fillRoundedGradientF(g, x, y, w, h, r, DISABLED_BG, 0xFFD9CEC0);
+            strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), BORDER_MAIN);
             String shown = ellipsize(font, label, Math.max(8, w - 8));
             g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, DISABLED_TEXT, false);
             return;
         }
-        fillRoundedRect(g, x, y + 1, w, h, r, 0x389A440C);
+        fillRoundedRectF(g, x, y + 1.2F, w, h + 0.5F, r, 0x309A440C);
         int top = hover ? PRIMARY_HOVER_TOP : PRIMARY_TOP;
         int bot = hover ? PRIMARY_HOVER_BOT : PRIMARY_BOTTOM;
-        fillRoundedRect(g, x, y, w, h, r, 0xFF9E440C);
-        fillRoundedGradient(g, x + 1, y + 1, w - 2, h - 2, Math.max(1, r - 1), top, bot);
-        g.fill(x + r, y + 1, x + w - r, y + 2, 0x66FFFFFF);
+        fillRoundedGradientF(g, x, y, w, h, r, top, bot);
+        strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), 0xFF9E440C);
+        if (w > r * 2.0F + 2.0F) {
+            drawHairlineH(g, x + r, y + borderWidth(), x + w - r, 0x70FFFFFF);
+        }
         String shown = ellipsize(font, label, Math.max(8, w - 8));
         g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, TEXT_WHITE, false);
     }
@@ -307,73 +612,138 @@ public final class LunyiPlannerPalette {
         int tw = font.width(text);
         int w = tw + 10;
         int h = 13;
-        drawRoundedCard(g, x, y, w, h, 6, bg, border);
+        drawRoundedCardF(g, x, y, w, h, 6.5F, bg, border);
         g.drawString(font, text, x + 5, y + 2, textColor, false);
         return w;
     }
 
-    /** 绘制暖色圆角复选框开关。 */
+    /** 绘制暖色高精度矢量圆角复选框开关。 */
     public static void drawCheckbox(GuiGraphics g, int x, int y, boolean checked, boolean hover) {
-        int size = 12;
-        int bg = checked ? PRIMARY_TOP : (hover ? HOVER_SOFT_BG : CARD_BG);
+        float size = 12.0F;
+        int bgTop = checked ? PRIMARY_TOP : (hover ? 0xFFFFF4E6 : CARD_BG);
+        int bgBot = checked ? PRIMARY_BOTTOM : (hover ? HOVER_SOFT_BG : 0xFFFAF3E9);
         int border = checked ? 0xFFA4470C : (hover ? BORDER_FOCUS : BORDER_OUTER);
-        drawRoundedCard(g, x, y, size, size, 3, bg, border);
+        fillRoundedGradientF(g, x, y, size, size, 3.5F, bgTop, bgBot);
+        strokeRoundedRectF(g, x, y, size, size, 3.5F, borderWidth(), border);
         if (checked) {
-            g.fill(x + 3, y + 6, x + 5, y + 9, TEXT_WHITE);
-            g.fill(x + 5, y + 7, x + 7, y + 9, TEXT_WHITE);
-            g.fill(x + 6, y + 5, x + 9, y + 7, TEXT_WHITE);
-            g.fill(x + 8, y + 3, x + 10, y + 5, TEXT_WHITE);
+            float t = Math.max(1.15F, physicalPixel() * 3.0F);
+            drawAntiAliasedSegment(g, x + 3.0F, y + 6.3F, x + 5.2F, y + 8.6F, t, TEXT_WHITE);
+            drawAntiAliasedSegment(g, x + 5.0F, y + 8.6F, x + 9.2F, y + 3.7F, t, TEXT_WHITE);
         }
     }
 
-    /** 绘制暖金圆角双输入汇流轮椅规划器徽标。 */
+    /** 绘制暖金高精度矢量双输入汇流轮椅规划器徽标。 */
     public static void drawWarmEmblem(GuiGraphics g, int x, int y, int size) {
-        fillRoundedRect(g, x, y, size, size, 5, 0xFFEA9636);
-        fillRoundedGradient(g, x + 1, y + 1, size - 2, size - 2, 4, 0xFFF7B55C, 0xFFC55710);
-        int m = size / 2;
-        g.fill(x + 3, y + 4, x + m, y + 5, 0xF0FFFFFF);
-        g.fill(x + 3, y + size - 5, x + m, y + size - 4, 0xF0FFFFFF);
-        g.fill(x + m - 1, y + 4, x + m, y + size - 4, 0xF0FFFFFF);
-        g.fill(x + m, y + m - 1, x + size - 5, y + m + 1, 0xF0FFFFFF);
-        g.fill(x + 2, y + 3, x + 5, y + 6, 0xFFFFF7ED);
-        g.fill(x + 2, y + size - 6, x + 5, y + size - 3, 0xFFFFF7ED);
-        g.fill(x + size - 6, y + m - 2, x + size - 2, y + m + 2, 0xFFFFFFFF);
-        g.fill(x + size - 5, y + m - 1, x + size - 3, y + m + 1, 0xFFD97706);
+        fillRoundedGradientF(g, x, y, size, size, 5.5F, 0xFFF7B55C, 0xFFC55710);
+        strokeRoundedRectF(g, x, y, size, size, 5.5F, borderWidth(), 0xFFFFD494);
+        float m = size * 0.5F;
+        float stroke = Math.max(1.1F, physicalPixel() * 2.5F);
+        drawAntiAliasedSegment(g, x + 4.2F, y + 5.2F, x + m - 0.5F, y + 5.2F, stroke, 0xF2FFFFFF);
+        drawAntiAliasedSegment(g, x + 4.2F, y + size - 5.2F, x + m - 0.5F, y + size - 5.2F, stroke, 0xF2FFFFFF);
+        drawAntiAliasedSegment(g, x + m - 0.5F, y + 5.2F, x + m - 0.5F, y + size - 5.2F, stroke, 0xF2FFFFFF);
+        drawAntiAliasedSegment(g, x + m - 0.5F, y + m, x + size - 4.2F, y + m, stroke * 1.15F, 0xFFFFFFFF);
+        fillCircle(g, x + 4.2F, y + 5.2F, 1.85F, 0xFFFFF7ED);
+        fillCircle(g, x + 4.2F, y + size - 5.2F, 1.85F, 0xFFFFF7ED);
+        fillCircle(g, x + size - 4.2F, y + m, 2.35F, 0xFFFFFFFF);
+        fillCircle(g, x + size - 4.2F, y + m, 1.1F, 0xFFD97706);
     }
 
-    /** 绘制暖石制图点阵画布背景。 */
+    /** 绘制右下角 3 道精细抗锯齿斜纹抓手。 */
+    public static void drawCornerGrip(GuiGraphics g, float rightX, float bottomY, int argb) {
+        float w = Math.max(0.65F, physicalPixel() * 1.4F);
+        drawAntiAliasedSegment(g, rightX - 6.5F, bottomY, rightX, bottomY - 6.5F, w, argb);
+        drawAntiAliasedSegment(g, rightX - 4.0F, bottomY, rightX, bottomY - 4.0F, w, argb);
+        drawAntiAliasedSegment(g, rightX - 1.5F, bottomY, rightX, bottomY - 1.5F, w, argb);
+    }
+
+    /** 绘制高精度暖石制图网格 + 细密点阵画布背景。 */
     public static void drawDotGrid(GuiGraphics g, int x, int y, int w, int h, float offsetX, float offsetY, int spacing) {
-        g.fill(x, y, x + w, y + h, CANVAS_BG);
-        int step = Math.max(10, spacing);
-        int startX = x + (((int) Math.floor(offsetX) % step) + step) % step;
-        int startY = y + (((int) Math.floor(offsetY) % step) + step) % step;
-        for (int gx = startX; gx < x + w; gx += step) {
-            for (int gy = startY; gy < y + h; gy += step) {
-                g.fill(gx, gy, gx + 1, gy + 1, CANVAS_DOT);
+        fillRectF(g, x, y, x + w, y + h, CANVAS_BG);
+        float step = Math.max(12.0F, spacing);
+        float majorStep = step * 4.0F;
+        float px = physicalPixel();
+        float lineW = hairlineWidth();
+        float dotSize = Math.max(0.65F, px * 1.65F);
+
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+
+        // 柔和主制图网格线（每 4 格一条，低透明度提升空间秩序感）
+        float mStartX = x + (((offsetX % majorStep) + majorStep) % majorStep);
+        float mStartY = y + (((offsetY % majorStep) + majorStep) % majorStep);
+        for (float gx = mStartX; gx < x + w; gx += majorStep) {
+            emitQuad(vc, pose, gx, y, CANVAS_GRID_LINE, gx, y + h, CANVAS_GRID_LINE,
+                    gx + lineW, y + h, CANVAS_GRID_LINE, gx + lineW, y, CANVAS_GRID_LINE);
+        }
+        for (float gy = mStartY; gy < y + h; gy += majorStep) {
+            emitQuad(vc, pose, x, gy, CANVAS_GRID_LINE, x, gy + lineW, CANVAS_GRID_LINE,
+                    x + w, gy + lineW, CANVAS_GRID_LINE, x + w, gy, CANVAS_GRID_LINE);
+        }
+
+        // 精细亚像素点阵
+        float startX = x + (((offsetX % step) + step) % step);
+        float startY = y + (((offsetY % step) + step) % step);
+        float half = dotSize * 0.5F;
+        for (float gx = startX; gx < x + w; gx += step) {
+            for (float gy = startY; gy < y + h; gy += step) {
+                emitQuad(vc, pose,
+                        gx - half, gy - half, CANVAS_DOT,
+                        gx - half, gy + half, CANVAS_DOT,
+                        gx + half, gy + half, CANVAS_DOT,
+                        gx + half, gy - half, CANVAS_DOT);
             }
         }
     }
 
-    /** 绘制放射状合成树的淡色同心引导环。 */
+    /** 绘制放射状合成树的连续抗锯齿同心引导环。 */
     public static void drawRingOutline(GuiGraphics g, float cx, float cy, float radius, int argb) {
         if (radius < 12.0F || (argb >>> 24) == 0) return;
-        int segments = Math.clamp((int) (radius * 0.55F), 36, 160);
+        float px = physicalPixel();
+        float halfW = Math.max(0.32F, px * 0.65F);
+        float aa = Math.min(0.6F, px * 0.85F);
+        int segments = Math.clamp((int) (radius * 0.9F), 64, 180);
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        int zero = argb & 0x00FFFFFF;
+
+        float rIn = radius - halfW;
+        float rOut = radius + halfW;
+        float rInAa = rIn - aa;
+        float rOutAa = rOut + aa;
         for (int i = 0; i < segments; i++) {
-            double a = (Math.PI * 2.0D * i) / segments;
-            int px = Math.round(cx + (float) (Math.cos(a) * radius));
-            int py = Math.round(cy + (float) (Math.sin(a) * radius));
-            g.fill(px, py, px + 1, py + 1, argb);
+            double a0 = (Math.PI * 2.0D * i) / segments;
+            double a1 = (Math.PI * 2.0D * (i + 1)) / segments;
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+
+            // 主环带
+            emitQuad(vc, pose,
+                    cx + c0 * rOut, cy + s0 * rOut, argb,
+                    cx + c0 * rIn,  cy + s0 * rIn,  argb,
+                    cx + c1 * rIn,  cy + s1 * rIn,  argb,
+                    cx + c1 * rOut, cy + s1 * rOut, argb);
+            // 内外抗锯齿羽化
+            emitQuad(vc, pose,
+                    cx + c0 * rOutAa, cy + s0 * rOutAa, zero,
+                    cx + c0 * rOut,   cy + s0 * rOut,   argb,
+                    cx + c1 * rOut,   cy + s1 * rOut,   argb,
+                    cx + c1 * rOutAa, cy + s1 * rOutAa, zero);
+            emitQuad(vc, pose,
+                    cx + c0 * rIn,   cy + s0 * rIn,   argb,
+                    cx + c0 * rInAa, cy + s0 * rInAa, zero,
+                    cx + c1 * rInAa, cy + s1 * rInAa, zero,
+                    cx + c1 * rIn,   cy + s1 * rIn,   argb);
         }
     }
 
-    /** 绘制圆角细滚动条。 */
+    /** 绘制精细圆角细滚动条。 */
     public static void drawScrollbar(GuiGraphics g, int x, int y, int h, int contentHeight, int viewHeight, int scrollY) {
         if (contentHeight <= viewHeight || h <= 8) return;
-        fillRoundedRect(g, x, y, 4, h, 2, 0xFFE3D4C0);
-        int thumbH = Math.max(18, (int) ((long) h * viewHeight / contentHeight));
+        fillRoundedRectF(g, x, y, 3.6F, h, 1.8F, 0xFFE3D4C0);
+        float thumbH = Math.max(18.0F, (float) h * viewHeight / contentHeight);
         int maxScroll = Math.max(1, contentHeight - viewHeight);
-        int thumbY = y + (int) ((long) (h - thumbH) * Math.clamp(scrollY, 0, maxScroll) / maxScroll);
-        fillRoundedRect(g, x, thumbY, 4, thumbH, 2, 0xFFAD8F70);
+        float thumbY = y + (h - thumbH) * Math.clamp(scrollY, 0, maxScroll) / maxScroll;
+        fillRoundedGradientF(g, x, thumbY, 3.6F, thumbH, 1.8F, 0xFFB89978, 0xFF9C7D5E);
     }
 
     /** 安全渲染任意 AEKey 图标（支持物品、流体、Mekanism 化学品与 AppliedFlux FE），隔离光照与矩阵。 */
@@ -397,14 +767,14 @@ public final class LunyiPlannerPalette {
         }
     }
 
-    /** 绘制自顶向下平滑三次贝塞尔连线（可选流动虚线动画用于缺料/循环路径）。 */
+    /** 绘制自顶向下平滑抗锯齿三次贝塞尔连线（可选流动虚线动画用于缺料/循环路径）。 */
     public static void drawBezierEdge(GuiGraphics g, float x1, float y1, float x2, float y2,
                                       int argb, float thickness, boolean dashed, float phase) {
         float midY = (y1 + y2) * 0.5F;
         drawCubicEdge(g, x1, y1, x1, midY, x2, midY, x2, y2, argb, thickness, dashed, phase);
     }
 
-    /** 绘制放射状平滑连线（沿父→子径向平滑过渡并带终点圆点）。 */
+    /** 绘制放射状平滑抗锯齿连线（沿父→子径向平滑过渡并带终点箭头圆点）。 */
     public static void drawRadialEdge(GuiGraphics g, float x1, float y1, float x2, float y2,
                                       float rootX, float rootY,
                                       int argb, float thickness, boolean dashed, float phase) {
@@ -413,7 +783,6 @@ public final class LunyiPlannerPalette {
         float dist = (float) Math.hypot(vx, vy);
         if (dist < 1.0F) return;
 
-        // 起点沿从圆心向外方向推演控制点，终点沿逆向收束，形成优雅的放射弧线
         float r1x = x1 - rootX;
         float r1y = y1 - rootY;
         float r1Len = (float) Math.hypot(r1x, r1y);
@@ -436,45 +805,153 @@ public final class LunyiPlannerPalette {
                                       float x1, float y1, float c1x, float c1y,
                                       float c2x, float c2y, float x2, float y2,
                                       int argb, float thickness, boolean dashed, float phase) {
-        int steps = 16;
-        float prevX = x1;
-        float prevY = y1;
-        float accum = 0.0F;
-        for (int i = 1; i <= steps; i++) {
+        if ((argb >>> 24) == 0) return;
+        float approxLen = (float) (Math.hypot(c1x - x1, c1y - y1)
+                + Math.hypot(c2x - c1x, c2y - c1y)
+                + Math.hypot(x2 - c2x, y2 - c2y));
+        int steps = Math.clamp((int) (approxLen / 5.5F), 22, 52);
+
+        float[] px = new float[steps + 1];
+        float[] py = new float[steps + 1];
+        for (int i = 0; i <= steps; i++) {
             float t = (float) i / steps;
             float u = 1.0F - t;
-            float cx = u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2;
-            float cy = u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2;
-            float dx = cx - prevX;
-            float dy = cy - prevY;
-            float segLen = (float) Math.hypot(dx, dy);
-            boolean drawSeg = !dashed || (((int) ((accum + phase) / 5.0F)) & 1) == 0;
-            if (drawSeg) {
-                drawThickSegment(g, prevX, prevY, cx, cy, thickness, argb);
-            }
-            accum += segLen;
-            prevX = cx;
-            prevY = cy;
+            float uu = u * u;
+            float tt = t * t;
+            px[i] = uu * u * x1 + 3.0F * uu * t * c1x + 3.0F * u * tt * c2x + tt * t * x2;
+            py[i] = uu * u * y1 + 3.0F * uu * t * c1y + 3.0F * u * tt * c2y + tt * t * y2;
         }
-        int rx = Math.round(x2);
-        int ry = Math.round(y2);
-        fillRoundedRect(g, rx - 2, ry - 2, 4, 4, 2, argb);
+
+        // 计算每顶点平滑单位法线，保证折点连续无裂隙
+        float[] nx = new float[steps + 1];
+        float[] ny = new float[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            float tx;
+            float ty;
+            if (i == 0) {
+                tx = px[1] - px[0];
+                ty = py[1] - py[0];
+            } else if (i == steps) {
+                tx = px[steps] - px[steps - 1];
+                ty = py[steps] - py[steps - 1];
+            } else {
+                tx = px[i + 1] - px[i - 1];
+                ty = py[i + 1] - py[i - 1];
+            }
+            float len = (float) Math.hypot(tx, ty);
+            if (len > 1e-4F) {
+                nx[i] = -ty / len;
+                ny[i] = tx / len;
+            } else {
+                nx[i] = 1.0F;
+                ny[i] = 0.0F;
+            }
+        }
+
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        float phys = physicalPixel();
+        float aa = Math.max(0.45F, phys * 1.05F);
+        float halfW = Math.max(0.35F, thickness * 0.44F);
+
+        // 虚线动画路径先铺一层柔和底轨，视觉连贯不中断
+        if (dashed) {
+            int underCol = withAlpha(argb, Math.min(72, ((argb >>> 24) & 0xFF) / 3));
+            emitRibbonPolyline(vc, pose, px, py, nx, ny, steps, halfW * 1.35F, aa, underCol);
+        }
+
+        if (!dashed) {
+            emitRibbonPolyline(vc, pose, px, py, nx, ny, steps, halfW, aa, argb);
+        } else {
+            float accum = 0.0F;
+            int zero = argb & 0x00FFFFFF;
+            for (int i = 0; i < steps; i++) {
+                float segLen = (float) Math.hypot(px[i + 1] - px[i], py[i + 1] - py[i]);
+                float cycle = (accum + phase * 1.15F) % 10.0F;
+                if (cycle < 5.8F) {
+                    emitRibbonSegment(vc, pose,
+                            px[i], py[i], nx[i], ny[i],
+                            px[i + 1], py[i + 1], nx[i + 1], ny[i + 1],
+                            halfW, aa, argb, zero);
+                }
+                accum += segLen;
+            }
+        }
+
+        // 终点柔和光晕圆点 + 精细方向小箭头
+        float endTx = px[steps] - px[Math.max(0, steps - 2)];
+        float endTy = py[steps] - py[Math.max(0, steps - 2)];
+        float endLen = (float) Math.hypot(endTx, endTy);
+        if (endLen > 1e-4F) {
+            float ux = endTx / endLen;
+            float uy = endTy / endLen;
+            float vx = -uy;
+            float vy = ux;
+            float arrowLen = Math.max(3.2F, thickness * 2.1F);
+            float arrowHalf = Math.max(2.0F, thickness * 1.3F);
+            float tipX = x2;
+            float tipY = y2;
+            float baseX = x2 - ux * arrowLen;
+            float baseY = y2 - uy * arrowLen;
+            emitQuad(vc, pose,
+                    tipX, tipY, argb,
+                    baseX + vx * arrowHalf, baseY + vy * arrowHalf, argb,
+                    baseX + ux * (arrowLen * 0.28F), baseY + uy * (arrowLen * 0.28F), argb,
+                    baseX - vx * arrowHalf, baseY - vy * arrowHalf, argb);
+        }
+        fillCircle(g, x1, y1, Math.max(1.35F, thickness * 0.85F), argb);
     }
 
-    private static void drawThickSegment(GuiGraphics g, float x0, float y0, float x1, float y1, float thickness, int argb) {
+    private static void emitRibbonPolyline(VertexConsumer vc, Matrix4f pose,
+                                           float[] px, float[] py, float[] nx, float[] ny,
+                                           int steps, float halfW, float aa, int argb) {
+        int zero = argb & 0x00FFFFFF;
+        for (int i = 0; i < steps; i++) {
+            emitRibbonSegment(vc, pose,
+                    px[i], py[i], nx[i], ny[i],
+                    px[i + 1], py[i + 1], nx[i + 1], ny[i + 1],
+                    halfW, aa, argb, zero);
+        }
+    }
+
+    private static void emitRibbonSegment(VertexConsumer vc, Matrix4f pose,
+                                          float x0, float y0, float nx0, float ny0,
+                                          float x1, float y1, float nx1, float ny1,
+                                          float halfW, float aa, int argb, int zero) {
+        float lx0 = x0 + nx0 * halfW, ly0 = y0 + ny0 * halfW;
+        float rx0 = x0 - nx0 * halfW, ry0 = y0 - ny0 * halfW;
+        float lx1 = x1 + nx1 * halfW, ly1 = y1 + ny1 * halfW;
+        float rx1 = x1 - nx1 * halfW, ry1 = y1 - ny1 * halfW;
+        // 实心主线芯
+        emitQuad(vc, pose, lx0, ly0, argb, rx0, ry0, argb, rx1, ry1, argb, lx1, ly1, argb);
+        // 两侧 1 物理像素抗锯齿羽化带
+        float outerW = halfW + aa;
+        float olx0 = x0 + nx0 * outerW, oly0 = y0 + ny0 * outerW;
+        float orx0 = x0 - nx0 * outerW, ory0 = y0 - ny0 * outerW;
+        float olx1 = x1 + nx1 * outerW, oly1 = y1 + ny1 * outerW;
+        float orx1 = x1 - nx1 * outerW, ory1 = y1 - ny1 * outerW;
+        emitQuad(vc, pose, olx0, oly0, zero, lx0, ly0, argb, lx1, ly1, argb, olx1, oly1, zero);
+        emitQuad(vc, pose, rx0, ry0, argb, orx0, ory0, zero, orx1, ory1, zero, rx1, ry1, argb);
+    }
+
+    /** 绘制单段抗锯齿矢量线段。 */
+    public static void drawAntiAliasedSegment(GuiGraphics g, float x0, float y0, float x1, float y1,
+                                              float thickness, int argb) {
+        if ((argb >>> 24) == 0) return;
         float dx = x1 - x0;
         float dy = y1 - y0;
-        int samples = Math.max(1, (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
-        int r = Math.max(1, Math.round(thickness));
-        int half = r / 2;
-        for (int i = 0; i <= samples; i++) {
-            int px = Math.round(x0 + dx * i / samples);
-            int py = Math.round(y0 + dy * i / samples);
-            g.fill(px - half, py - half, px - half + r, py - half + r, argb);
-        }
+        float len = (float) Math.hypot(dx, dy);
+        if (len < 1e-4F) return;
+        float nx = -dy / len;
+        float ny = dx / len;
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = g.pose().last().pose();
+        float aa = Math.max(0.35F, physicalPixel() * 0.9F);
+        emitRibbonSegment(vc, pose, x0, y0, nx, ny, x1, y1, nx, ny,
+                Math.max(0.3F, thickness * 0.48F), aa, argb, argb & 0x00FFFFFF);
     }
 
-    private static int lerpColor(int a, int b, float t) {
+    public static int lerpColor(int a, int b, float t) {
         float k = Math.clamp(t, 0.0F, 1.0F);
         int aa = (a >>> 24) & 0xFF, ar = (a >>> 16) & 0xFF, ag = (a >>> 8) & 0xFF, ab = a & 0xFF;
         int ba = (b >>> 24) & 0xFF, br = (b >>> 16) & 0xFF, bg = (b >>> 8) & 0xFF, bb = b & 0xFF;

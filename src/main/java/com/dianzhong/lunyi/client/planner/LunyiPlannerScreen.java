@@ -219,11 +219,14 @@ public final class LunyiPlannerScreen extends Screen {
             case "matrix" -> matrixView.render(g, font, x + 1, bodyY, contentW, bodyH, contentMouseX, mouseY);
             case "diag" -> diagView.render(g, font, x + 1, bodyY, contentW, bodyH, contentMouseX, mouseY);
             default -> {
-                int searchW = Math.min(118, Math.max(68, contentW / 4));
+                int searchW = Math.min(104, Math.max(60, contentW / 5));
                 int sx = x + 7;
-                int sy = bodyY + 4;
+                int sy = bodyY + 5;
                 treeCanvas.render(g, font, x + 1, bodyY, contentW, bodyH, sx + searchW, contentMouseX, mouseY);
-                LunyiPlannerPalette.drawRoundedCard(g, sx, sy, searchW, 16, 5, LunyiPlannerPalette.CARD_BG,
+                if (searchBox.isFocused()) {
+                    LunyiPlannerPalette.fillRoundedRectF(g, sx - 1.2F, sy - 1.2F, searchW + 2.4F, 18.4F, 6.2F, 0x33D97706);
+                }
+                LunyiPlannerPalette.drawRoundedCardF(g, sx, sy, searchW, 16.0F, 5.0F, LunyiPlannerPalette.CARD_BG,
                         searchBox.isFocused() ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_OUTER);
                 searchBox.setX(sx + 5);
                 searchBox.setY(sy + 4);
@@ -307,8 +310,8 @@ public final class LunyiPlannerScreen extends Screen {
         int hostW = font.width(snapshot.hostLabel()) + 16;
         int hx = rightBound - hostW;
         if (hx > x + 195) {
-            LunyiPlannerPalette.drawRoundedCard(g, hx, y + 9, hostW, 14, 7, 0xFF1F3D2D, 0xFF3E8E63);
-            LunyiPlannerPalette.fillRoundedRect(g, hx + 5, y + 14, 4, 4, 2, 0xFF4ADE80);
+            LunyiPlannerPalette.drawRoundedCardF(g, hx, y + 9, hostW, 14.0F, 7.0F, 0xFF1F3D2D, 0xFF3E8E63);
+            LunyiPlannerPalette.fillCircle(g, hx + 7.0F, y + 16.0F, 2.3F, 0xFF4ADE80);
             g.drawString(font, snapshot.hostLabel(), hx + 12, y + 12, 0xFFD1FAE5, false);
             rightBound = hx - 6;
         }
@@ -319,8 +322,11 @@ public final class LunyiPlannerScreen extends Screen {
     }
 
     private void renderSummaryAndTabs(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        g.fill(x + 1, y, x + w - 1, y + SUMMARY_H, LunyiPlannerPalette.SUMMARY_BG);
-        g.fill(x + 1, y + SUMMARY_H - 1, x + w - 1, y + SUMMARY_H, LunyiPlannerPalette.BORDER_MAIN);
+        float borderW = LunyiPlannerPalette.borderWidth();
+        LunyiPlannerPalette.fillGradientF(g, x + borderW, y, x + w - borderW, y + SUMMARY_H,
+                0xFFFFFEFA, LunyiPlannerPalette.SUMMARY_BG);
+        LunyiPlannerPalette.drawHairlineH(g, x + borderW, y + SUMMARY_H - LunyiPlannerPalette.hairlineWidth(),
+                x + w - borderW, LunyiPlannerPalette.BORDER_MAIN);
 
         int issueCount = countIssues();
         String statusText = snapshot.readyToStart() ? "✓ 可立即下单" : ("⚠ 缺料/异常 " + issueCount + " 项");
@@ -371,8 +377,10 @@ public final class LunyiPlannerScreen extends Screen {
 
     /** 缺失/异常材料专属快捷操作条（一键加 JEI 书签 / 清缺料书签 / 逐个定位缺料 / 复制清单）。 */
     private void renderMissingActionBar(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        g.fill(x + 1, y, x + w - 1, y + MISSING_BAR_H, 0xFFFFF1ED);
-        g.fill(x + 1, y + MISSING_BAR_H - 1, x + w - 1, y + MISSING_BAR_H, 0xFFE5A49B);
+        float bw = LunyiPlannerPalette.borderWidth();
+        LunyiPlannerPalette.fillGradientF(g, x + bw, y, x + w - bw, y + MISSING_BAR_H, 0xFFFFF4F0, 0xFFFFECE6);
+        LunyiPlannerPalette.drawHairlineH(g, x + bw, y + MISSING_BAR_H - LunyiPlannerPalette.hairlineWidth(),
+                x + w - bw, 0xFFE5A49B);
 
         List<TreeNode> issueNodes = collectIssueNodes();
         List<AEKey> issueKeys = new ArrayList<>(issueNodes.size());
@@ -464,9 +472,11 @@ public final class LunyiPlannerScreen extends Screen {
     }
 
     private void renderFooter(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        LunyiPlannerPalette.fillRoundedRect(g, x + 1, y, w - 2, FOOTER_H - 1, 7, LunyiPlannerPalette.FOOTER_BG);
-        g.fill(x + 1, y, x + w - 1, y + 7, LunyiPlannerPalette.FOOTER_BG);
-        g.fill(x + 1, y, x + w - 1, y + 1, LunyiPlannerPalette.BORDER_MAIN);
+        float bw = LunyiPlannerPalette.borderWidth();
+        LunyiPlannerPalette.fillRoundedGradientF(g, x + bw, y, w - bw * 2.0F, FOOTER_H - bw, 7.0F,
+                0xFFFFFCF7, LunyiPlannerPalette.FOOTER_BG);
+        LunyiPlannerPalette.fillRectF(g, x + bw, y, x + w - bw, y + 7.0F, 0xFFFFFCF7);
+        LunyiPlannerPalette.drawHairlineH(g, x + bw, y, x + w - bw, LunyiPlannerPalette.BORDER_MAIN);
 
         int lx = x + 8;
         int backW = 58;

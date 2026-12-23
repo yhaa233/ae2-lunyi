@@ -2,10 +2,14 @@ package com.dianzhong.lunyi.client.planner;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.dianzhong.lunyi.client.ClientSettings;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -32,6 +36,63 @@ class PlannerUiAndRadialLayoutTest {
         // 关闭 JEI 留边（宽屏模式）或未装 JEI 时回到极窄外边距
         assertEquals(8, ResizablePanelHelper.computeSideGutter(640, true, false));
         assertEquals(8, ResizablePanelHelper.computeSideGutter(640, false, true));
+    }
+
+    @Test
+    void plannerTreeDefaultsToTopDownAndHidesNonMissingLines() {
+        assertEquals(CraftingTreeCanvas.LAYOUT_TOPDOWN, ClientSettings.plannerTreeLayout);
+        assertEquals(CraftingTreeCanvas.LAYOUT_TOPDOWN, CraftingTreeCanvas.sanitizeLayoutPref(null));
+        assertEquals(CraftingTreeCanvas.LAYOUT_TOPDOWN, CraftingTreeCanvas.sanitizeLayoutPref("invalid"));
+        assertEquals(CraftingTreeCanvas.LAYOUT_RADIAL, CraftingTreeCanvas.sanitizeLayoutPref("radial"));
+        assertEquals(CraftingTreeCanvas.LAYOUT_AUTO, CraftingTreeCanvas.sanitizeLayoutPref("auto"));
+
+        assertEquals(CraftingTreeCanvas.HIDE_NON_MISSING_LINES, ClientSettings.plannerTreeHideMode);
+        assertEquals(CraftingTreeCanvas.HIDE_NON_MISSING_LINES, CraftingTreeCanvas.sanitizeHideMode(null));
+        assertEquals(CraftingTreeCanvas.HIDE_NON_MISSING_LINES, CraftingTreeCanvas.sanitizeHideMode("unknown"));
+        assertEquals(CraftingTreeCanvas.HIDE_ALL_CRAFTABLE, CraftingTreeCanvas.sanitizeHideMode("all_craftable"));
+        assertEquals(CraftingTreeCanvas.HIDE_NONE, CraftingTreeCanvas.sanitizeHideMode("none"));
+    }
+
+    @Test
+    void visibilityRulesMatchMissingOnlyAndHideModes() {
+        // 模拟合成树：0(根,CRAFT) -> 1(SubA,CRAFT)->2(铁,STOCK), 0 -> 3(SubB,CRAFT)->[4(红石,STOCK), 5(下界合金,MISSING)]
+        Set<Integer> allIds = new LinkedHashSet<>(List.of(0, 1, 2, 3, 4, 5));
+        Set<Integer> missingIds = new LinkedHashSet<>(List.of(5));
+        Set<Integer> missingPathIds = new LinkedHashSet<>(List.of(0, 3, 5));
+
+        // 1. 「仅缺料」必须隐藏全部可合成节点（含缺料链上的中间可合成节点 0、3），只保留缺少材料 5
+        assertEquals(Set.of(5), CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, missingIds, missingPathIds, "missing", CraftingTreeCanvas.HIDE_NON_MISSING_LINES));
+        assertEquals(Set.of(5), CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, missingIds, missingPathIds, "missing", CraftingTreeCanvas.HIDE_NONE));
+
+        // 2. 独立隐藏选项默认「隐藏缺材料连线以外的线上的材料」：只保留 0 -> 3 -> 5，隐藏 1、2、4
+        assertEquals(Set.of(0, 3, 5), CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, missingIds, missingPathIds, "all", CraftingTreeCanvas.HIDE_NON_MISSING_LINES));
+
+        // 3. 独立隐藏选项「隐藏全部可合成」：隐藏全部可合成与库存满足节点，仅保留 5
+        assertEquals(Set.of(5), CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, missingIds, missingPathIds, "all", CraftingTreeCanvas.HIDE_ALL_CRAFTABLE));
+
+        // 4. 独立隐藏选项「不隐藏」：保留全部节点
+        assertEquals(allIds, CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, missingIds, missingPathIds, "all", CraftingTreeCanvas.HIDE_NONE));
+
+        // 5. 当没有任何缺料（已可立即合成）时，「隐藏非缺料线」不隐藏完整合成树，而「仅缺料」与「隐藏全部可合成」返回空集
+        assertEquals(allIds, CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, Set.of(), Set.of(), "all", CraftingTreeCanvas.HIDE_NON_MISSING_LINES));
+        assertTrue(CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, Set.of(), Set.of(), "missing", CraftingTreeCanvas.HIDE_NON_MISSING_LINES).isEmpty());
+        assertTrue(CraftingTreeCanvas.computeVisibleNodeIds(
+                allIds, Set.of(), Set.of(), "all", CraftingTreeCanvas.HIDE_ALL_CRAFTABLE).isEmpty());
+    }
+
+    @Test
+    void ratioFractionHandlesNormalAndHugeCountsSafely() {
+        assertEquals(0.0F, CraftingTreeCanvas.ratioFraction(HugeCount.ZERO, HugeCount.of(100)), 0.0001F);
+        assertEquals(0.25F, CraftingTreeCanvas.ratioFraction(HugeCount.of(25), HugeCount.of(100)), 0.0001F);
+        assertEquals(1.0F, CraftingTreeCanvas.ratioFraction(HugeCount.of(150), HugeCount.of(100)), 0.0001F);
+        assertEquals(0.0F, CraftingTreeCanvas.ratioFraction(HugeCount.of(10), HugeCount.powerOfTen(100)), 0.0001F);
     }
 
     @Test

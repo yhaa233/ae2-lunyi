@@ -207,15 +207,11 @@ public final class ResizablePanelHelper {
         drawCornerGrip(g, mouseX, mouseY);
     }
 
-    /** 绘制右下角斜纹抓手。 */
+    /** 绘制右下角精细矢量斜纹抓手。 */
     public void drawCornerGrip(GuiGraphics g, int mouseX, int mouseY) {
         boolean hoverCorner = LunyiPlannerPalette.inRect(mouseX, mouseY,
                 right() - CORNER_SIZE, bottom() - CORNER_SIZE, CORNER_SIZE + 2, CORNER_SIZE + 2);
-        int rx = right() - 5;
-        int ry = bottom() - 5;
         int cCol = (hoverCorner || isResizing()) ? LunyiPlannerPalette.BORDER_FOCUS : 0xFF9F8466;
-        g.fill(rx - 5, ry, rx + 1, ry + 1, cCol);
-        g.fill(rx - 3, ry - 2, rx + 1, ry - 1, cCol);
-        g.fill(rx - 1, ry - 4, rx + 1, ry - 3, cCol);
+        LunyiPlannerPalette.drawCornerGrip(g, right() - 3.0F, bottom() - 3.0F, cCol);
     }
 }

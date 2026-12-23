@@ -19,18 +19,27 @@ import java.util.function.Consumer;
 /**
  * 交互式合成树画布（子视图 1）：
  * <ul>
- *   <li>支持<b>自顶向下树状布局</b>与<b>中心放射状布局（最终物品位于圆心向四周 360° 辐射）</b>；</li>
- *   <li>默认采用「自动」策略：材料较少时使用清晰树状，需要大量材料（节点 ≥ 9 或单层宽度 ≥ 5 或总宽超限）时自动切换为无重叠同心放射布局；</li>
- *   <li>支持左键拖拽平移、滚轮居中缩放（0.25x ~ 1.80x）、单节点折叠/展开、一键展开/折叠与定位缺失节点；</li>
+ *   <li>默认采用清晰的<b>自顶向下树状布局</b>，也可一键切换「中心放射状」或「自动（大树放射）」布局；</li>
+ *   <li>「仅缺料」模式真正隐藏全部可合成/库存满足节点，只保留缺少材料与异常节点并紧凑排版；</li>
+ *   <li>内置独立「隐藏」选项：支持<b>隐藏缺材料连线以外的线上的材料（默认）</b>、<b>隐藏全部可合成</b>与<b>不隐藏</b>；</li>
+ *   <li>支持左键拖拽平移、滚轮居中缩放（0.20x ~ 2.20x）、单节点折叠/展开、一键展开/折叠与定位缺失节点；</li>
  *   <li>节点卡片内置 JEI 书签星标（★/☆）一键切换，右键直查 JEI 配方（Shift+右键查用途），中键切换 JEI 书签；</li>
- *   <li>内置 {@link PinyinSearch} 中文/拼音/首字母/ID 实时过滤与缺料路径流动脉冲高亮。</li>
+ *   <li>全矢量物理像素抗锯齿卡片、微缩库存进度条与缺料路径流动脉冲高亮。</li>
  * </ul>
  */
 public final class CraftingTreeCanvas {
-    private static final int TOOLBAR_H = 24;
+    private static final int TOOLBAR_H = 26;
     static final int RADIAL_AUTO_NODE_THRESHOLD = 9;
     static final int RADIAL_AUTO_BREADTH_THRESHOLD = 5;
     static final float RADIAL_AUTO_WIDTH_THRESHOLD = 620.0F;
+
+    public static final String LAYOUT_TOPDOWN = "topdown";
+    public static final String LAYOUT_RADIAL = "radial";
+    public static final String LAYOUT_AUTO = "auto";
+
+    public static final String HIDE_NON_MISSING_LINES = "non_missing_lines";
+    public static final String HIDE_ALL_CRAFTABLE = "all_craftable";
+    public static final String HIDE_NONE = "none";
 
     private CraftTreeSnapshot snapshot;
     private final Consumer<TreeNode> onSelectNode;
@@ -52,11 +61,13 @@ public final class CraftingTreeCanvas {
 
     private final Map<Integer, TreeNode> nodeById = new LinkedHashMap<>();
     private final Map<Integer, PinyinSearch.Target> searchIndex = new HashMap<>();
-    private final Set<Integer> onMissingPath = new HashSet<>();
+    private final Set<Integer> missingNodeIds = new LinkedHashSet<>();
+    private final Set<Integer> onMissingPath = new LinkedHashSet<>();
     private final List<PlacedNode> placedNodes = new ArrayList<>();
     private final List<PlacedEdge> placedEdges = new ArrayList<>();
     private final List<Float> radialRings = new ArrayList<>();
     private boolean effectiveRadial = false;
+    private int hiddenNodeCount = 0;
     private float rootCenterX = 0.0F;
     private float rootCenterY = 0.0F;
     private float minBoundsX = 0.0F;
@@ -80,6 +91,7 @@ public final class CraftingTreeCanvas {
     ) {}
 
     private record PlacedEdge(
+            int parentNodeId,
             float fromX, float fromY, float toX, float toY,
             TreeNode child,
             boolean cycleBack,
@@ -88,6 +100,7 @@ public final class CraftingTreeCanvas {
 
     private record ToolbarBtn(int x, int y, int w, int h, Runnable action, @Nullable String tooltip) {}
     private final List<ToolbarBtn> toolbarBtns = new ArrayList<>();
+    private final List<ToolbarBtn> overlayBtns = new ArrayList<>();
 
     /** 纯几何放射布局求解结果（无客户端渲染依赖，便于单元测试验证零重叠与四象限分布）。 */
     public record RadialBox(int nodeId, int depth, float x, float y, float w, float h) {}
@@ -104,11 +117,53 @@ public final class CraftingTreeCanvas {
         setSnapshot(snapshot);
     }
 
+    public static boolean isMissingOrError(@Nullable TreeNode node) {
+        if (node == null) return false;
+        return node.status() == NodeStatus.MISSING
+                || node.status() == NodeStatus.ERROR
+                || node.missingAmount().signum() > 0;
+    }
+
+    public static String sanitizeLayoutPref(@Nullable String pref) {
+        if (LAYOUT_RADIAL.equals(pref) || LAYOUT_AUTO.equals(pref) || LAYOUT_TOPDOWN.equals(pref)) {
+            return pref;
+        }
+        return LAYOUT_TOPDOWN;
+    }
+
+    public static String sanitizeHideMode(@Nullable String mode) {
+        if (HIDE_ALL_CRAFTABLE.equals(mode) || HIDE_NONE.equals(mode) || HIDE_NON_MISSING_LINES.equals(mode)) {
+            return mode;
+        }
+        return HIDE_NON_MISSING_LINES;
+    }
+
+    /**
+     * 计算当前过滤模式（{@code all / missing}）与独立隐藏选项（{@code non_missing_lines / all_craftable / none}）
+     * 下应当保留显示的节点 ID 集合（纯算法静态入口，便于单元测试直接校验）。
+     */
+    public static Set<Integer> computeVisibleNodeIds(
+            Set<Integer> allNodeIds,
+            Set<Integer> missingOrErrorIds,
+            Set<Integer> onMissingPathIds,
+            @Nullable String filterMode,
+            @Nullable String hideMode) {
+        String cleanHide = sanitizeHideMode(hideMode);
+        if ("missing".equals(filterMode) || HIDE_ALL_CRAFTABLE.equals(cleanHide)) {
+            return new LinkedHashSet<>(missingOrErrorIds);
+        }
+        if (HIDE_NON_MISSING_LINES.equals(cleanHide) && !onMissingPathIds.isEmpty()) {
+            return new LinkedHashSet<>(onMissingPathIds);
+        }
+        return new LinkedHashSet<>(allNodeIds);
+    }
+
     public void setSnapshot(CraftTreeSnapshot snapshot) {
         this.snapshot = snapshot;
         this.collapsedNodeIds.clear();
         this.nodeById.clear();
         this.searchIndex.clear();
+        this.missingNodeIds.clear();
         this.onMissingPath.clear();
         this.missingCursor = -1;
         this.viewInitialized = false;
@@ -148,32 +203,65 @@ public final class CraftingTreeCanvas {
         int vw = Math.max(140, viewportW);
         int vh = Math.max(120, viewportH);
         this.viewInitialized = true;
+        if (placedNodes.isEmpty()) {
+            this.zoom = 1.0F;
+            this.panX = 0.0F;
+            this.panY = 0.0F;
+            return;
+        }
         float contentW = Math.max(120.0F, maxBoundsX - minBoundsX);
         float contentH = Math.max(80.0F, maxBoundsY - minBoundsY);
 
         if (effectiveRadial) {
-            // 放射状模式：自动适配合适缩放并将最终产物（圆心）置于视口中央
             float fitW = (vw - 24.0F) / contentW;
             float fitH = (vh - 28.0F) / contentH;
-            this.zoom = Math.clamp(Math.min(fitW, fitH), 0.38F, 1.0F);
+            this.zoom = Math.clamp(Math.min(fitW, fitH), 0.36F, 1.0F);
             this.panX = vw * 0.5F - rootCenterX * this.zoom;
             this.panY = vh * 0.5F - rootCenterY * this.zoom;
         } else {
             float fitW = (vw - 24.0F) / contentW;
-            this.zoom = Math.clamp(Math.min(1.0F, fitW), 0.65F, 1.0F);
+            float fitH = (vh - 30.0F) / contentH;
+            this.zoom = Math.clamp(Math.min(1.0F, Math.min(fitW, Math.max(fitH, 0.72F))), 0.55F, 1.0F);
             float scaledW = contentW * this.zoom;
-            this.panX = vw > scaledW ? (vw - scaledW) * 0.5F - minBoundsX * this.zoom : (14.0F - minBoundsX * this.zoom);
-            this.panY = 14.0F - minBoundsY * this.zoom;
+            float scaledH = contentH * this.zoom;
+            this.panX = vw > scaledW
+                    ? (vw - scaledW) * 0.5F - minBoundsX * this.zoom
+                    : (14.0F - minBoundsX * this.zoom);
+            this.panY = vh > scaledH + 16.0F
+                    ? Math.max(12.0F, (vh - scaledH) * 0.35F) - minBoundsY * this.zoom
+                    : (14.0F - minBoundsY * this.zoom);
         }
     }
 
-    /** 将视角平滑定位到指定节点并高亮选中。 */
+    /** 将视角平滑定位到指定节点并高亮选中；若该节点当前被过滤/隐藏或父级折叠，则自动展开并显示。 */
     public boolean focusNode(int nodeId) {
+        if (!containsPlacedNode(nodeId) && nodeById.containsKey(nodeId)) {
+            TreeNode target = nodeById.get(nodeId);
+            boolean needRebuild = false;
+            if (!collapsedNodeIds.isEmpty()) {
+                collapsedNodeIds.clear();
+                needRebuild = true;
+            }
+            if ("missing".equals(filterMode) && !isMissingOrError(target)) {
+                filterMode = "all";
+                needRebuild = true;
+            }
+            String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
+            if ((HIDE_ALL_CRAFTABLE.equals(hideMode) && !isMissingOrError(target))
+                    || (HIDE_NON_MISSING_LINES.equals(hideMode) && !onMissingPath.isEmpty() && !onMissingPath.contains(nodeId))) {
+                ClientSettings.plannerTreeHideMode = HIDE_NONE;
+                ClientSettings.save();
+                needRebuild = true;
+            }
+            if (needRebuild) {
+                rebuildLayout();
+            }
+        }
         for (PlacedNode pn : placedNodes) {
             if (pn.node().nodeId() == nodeId) {
                 float cx = pn.x() + pn.w() * 0.5F;
                 float cy = pn.y() + pn.h() * 0.5F;
-                this.zoom = Math.clamp(Math.max(this.zoom, 0.85F), 0.45F, 1.25F);
+                this.zoom = Math.clamp(Math.max(this.zoom, 0.90F), 0.45F, 1.35F);
                 this.panX = lastVpW * 0.5F - cx * this.zoom;
                 this.panY = lastVpH * 0.5F - cy * this.zoom;
                 this.selectedNodeId = nodeId;
@@ -183,13 +271,19 @@ public final class CraftingTreeCanvas {
         return false;
     }
 
+    private boolean containsPlacedNode(int nodeId) {
+        for (PlacedNode pn : placedNodes) {
+            if (pn.node().nodeId() == nodeId) return true;
+        }
+        return false;
+    }
+
     /** 循环定位下一个缺失或异常节点。 */
     public @Nullable TreeNode focusNextMissingNode() {
         List<PlacedNode> issues = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
         for (PlacedNode pn : placedNodes) {
-            NodeStatus st = pn.node().status();
-            if ((st == NodeStatus.MISSING || st == NodeStatus.ERROR) && seen.add(pn.node().nodeId())) {
+            if (isMissingOrError(pn.node()) && seen.add(pn.node().nodeId())) {
                 issues.add(pn);
             }
         }
@@ -210,7 +304,8 @@ public final class CraftingTreeCanvas {
         }
         Deque<Integer> q = new ArrayDeque<>();
         for (TreeNode n : snapshot.nodes()) {
-            if (n.status() == NodeStatus.MISSING || n.status() == NodeStatus.ERROR) {
+            if (isMissingOrError(n)) {
+                missingNodeIds.add(n.nodeId());
                 if (onMissingPath.add(n.nodeId())) q.add(n.nodeId());
             }
         }
@@ -249,32 +344,75 @@ public final class CraftingTreeCanvas {
         placedNodes.clear();
         placedEdges.clear();
         radialRings.clear();
-        if (snapshot.nodes().isEmpty()) return;
+        hiddenNodeCount = 0;
+        if (snapshot.nodes().isEmpty()) {
+            effectiveRadial = false;
+            return;
+        }
 
-        Map<Integer, List<TreeEdge>> childrenOf = new HashMap<>();
+        String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
+        Set<Integer> visibleIds = computeVisibleNodeIds(
+                nodeById.keySet(), missingNodeIds, onMissingPath, filterMode, hideMode);
+        hiddenNodeCount = Math.max(0, nodeById.size() - visibleIds.size());
+
+        if (visibleIds.isEmpty()) {
+            effectiveRadial = false;
+            minBoundsX = 0.0F;
+            minBoundsY = 0.0F;
+            maxBoundsX = 240.0F;
+            maxBoundsY = 120.0F;
+            return;
+        }
+
+        Map<Integer, List<TreeEdge>> visibleChildrenOf = new HashMap<>();
+        Set<Integer> hasVisibleParent = new HashSet<>();
         for (TreeEdge e : snapshot.edges()) {
             if (e.isCycleBackEdge()) continue;
-            childrenOf.computeIfAbsent(e.parentNodeId(), k -> new ArrayList<>()).add(e);
+            if (visibleIds.contains(e.parentNodeId()) && visibleIds.contains(e.childNodeId())) {
+                visibleChildrenOf.computeIfAbsent(e.parentNodeId(), k -> new ArrayList<>()).add(e);
+                if (e.parentNodeId() != e.childNodeId()) {
+                    hasVisibleParent.add(e.childNodeId());
+                }
+            }
         }
 
         boolean compact = ClientSettings.plannerCompactTree;
-        float nodeW = compact ? 114.0F : 134.0F;
-        float nodeH = compact ? 42.0F : 50.0F;
-        float gapX = compact ? 12.0F : 16.0F;
+        float nodeW = compact ? 116.0F : 138.0F;
+        float nodeH = compact ? 44.0F : 52.0F;
+        float gapX = compact ? 14.0F : 18.0F;
         float gapY = compact ? 28.0F : 34.0F;
 
-        TreeNode root = nodeById.getOrDefault(0, snapshot.nodes().get(0));
+        // 收集可见子树的根列表：若目标根节点(0)可见则优先作为主根，否则以所有无可见父节点的可见节点为根
+        List<TreeNode> roots = new ArrayList<>();
+        TreeNode primaryRoot = nodeById.getOrDefault(0, snapshot.nodes().get(0));
+        if (visibleIds.contains(primaryRoot.nodeId())) {
+            roots.add(primaryRoot);
+        }
+        for (int id : visibleIds) {
+            if (!hasVisibleParent.contains(id)) {
+                TreeNode n = nodeById.get(id);
+                if (n != null && !roots.contains(n)) {
+                    roots.add(n);
+                }
+            }
+        }
+        if (roots.isEmpty()) {
+            // 极端环图兜底：取第一个可见节点
+            int firstId = visibleIds.iterator().next();
+            TreeNode n = nodeById.get(firstId);
+            if (n != null) roots.add(n);
+        }
+
         Set<Integer> expandedOnce = new HashSet<>();
         int[] nextInst = {1};
         Deque<Integer> pathStack = new ArrayDeque<>();
-
         List<LayoutNode> allLogicalNodes = new ArrayList<>();
         Map<Integer, Integer> depthCounts = new HashMap<>();
 
         java.util.function.BiFunction<TreeNode, Integer, LayoutNode> buildTree = new java.util.function.BiFunction<>() {
             @Override
             public LayoutNode apply(TreeNode cur, Integer depth) {
-                List<TreeEdge> rawEdges = childrenOf.getOrDefault(cur.nodeId(), List.of());
+                List<TreeEdge> rawEdges = visibleChildrenOf.getOrDefault(cur.nodeId(), List.of());
                 boolean alreadyExpanded = !expandedOnce.add(cur.nodeId());
                 LayoutNode ln = new LayoutNode(cur, nextInst[0]++, alreadyExpanded && !rawEdges.isEmpty(), rawEdges.size());
                 ln.depth = depth;
@@ -295,31 +433,88 @@ public final class CraftingTreeCanvas {
             }
         };
 
-        LayoutNode rootLayout = buildTree.apply(root, 0);
+        List<LayoutNode> rootLayouts = new ArrayList<>();
+        for (TreeNode r : roots) {
+            if (!expandedOnce.contains(r.nodeId())) {
+                rootLayouts.add(buildTree.apply(r, 0));
+            }
+        }
+        // 补录仍未被覆盖的孤立可见节点（例如被折叠/断开的子环）
+        for (int id : visibleIds) {
+            if (!expandedOnce.contains(id)) {
+                TreeNode n = nodeById.get(id);
+                if (n != null) {
+                    rootLayouts.add(buildTree.apply(n, 0));
+                }
+            }
+        }
 
-        // 先测算自顶向下子树宽度，用于决定自动模式下是否切换放射布局
-        measureSubtreeWidth(rootLayout, nodeW, gapX);
+        // 仅含单个或多个纯叶子节点（例如「仅缺料」/「隐藏全部可合成」只剩缺失材料卡片）时，采用整齐多列网格排布
+        boolean allLeafForest = rootLayouts.size() > 1 && rootLayouts.stream().allMatch(r -> r.children.isEmpty());
+        if (allLeafForest) {
+            this.effectiveRadial = false;
+            buildLeafGridLayout(rootLayouts, nodeW, nodeH, gapX, 16.0F);
+            return;
+        }
+
+        float totalTopDownW = 0.0F;
+        for (int i = 0; i < rootLayouts.size(); i++) {
+            LayoutNode rl = rootLayouts.get(i);
+            measureSubtreeWidth(rl, nodeW, gapX);
+            totalTopDownW += rl.subW + (i > 0 ? gapX * 1.5F : 0.0F);
+        }
 
         int maxBreadth = 1;
         for (int c : depthCounts.values()) maxBreadth = Math.max(maxBreadth, c);
         String pref = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
-        boolean shouldUseRadial = switch (pref) {
-            case "radial" -> allLogicalNodes.size() > 1;
-            case "topdown" -> false;
+        boolean canRadial = rootLayouts.size() == 1 && allLogicalNodes.size() > 1;
+        boolean shouldUseRadial = canRadial && switch (pref) {
+            case LAYOUT_RADIAL -> true;
+            case LAYOUT_TOPDOWN -> false;
             default -> allLogicalNodes.size() >= RADIAL_AUTO_NODE_THRESHOLD
                     || maxBreadth >= RADIAL_AUTO_BREADTH_THRESHOLD
-                    || rootLayout.subW > RADIAL_AUTO_WIDTH_THRESHOLD;
+                    || totalTopDownW > RADIAL_AUTO_WIDTH_THRESHOLD;
         };
         this.effectiveRadial = shouldUseRadial;
 
         if (shouldUseRadial) {
-            // 放射状模式下使用略微精炼的卡片尺寸，让更多层同时可见
-            float rNodeW = compact ? 110.0F : 126.0F;
-            float rNodeH = compact ? 40.0F : 46.0F;
-            buildRadialLayout(rootLayout, rNodeW, rNodeH);
+            float rNodeW = compact ? 112.0F : 130.0F;
+            float rNodeH = compact ? 42.0F : 48.0F;
+            buildRadialLayout(rootLayouts.get(0), rNodeW, rNodeH);
         } else {
-            buildTopDownLayout(rootLayout, nodeW, nodeH, gapX, gapY);
+            buildTopDownForestLayout(rootLayouts, nodeW, nodeH, gapX, gapY);
         }
+    }
+
+    /** 仅剩缺失材料卡片（无中间可合成节点）时，采用优雅自适应多列网格排布，避免拉成过长单行。 */
+    private void buildLeafGridLayout(List<LayoutNode> leaves, float nodeW, float nodeH, float gapX, float gapY) {
+        int count = leaves.size();
+        int cols = count <= 2 ? count : (count <= 6 ? 3 : Math.min(4, (int) Math.ceil(Math.sqrt(count))));
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+
+        for (int i = 0; i < count; i++) {
+            LayoutNode n = leaves.get(i);
+            int col = i % cols;
+            int row = i / cols;
+            float x = 16.0F + col * (nodeW + gapX);
+            float y = 16.0F + row * (nodeH + gapY);
+            placedNodes.add(new PlacedNode(
+                    n.data, n.instKey, false, x, y, nodeW, nodeH,
+                    0, false, 0));
+            minX = Math.min(minX, x - 16.0F);
+            minY = Math.min(minY, y - 14.0F);
+            maxX = Math.max(maxX, x + nodeW + 16.0F);
+            maxY = Math.max(maxY, y + nodeH + 20.0F);
+        }
+        minBoundsX = Float.isFinite(minX) ? minX : 0.0F;
+        minBoundsY = Float.isFinite(minY) ? minY : 0.0F;
+        maxBoundsX = Float.isFinite(maxX) ? maxX : nodeW + 32.0F;
+        maxBoundsY = Float.isFinite(maxY) ? maxY : nodeH + 34.0F;
+        rootCenterX = (minBoundsX + maxBoundsX) * 0.5F;
+        rootCenterY = (minBoundsY + maxBoundsY) * 0.5F;
     }
 
     private static void measureSubtreeWidth(LayoutNode n, float nodeW, float gapX) {
@@ -336,18 +531,20 @@ public final class CraftingTreeCanvas {
         n.subW = Math.max(nodeW, sum);
     }
 
-    private void buildTopDownLayout(LayoutNode rootLayout, float nodeW, float nodeH, float gapX, float gapY) {
+    private void buildTopDownForestLayout(List<LayoutNode> roots, float nodeW, float nodeH, float gapX, float gapY) {
         float[] bounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        boolean[] rootCaptured = {false};
         interface Assigner {
             void place(LayoutNode n, float leftX, int depth);
         }
         Assigner[] ref = new Assigner[1];
         ref[0] = (n, leftX, depth) -> {
             float x = leftX + (n.subW - nodeW) * 0.5F;
-            float y = 12.0F + depth * (nodeH + gapY);
-            if (depth == 0) {
+            float y = 14.0F + depth * (nodeH + gapY);
+            if (depth == 0 && !rootCaptured[0]) {
                 rootCenterX = x + nodeW * 0.5F;
                 rootCenterY = y + nodeH * 0.5F;
+                rootCaptured[0] = true;
             }
             placedNodes.add(new PlacedNode(
                     n.data, n.instKey, n.secondaryRef, x, y, nodeW, nodeH,
@@ -355,7 +552,7 @@ public final class CraftingTreeCanvas {
                     collapsedNodeIds.contains(n.data.nodeId()),
                     depth));
             bounds[0] = Math.min(bounds[0], x - 16.0F);
-            bounds[1] = Math.min(bounds[1], y - 12.0F);
+            bounds[1] = Math.min(bounds[1], y - 14.0F);
             bounds[2] = Math.max(bounds[2], x + nodeW + 16.0F);
             bounds[3] = Math.max(bounds[3], y + nodeH + 24.0F);
 
@@ -366,8 +563,9 @@ public final class CraftingTreeCanvas {
             float curX = leftX + (n.subW - childrenTotal) * 0.5F;
             for (LayoutNode c : n.children) {
                 float cx = curX + (c.subW - nodeW) * 0.5F;
-                float cy = 12.0F + (depth + 1) * (nodeH + gapY);
+                float cy = 14.0F + (depth + 1) * (nodeH + gapY);
                 placedEdges.add(new PlacedEdge(
+                        n.data.nodeId(),
                         x + nodeW * 0.5F, y + nodeH,
                         cx + nodeW * 0.5F, cy,
                         c.data,
@@ -378,7 +576,12 @@ public final class CraftingTreeCanvas {
                 curX += c.subW + gapX;
             }
         };
-        ref[0].place(rootLayout, 16.0F, 0);
+
+        float startX = 16.0F;
+        for (LayoutNode r : roots) {
+            ref[0].place(r, startX, 0);
+            startX += r.subW + gapX * 1.5F;
+        }
         minBoundsX = Float.isFinite(bounds[0]) ? bounds[0] : 0.0F;
         minBoundsY = Float.isFinite(bounds[1]) ? bounds[1] : 0.0F;
         maxBoundsX = Float.isFinite(bounds[2]) ? bounds[2] : nodeW + 32.0F;
@@ -391,13 +594,11 @@ public final class CraftingTreeCanvas {
      */
     private void buildRadialLayout(LayoutNode rootLayout, float nodeW, float nodeH) {
         computeAngularWeights(rootLayout);
-        // 根节点占完整 2π 扇区，从顶部 -π/2 起顺时针分配
         rootLayout.startAngle = -Math.PI * 0.5D;
         rootLayout.endAngle = Math.PI * 1.5D;
         rootLayout.midAngle = -Math.PI * 0.5D;
         assignSectorAngles(rootLayout);
 
-        // 按深度分组（同层按中点角度排序）
         Map<Integer, List<LayoutNode>> byDepth = new TreeMap<>();
         collectByDepth(rootLayout, byDepth);
         int maxDepth = byDepth.keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
@@ -407,7 +608,6 @@ public final class CraftingTreeCanvas {
             radialRings.add(radii[d]);
         }
 
-        // 将每个节点换算为以 (0, 0) 为圆心的坐标
         rootLayout.cx = 0.0F;
         rootLayout.cy = 0.0F;
         for (int d = 1; d <= maxDepth; d++) {
@@ -443,6 +643,7 @@ public final class CraftingTreeCanvas {
                     float[] fromPt = rectBorderAnchor(ln.cx, ln.cy, nodeW, nodeH, c.cx - ln.cx, c.cy - ln.cy);
                     float[] toPt = rectBorderAnchor(c.cx, c.cy, nodeW, nodeH, ln.cx - c.cx, ln.cy - c.cy);
                     placedEdges.add(new PlacedEdge(
+                            ln.data.nodeId(),
                             fromPt[0], fromPt[1], toPt[0], toPt[1],
                             c.data,
                             c.data.status() == NodeStatus.CYCLE,
@@ -466,7 +667,6 @@ public final class CraftingTreeCanvas {
         for (LayoutNode c : n.children) {
             sum += computeAngularWeights(c);
         }
-        // 为深层大分支提供足够角度空间，同时避免单叶子节点过分挤压
         n.angularWeight = Math.max(1.0D, sum);
         return n.angularWeight;
     }
@@ -496,11 +696,6 @@ public final class CraftingTreeCanvas {
         }
     }
 
-    /**
-     * 精确无重叠环半径求解器：
-     * 1) 保证相邻深度环之间留足卡片对角间距，防止内外环卡片相交；
-     * 2) 检查同环所有节点两两之间的轴对齐矩形间距（含水平/垂直安全留白），确保零重叠。
-     */
     private static float[] solveCollisionFreeRingRadii(
             Map<Integer, List<LayoutNode>> byDepth, int maxDepth, float nodeW, float nodeH) {
         float[] radii = new float[maxDepth + 1];
@@ -509,7 +704,6 @@ public final class CraftingTreeCanvas {
         float padY = 12.0F;
         float reqDx = nodeW + padX;
         float reqDy = nodeH + padY;
-        // 任意方向下保证相邻两环矩形不碰撞的最小径向步长
         float baseRadialStep = (float) Math.hypot(nodeW * 0.55F, nodeH * 0.55F) * 2.0F + 26.0F;
 
         for (int d = 1; d <= maxDepth; d++) {
@@ -517,7 +711,6 @@ public final class CraftingTreeCanvas {
             ring.sort(Comparator.comparingDouble(n -> n.midAngle));
 
             float r = radii[d - 1] + baseRadialStep;
-            // 确保第 1 环与中心根节点也不相撞
             if (d == 1) {
                 for (LayoutNode n : ring) {
                     double ux = Math.abs(Math.cos(n.midAngle));
@@ -527,14 +720,12 @@ public final class CraftingTreeCanvas {
                 }
             }
 
-            // 同环内所有节点两两校验，保证矩形完全分离
             int count = ring.size();
             if (count > 1) {
                 for (int i = 0; i < count; i++) {
                     double a1 = ring.get(i).midAngle;
                     double c1 = Math.cos(a1);
                     double s1 = Math.sin(a1);
-                    // 对每节点只需校验附近若干邻节点（环上按角度有序），但 count <= 250 时全校验也很快
                     int limit = Math.min(count - 1, 12);
                     for (int step = 1; step <= limit; step++) {
                         int j = (i + step) % count;
@@ -550,7 +741,6 @@ public final class CraftingTreeCanvas {
                 }
             }
 
-            // 再与上一环所有节点交叉校验，彻底杜绝跨环矩形接触
             List<LayoutNode> prevRing = byDepth.getOrDefault(d - 1, List.of());
             if (d > 1 && !prevRing.isEmpty()) {
                 float rPrev = radii[d - 1];
@@ -560,7 +750,6 @@ public final class CraftingTreeCanvas {
                     for (LayoutNode prev : prevRing) {
                         double px = Math.cos(prev.midAngle) * rPrev;
                         double py = Math.sin(prev.midAngle) * rPrev;
-                        // 若在当前候选 r 下矩形重叠，则向外推至刚好分离
                         for (int guard = 0; guard < 40; guard++) {
                             double nx = cc * r;
                             double ny = ss * r;
@@ -583,7 +772,6 @@ public final class CraftingTreeCanvas {
         return Math.min(rx, ry);
     }
 
-    /** 计算从矩形中心沿方向 (dx, dy) 射出与矩形边界的交点，使连线精准落在卡片边缘。 */
     private static float[] rectBorderAnchor(float cx, float cy, float w, float h, float dx, float dy) {
         if (Math.abs(dx) < 1e-4F && Math.abs(dy) < 1e-4F) {
             return new float[]{cx, cy};
@@ -601,22 +789,6 @@ public final class CraftingTreeCanvas {
             int rootId, Map<Integer, List<Integer>> childrenByParent, float nodeW, float nodeH) {
         int[] nextInst = {1};
         Set<Integer> visited = new HashSet<>();
-        java.util.function.BiFunction<Integer, Integer, LayoutNode> build = new java.util.function.BiFunction<>() {
-            @Override
-            public LayoutNode apply(Integer id, Integer depth) {
-                List<Integer> kids = childrenByParent.getOrDefault(id, List.of());
-                boolean sec = !visited.add(id);
-                LayoutNode ln = new LayoutNode(null, nextInst[0]++, sec, kids.size());
-                ln.depth = depth;
-                if (!sec) {
-                    for (int k : kids) {
-                        ln.children.add(apply(k, depth + 1));
-                    }
-                }
-                return ln;
-            }
-        };
-        // 使用 instKey 映射回 nodeId 以便断言
         Map<Integer, Integer> instToId = new HashMap<>();
         java.util.function.BiFunction<Integer, Integer, LayoutNode> buildWithIds = new java.util.function.BiFunction<>() {
             @Override
@@ -680,6 +852,7 @@ public final class CraftingTreeCanvas {
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h,
                        int searchBoxRightX, int mouseX, int mouseY) {
         toolbarBtns.clear();
+        overlayBtns.clear();
         int vpY = y + TOOLBAR_H;
         int vpH = Math.max(20, h - TOOLBAR_H);
         this.lastVpX = x;
@@ -690,103 +863,177 @@ public final class CraftingTreeCanvas {
             resetView(w, vpH);
         }
 
-        // 1. 顶部工具栏
-        g.fill(x, y, x + w, y + TOOLBAR_H, LunyiPlannerPalette.SUBBAR_BG);
-        g.fill(x, y + TOOLBAR_H - 1, x + w, y + TOOLBAR_H, LunyiPlannerPalette.BORDER_MAIN);
+        // 1. 精细顶部工具栏（含搜索框右侧的 全部/仅缺料 分段组 + 独立隐藏选项 + 右侧视图控制）
+        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + TOOLBAR_H,
+                0xFFF8F1E7, LunyiPlannerPalette.SUBBAR_BG);
+        LunyiPlannerPalette.drawHairlineH(g, x, y + TOOLBAR_H - LunyiPlannerPalette.hairlineWidth(),
+                x + w, LunyiPlannerPalette.BORDER_MAIN);
 
+        int btnY = y + 5;
+        int btnH = 16;
+
+        // 先计算右侧视图控制区，确保左/右控件组永不重叠
+        int rx = x + w - 6;
+        rx = addRightToolBtn(g, font, rx, btnY, btnH, "居中", false, mouseX, mouseY,
+                () -> resetView(w, vpH), "居中并自动适配缩放");
+        rx = addRightToolBtn(g, font, rx, btnY, btnH, "+", false, mouseX, mouseY,
+                () -> adjustZoom(0.15F, w * 0.5F, vpH * 0.5F), "放大画布");
+        String zoomTxt = Math.round(zoom * 100) + "%";
+        int zw = font.width(zoomTxt) + 4;
+        // 预留给左侧：全部 + 仅缺料 + 独立隐藏选项
+        int leftMinRight = searchBoxRightX + 138;
+        if (rx - zw > leftMinRight + 62) {
+            rx -= zw;
+            g.drawString(font, zoomTxt, rx + 2, btnY + 4, LunyiPlannerPalette.TEXT_SECONDARY, false);
+        }
+        rx = addRightToolBtn(g, font, rx, btnY, btnH, "-", false, mouseX, mouseY,
+                () -> adjustZoom(-0.15F, w * 0.5F, vpH * 0.5F), "缩小画布");
+        if (rx - 36 > leftMinRight + 32) {
+            rx = addRightToolBtn(g, font, rx, btnY, btnH, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false,
+                    mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
+        }
+        String layoutPref = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
+        String layoutLbl = switch (layoutPref) {
+            case LAYOUT_RADIAL -> "✦ 放射";
+            case LAYOUT_AUTO -> effectiveRadial ? "✦ 自动·放射" : "↓ 自动·树状";
+            default -> "↓ 树状";
+        };
+        int layoutBtnW = font.width(layoutLbl) + 8;
+        if (rx - layoutBtnW > leftMinRight - 10) {
+            rx = addRightToolBtn(g, font, rx, btnY, btnH, layoutLbl, effectiveRadial, mouseX, mouseY,
+                    this::cycleLayoutMode,
+                    "切换合成树排布：自顶向下树状（默认）/ 中心放射 / 自动");
+        }
+
+        int leftLimit = rx - 4;
+
+        // 左侧分段筛选组：全部 / 仅缺料
         int fx = searchBoxRightX + 5;
         String[][] filters = {
                 {"all", "全部"},
                 {"missing", "仅缺料"}
         };
-        for (String[] f : filters) {
-            int bw = font.width(f[1]) + 10;
-            if (fx + bw > x + w - 120) break;
-            boolean active = f[0].equals(filterMode);
-            boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, y + 4, bw, 16);
-            LunyiPlannerPalette.drawSoftButton(g, font, fx, y + 4, bw, 16, f[1], hover, active, true);
-            String fid = f[0];
-            toolbarBtns.add(new ToolbarBtn(fx, y + 4, bw, 16, () -> filterMode = fid, null));
-            fx += bw + 3;
+        int segW = 4;
+        for (String[] f : filters) segW += font.width(f[1]) + 8;
+        if (fx + segW <= leftLimit) {
+            LunyiPlannerPalette.drawRoundedCardF(g, fx, btnY - 1, segW, btnH + 2, 5.0F,
+                    LunyiPlannerPalette.WELL_BG, LunyiPlannerPalette.BORDER_MAIN);
+            int cx = fx + 2;
+            for (String[] f : filters) {
+                int bw = font.width(f[1]) + 7;
+                boolean active = f[0].equals(filterMode);
+                boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, btnY, bw, btnH);
+                LunyiPlannerPalette.drawSoftButton(g, font, cx, btnY, bw, btnH, f[1], hover, active, true);
+                String fid = f[0];
+                String tip = "missing".equals(fid)
+                        ? "仅缺料：隐藏全部可合成/满足节点，只保留缺少材料"
+                        : "显示合成树（配合右侧独立隐藏选项使用）";
+                toolbarBtns.add(new ToolbarBtn(cx, btnY, bw, btnH, () -> {
+                    if (!fid.equals(filterMode)) {
+                        filterMode = fid;
+                        rebuildLayout();
+                        resetView(lastVpW, lastVpH);
+                    }
+                }, tip));
+                cx += bw + 1;
+            }
+            fx += segW + 5;
         }
 
-        // 右侧视图控制按钮（居中 / 缩放 / 展开折叠 / 布局模式切换）
-        int rx = x + w - 6;
-        rx = addRightToolBtn(g, font, rx, y + 4, "居中", false, mouseX, mouseY,
-                () -> resetView(w, vpH), "居中并自动适配缩放");
-        rx = addRightToolBtn(g, font, rx, y + 4, "+", false, mouseX, mouseY,
-                () -> adjustZoom(0.15F, w * 0.5F, vpH * 0.5F), "放大画布");
-        String zoomTxt = Math.round(zoom * 100) + "%";
-        int zw = font.width(zoomTxt) + 4;
-        if (rx - zw > fx + 64) {
-            rx -= zw;
-            g.drawString(font, zoomTxt, rx + 2, y + 8, LunyiPlannerPalette.TEXT_SECONDARY, false);
-        }
-        rx = addRightToolBtn(g, font, rx, y + 4, "-", false, mouseX, mouseY,
-                () -> adjustZoom(-0.15F, w * 0.5F, vpH * 0.5F), "缩小画布");
-        if (rx - 36 > fx + 4) {
-            rx = addRightToolBtn(g, font, rx, y + 4, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false,
-                    mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
-        }
-        String layoutPref = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
-        String layoutLbl = switch (layoutPref) {
-            case "radial" -> "✦ 放射";
-            case "topdown" -> "↓ 树状";
-            default -> effectiveRadial ? "✦ 自动·放射" : "↓ 自动·树状";
+        // 独立「隐藏」选项按钮：隐藏缺材料连线以外的线（默认） / 隐藏全部可合成 / 不隐藏
+        String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
+        boolean hideActive = !HIDE_NONE.equals(hideMode);
+        String hideLbl = switch (hideMode) {
+            case HIDE_ALL_CRAFTABLE -> "隐:全可合成";
+            case HIDE_NONE -> "隐:关";
+            default -> "隐:非缺料线";
         };
-        int layoutBtnW = font.width(layoutLbl) + 10;
-        if (rx - layoutBtnW > fx + 4) {
-            addRightToolBtn(g, font, rx, y + 4, layoutLbl, effectiveRadial, mouseX, mouseY,
-                    this::cycleLayoutMode,
-                    "切换合成树排布：自动（大树放射）/ 中心放射 / 自顶向下");
+        int hideW = font.width(hideLbl) + 10;
+        if (fx + hideW > leftLimit && hideW > 36) {
+            // 极窄窗口降级为更短标签，确保该独立选项始终可见
+            hideLbl = switch (hideMode) {
+                case HIDE_ALL_CRAFTABLE -> "隐可合成";
+                case HIDE_NONE -> "隐:关";
+                default -> "隐非缺线";
+            };
+            hideW = font.width(hideLbl) + 8;
+        }
+        if (fx + hideW <= leftLimit + 2) {
+            LunyiPlannerPalette.drawHairlineV(g, fx - 3.0F, btnY + 2.0F, btnY + btnH - 2.0F, LunyiPlannerPalette.BORDER_MAIN);
+            boolean hideHover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, btnY, hideW, btnH);
+            if (hideActive) {
+                LunyiPlannerPalette.drawTintedButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover,
+                        0xFFFFEBD0, 0xFFFDE0B6, 0xFFD97706, 0xFF8C3F05);
+            } else {
+                LunyiPlannerPalette.drawSoftButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover, false, true);
+            }
+            String hideTip = switch (hideMode) {
+                case HIDE_ALL_CRAFTABLE -> "当前隐藏模式：隐藏全部可合成（只留缺料节点）· 点击切换为「不隐藏」";
+                case HIDE_NONE -> "当前隐藏模式：不隐藏（显示全部枝干）· 点击切换为「隐藏缺材料连线以外的线」";
+                default -> "当前隐藏模式：隐藏缺材料连线以外的线上的材料（默认）· 点击切换为「隐藏全部可合成」";
+            };
+            toolbarBtns.add(new ToolbarBtn(fx, btnY, hideW, btnH, this::cycleHideMode, hideTip));
         }
 
         // 2. 交互画布区域（严格 enableScissor 裁剪）
         g.enableScissor(x, vpY, x + w, vpY + vpH);
         LunyiPlannerPalette.drawDotGrid(g, x, vpY, w, vpH, panX, panY, Math.max(12, Math.round(20 * zoom)));
 
+        // 空状态视图（例如当前规划无缺料时开启了「仅缺料」或「隐藏全部可合成」）
+        if (placedNodes.isEmpty()) {
+            renderEmptyState(g, font, x, vpY, w, vpH, mouseX, mouseY);
+            g.disableScissor();
+            return;
+        }
+
         float screenRootX = x + panX + rootCenterX * zoom;
         float screenRootY = vpY + panY + rootCenterY * zoom;
 
-        // 放射状模式下绘制柔和同心圆引导环，让层级结构一目了然
         if (effectiveRadial) {
             for (float ringR : radialRings) {
                 LunyiPlannerPalette.drawRingOutline(g, screenRootX, screenRootY, ringR * zoom, LunyiPlannerPalette.RING_GUIDE);
             }
         }
 
+        boolean mouseInVp = LunyiPlannerPalette.inRect(mouseX, mouseY, x, vpY, w, vpH);
+        float logicMx = mouseInVp ? (mouseX - x - panX) / zoom : -100000.0F;
+        float logicMy = mouseInVp ? (mouseY - vpY - panY) / zoom : -100000.0F;
+        PlacedNode hoveredNode = mouseInVp ? findPlacedNodeAt(logicMx, logicMy) : null;
+        int hoveredId = hoveredNode != null ? hoveredNode.node().nodeId() : -1;
+
         String[] terms = PinyinSearch.splitTerms(searchQuery);
         float dashPhase = (Util.getMillis() % 1200L) / 50.0F;
 
-        // 绘制连线
+        // 绘制抗锯齿连线（与当前悬停/选中节点相连的边适度加亮）
         for (PlacedEdge e : placedEdges) {
-            boolean matched = matchesFilter(e.child(), terms);
+            boolean matched = matchesSearch(e.child(), terms);
+            boolean emphasized = hoveredId == e.parentNodeId() || hoveredId == e.child().nodeId()
+                    || selectedNodeId == e.parentNodeId() || selectedNodeId == e.child().nodeId();
             var st = LunyiPlannerPalette.forStatus(e.child().status());
-            int edgeColor = matched ? st.edge() : LunyiPlannerPalette.withAlpha(st.edge(), 45);
+            int edgeColor = matched
+                    ? (emphasized ? LunyiPlannerPalette.lerpColor(st.edge(), 0xFFFF9A2E, 0.28F) : st.edge())
+                    : LunyiPlannerPalette.withAlpha(st.edge(), 45);
             boolean alert = onMissingPath.contains(e.child().nodeId()) || e.cycleBack();
+            float thickness = emphasized ? (alert ? 2.4F : 1.9F) : (alert ? 2.0F : 1.4F);
+
             float x1 = x + panX + e.fromX() * zoom;
             float y1 = vpY + panY + e.fromY() * zoom;
             float x2 = x + panX + e.toX() * zoom;
             float y2 = vpY + panY + e.toY() * zoom;
-            if (Math.max(x1, x2) < x - 24 || Math.min(x1, x2) > x + w + 24
-                    || Math.max(y1, y2) < vpY - 24 || Math.min(y1, y2) > vpY + vpH + 24) {
+            if (Math.max(x1, x2) < x - 28 || Math.min(x1, x2) > x + w + 28
+                    || Math.max(y1, y2) < vpY - 28 || Math.min(y1, y2) > vpY + vpH + 28) {
                 continue;
             }
             if (effectiveRadial) {
                 LunyiPlannerPalette.drawRadialEdge(g, x1, y1, x2, y2, screenRootX, screenRootY,
-                        edgeColor, alert ? 2.2F : 1.5F, st.animated() && matched, dashPhase);
+                        edgeColor, thickness, st.animated() && matched, dashPhase);
             } else {
                 LunyiPlannerPalette.drawBezierEdge(g, x1, y1, x2, y2, edgeColor,
-                        alert ? 2.2F : 1.5F, st.animated() && matched, dashPhase);
+                        thickness, st.animated() && matched, dashPhase);
             }
         }
 
-        // 计算逻辑鼠标坐标用于悬停反馈
-        boolean mouseInVp = LunyiPlannerPalette.inRect(mouseX, mouseY, x, vpY, w, vpH);
-        float logicMx = mouseInVp ? (mouseX - x - panX) / zoom : -100000.0F;
-        float logicMy = mouseInVp ? (mouseY - vpY - panY) / zoom : -100000.0F;
-
-        // 绘制节点卡片
+        // 绘制高精细矢量节点卡片
         g.pose().pushPose();
         g.pose().translate(x + panX, vpY + panY, 0.0F);
         g.pose().scale(zoom, zoom, 1.0F);
@@ -797,35 +1044,90 @@ public final class CraftingTreeCanvas {
                     || sy + pn.h() * zoom < vpY - 12 || sy > vpY + vpH + 12) {
                 continue;
             }
-            boolean matched = matchesFilter(pn.node(), terms);
-            boolean hovered = mouseInVp && logicMx >= pn.x() && logicMx <= pn.x() + pn.w()
-                    && logicMy >= pn.y() && logicMy <= pn.y() + pn.h();
+            boolean matched = matchesSearch(pn.node(), terms);
+            boolean hovered = hoveredNode == pn;
             renderNodeCard(g, font, pn, matched, hovered, logicMx, logicMy);
         }
         g.pose().popPose();
         LunyiPlannerPalette.resetRenderState();
 
-        // 悬浮提示与图例（抬高 Z 避免被 3D 物品图标穿透）
+        // 悬浮提示胶囊与图例（抬高 Z 避免被 3D 物品图标穿透）
         g.pose().pushPose();
         g.pose().translate(0.0F, 0.0F, 200.0F);
-        if (snapshot.collapsedLeafCount() > 0) {
-            String note = "已折叠 " + snapshot.collapsedLeafCount() + " 个深层叶子以保持流畅";
-            int nw = font.width(note) + 12;
-            LunyiPlannerPalette.drawCard(g, x + w - nw - 6, vpY + 6, nw, 15, 0xF2FFF8EC, 0xFFD99A4E);
-            g.drawString(font, note, x + w - nw, vpY + 9, 0xFF8C4108, false);
+        int topBadgeRight = x + w - 6;
+        if (hiddenNodeCount > 0) {
+            String hNote = "missing".equals(filterMode)
+                    ? ("仅缺料 · 已隐藏 " + hiddenNodeCount + " 项可合成")
+                    : (HIDE_ALL_CRAFTABLE.equals(hideMode)
+                    ? ("已隐藏 " + hiddenNodeCount + " 项可合成 · 点此显示全部")
+                    : ("已隐藏 " + hiddenNodeCount + " 项非缺料线 · 点此显示全部"));
+            int nw = Math.min(w - 16, font.width(hNote) + 14);
+            int nx = topBadgeRight - nw;
+            int ny = vpY + 6;
+            boolean hHov = LunyiPlannerPalette.inRect(mouseX, mouseY, nx, ny, nw, 15);
+            LunyiPlannerPalette.drawRoundedCardF(g, nx, ny, nw, 15, 7.5F,
+                    hHov ? 0xFFFEEBD2 : 0xF0FFF8EC, hHov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFD99A4E);
+            g.drawString(font, LunyiPlannerPalette.ellipsize(font, hNote, nw - 10),
+                    nx + 7, ny + 4, 0xFF8C4108, false);
+            overlayBtns.add(new ToolbarBtn(nx, ny, nw, 15, this::revealAllNodes,
+                    "点击取消当前过滤/隐藏，显示完整合成树"));
+            topBadgeRight = nx - 5;
         }
-        renderLegend(g, font, x + 6, vpY + vpH - 18, w - 12);
+        if (snapshot.collapsedLeafCount() > 0) {
+            String note = "已折叠 " + snapshot.collapsedLeafCount() + " 个深层叶子";
+            int nw = font.width(note) + 12;
+            if (topBadgeRight - nw > x + 8) {
+                LunyiPlannerPalette.drawRoundedCardF(g, topBadgeRight - nw, vpY + 6, nw, 15, 7.5F,
+                        0xF0FFF8EC, 0xFFD99A4E);
+                g.drawString(font, note, topBadgeRight - nw + 6, vpY + 10, 0xFF8C4108, false);
+            }
+        }
+        renderLegend(g, font, x + 6, vpY + vpH - 19, w - 12);
         g.pose().popPose();
         g.disableScissor();
     }
 
-    private int addRightToolBtn(GuiGraphics g, Font font, int rightX, int y, String label,
+    private void renderEmptyState(GuiGraphics g, Font font, int x, int vpY, int w, int vpH, int mouseX, int mouseY) {
+        String title = "missing".equals(filterMode)
+                ? "✓ 当前规划无缺少材料（全部可合成）"
+                : "✓ 全部材料均可合成/满足（已隐藏全部可合成）";
+        String sub = "点击下方按钮可查看完整的合成依赖树";
+        int cardW = Math.min(w - 24, Math.max(font.width(title), font.width(sub)) + 34);
+        int cardH = 62;
+        int cx = x + (w - cardW) / 2;
+        int cy = vpY + (vpH - cardH) / 2;
+        LunyiPlannerPalette.drawElevatedCardF(g, cx, cy, cardW, cardH, 8.0F,
+                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, title, cardW - 16),
+                cx + (cardW - Math.min(cardW - 16, font.width(title))) / 2, cy + 10, 0xFF145E39, false);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, sub, cardW - 16),
+                cx + (cardW - Math.min(cardW - 16, font.width(sub))) / 2, cy + 23, LunyiPlannerPalette.TEXT_MUTED, false);
+
+        String btnLbl = "显示完整合成树";
+        int bw = font.width(btnLbl) + 18;
+        int bx = cx + (cardW - bw) / 2;
+        int by = cy + 38;
+        boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, bx, by, bw, 16);
+        LunyiPlannerPalette.drawPrimaryButton(g, font, bx, by, bw, 16, btnLbl, hov, true);
+        overlayBtns.add(new ToolbarBtn(bx, by, bw, 16, this::revealAllNodes, "切换为显示全部节点"));
+    }
+
+    private void revealAllNodes() {
+        filterMode = "all";
+        ClientSettings.plannerTreeHideMode = HIDE_NONE;
+        ClientSettings.save();
+        rebuildLayout();
+        resetView(lastVpW, lastVpH);
+        onToast.accept("已显示完整合成树（不隐藏分支）");
+    }
+
+    private int addRightToolBtn(GuiGraphics g, Font font, int rightX, int y, int h, String label,
                                 boolean active, int mouseX, int mouseY, Runnable action, @Nullable String tip) {
         int bw = font.width(label) + 8;
         int bx = rightX - bw;
-        boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, bx, y, bw, 16);
-        LunyiPlannerPalette.drawSoftButton(g, font, bx, y, bw, 16, label, hover, active, true);
-        toolbarBtns.add(new ToolbarBtn(bx, y, bw, 16, action, tip));
+        boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, bx, y, bw, h);
+        LunyiPlannerPalette.drawSoftButton(g, font, bx, y, bw, h, label, hover, active, true);
+        toolbarBtns.add(new ToolbarBtn(bx, y, bw, h, action, tip));
         return bx - 3;
     }
 
@@ -833,11 +1135,15 @@ public final class CraftingTreeCanvas {
                                 boolean hovered, float logicMx, float logicMy) {
         TreeNode n = pn.node();
         var st = LunyiPlannerPalette.forStatus(n.status());
-        int nx = Math.round(pn.x());
-        int ny = Math.round(pn.y());
-        int nw = Math.round(pn.w());
-        int nh = Math.round(pn.h());
-        boolean isRoot = pn.depth() == 0;
+        float fx = pn.x();
+        float fy = pn.y();
+        float fw = pn.w();
+        float fh = pn.h();
+        int nx = Math.round(fx);
+        int ny = Math.round(fy);
+        int nw = Math.round(fw);
+        int nh = Math.round(fh);
+        boolean isRoot = pn.depth() == 0 && n.nodeId() == 0;
         boolean selected = n.nodeId() == selectedNodeId;
         boolean compact = ClientSettings.plannerCompactTree || effectiveRadial;
 
@@ -847,32 +1153,37 @@ public final class CraftingTreeCanvas {
                 : (hovered ? 0xFFE08524 : (isRoot ? 0xFFC56A12 : st.border()));
         int border = LunyiPlannerPalette.withAlpha(borderColor, alpha);
 
-        // 放射状中心最终产物外圈金色光晕
+        // 选中/悬停/放射中心柔和多层矢量光晕
         if (isRoot && effectiveRadial && matched) {
-            LunyiPlannerPalette.fillRoundedRect(g, nx - 4, ny - 4, nw + 8, nh + 8, 9, 0x30E08524);
-            LunyiPlannerPalette.fillRoundedRect(g, nx - 2, ny - 2, nw + 4, nh + 4, 8, 0x55E08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 4.5F, fy - 4.5F, fw + 9.0F, fh + 9.0F, 10.0F, 0x26E08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.2F, fy - 2.2F, fw + 4.4F, fh + 4.4F, 8.2F, 0x4CE08524);
         } else if (selected) {
-            LunyiPlannerPalette.fillRoundedRect(g, nx - 2, ny - 2, nw + 4, nh + 4, 7, 0x5CE08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.6F, fy - 2.6F, fw + 5.2F, fh + 5.2F, 8.4F, 0x38E08524);
+            LunyiPlannerPalette.strokeRoundedRectF(g, fx - 1.2F, fy - 1.2F, fw + 2.4F, fh + 2.4F, 7.2F,
+                    LunyiPlannerPalette.borderWidth(), 0xB8E08524);
+        } else if (hovered && matched) {
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 1.8F, fy - 1.8F, fw + 3.6F, fh + 3.6F, 7.8F, 0x26E08524);
         }
 
-        LunyiPlannerPalette.drawElevatedCard(g, nx, ny, nw, nh, 6, cardBg, border);
-        // 左侧 3px 状态强调色条，显著提升卡片辨识度与对比度
-        g.fill(nx + 1, ny + 4, nx + 4, ny + nh - 4, LunyiPlannerPalette.withAlpha(st.accent(), alpha));
+        LunyiPlannerPalette.drawElevatedCardF(g, fx, fy, fw, fh, 6.5F, cardBg, border);
+        // 左侧平滑圆角状态强调条
+        LunyiPlannerPalette.drawRoundedAccentBar(g, fx + 2.2F, fy + 4.5F, 2.6F, fh - 9.0F,
+                LunyiPlannerPalette.withAlpha(st.accent(), alpha));
 
-        // 左侧图标槽
-        LunyiPlannerPalette.drawCard(g, nx + 6, ny + 4, 20, 20,
+        // 左侧高精细图标底座槽
+        LunyiPlannerPalette.drawRoundedCardF(g, fx + 7.0F, fy + 4.5F, 20.0F, 20.0F, 5.0F,
                 LunyiPlannerPalette.withAlpha(0xFFFFFCF7, alpha),
                 LunyiPlannerPalette.withAlpha(0xFFD9C3A8, alpha));
         if (matched) {
-            LunyiPlannerPalette.drawKeyIcon(g, n.key(), nx + 8, ny + 6, 16);
+            LunyiPlannerPalette.drawKeyIcon(g, n.key(), nx + 9, ny + 6, 16);
         }
 
         // 右上角 JEI 书签星标快捷切换按钮（对缺料/异常节点始终显示，其他节点悬停或已加书签时显示）
         boolean jeiOk = PlannerJeiBridge.isAvailable();
         boolean bookmarked = jeiOk && matched && PlannerJeiBridge.isBookmarked(n.key());
         boolean showStar = jeiOk && matched
-                && (bookmarked || hovered || n.status() == NodeStatus.MISSING || n.status() == NodeStatus.ERROR);
-        int starW = showStar ? 14 : 0;
+                && (bookmarked || hovered || isMissingOrError(n));
+        int starW = showStar ? 15 : 0;
         if (showStar) {
             int starX = nx + nw - 16;
             int starY = ny + 3;
@@ -880,28 +1191,30 @@ public final class CraftingTreeCanvas {
             int sBg = bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : (starHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0);
             int sBd = bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : (starHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN);
             int sCol = bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_MUTED;
-            LunyiPlannerPalette.drawRoundedCard(g, starX, starY, 13, 11, 3, sBg, sBd);
+            LunyiPlannerPalette.drawRoundedCardF(g, starX, starY, 13.0F, 11.5F, 3.5F, sBg, sBd);
             g.drawString(font, bookmarked ? "★" : "☆", starX + 3, starY + 2, sCol, false);
         }
 
-        // 名称 + 状态胶囊
-        int textX = nx + 29;
-        int textW = nw - 33 - starW;
+        // 名称 + 圆角状态胶囊
+        int textX = nx + 30;
+        int textW = nw - 34 - starW;
         String name = n.key().getDisplayName().getString();
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, name, Math.max(20, textW)),
                 textX, ny + 4, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_PRIMARY, alpha), false);
 
         String badge = isRoot && effectiveRadial ? "✦ 最终目标"
                 : (pn.secondaryRef() ? "↗ 已在主支展开" : n.status().displayName());
-        int bw = Math.min(nw - 34, font.width(badge) + 6);
+        int bw = Math.min(nw - 35, font.width(badge) + 8);
         int badgeBg = isRoot && effectiveRadial ? 0xFFFFE4B8 : st.badgeBg();
         int badgeTxt = isRoot && effectiveRadial ? 0xFF8C3B05 : st.text();
-        g.fill(textX, ny + 14, textX + bw, ny + 23, LunyiPlannerPalette.withAlpha(badgeBg, alpha));
-        g.drawString(font, LunyiPlannerPalette.ellipsize(font, badge, Math.max(12, bw - 4)),
-                textX + 3, ny + 15, LunyiPlannerPalette.withAlpha(badgeTxt, alpha), false);
+        LunyiPlannerPalette.fillRoundedRectF(g, textX, ny + 14.0F, bw, 9.5F, 4.5F,
+                LunyiPlannerPalette.withAlpha(badgeBg, alpha));
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, badge, Math.max(12, bw - 5)),
+                textX + 4, ny + 15, LunyiPlannerPalette.withAlpha(badgeTxt, alpha), false);
 
-        // 分隔线与双列核心数值
-        g.fill(nx + 6, ny + 26, nx + nw - 4, ny + 27, LunyiPlannerPalette.withAlpha(0xFFE2D3BF, alpha));
+        // 精细 1 物理像素分隔线与双列核心数值
+        LunyiPlannerPalette.drawHairlineH(g, fx + 7.0F, fy + 26.5F, fx + fw - 5.0F,
+                LunyiPlannerPalette.withAlpha(0xFFE0D0BC, alpha));
         String leftMetric;
         String rightMetric;
         int leftColor = st.text();
@@ -938,26 +1251,71 @@ public final class CraftingTreeCanvas {
             }
         }
         int rw = font.width(rightMetric);
-        g.drawString(font, LunyiPlannerPalette.ellipsize(font, leftMetric, Math.max(24, nw - rw - 14)),
-                nx + 6, ny + 30, LunyiPlannerPalette.withAlpha(leftColor, alpha), false);
-        g.drawString(font, rightMetric, nx + nw - rw - 5, ny + 30,
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, leftMetric, Math.max(24, nw - rw - 16)),
+                nx + 7, ny + 29, LunyiPlannerPalette.withAlpha(leftColor, alpha), false);
+        g.drawString(font, rightMetric, nx + nw - rw - 5, ny + 29,
                 LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_SECONDARY, alpha), false);
 
-        if (!compact && nh >= 48) {
-            g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.patternSummary(), nw - 12),
-                    nx + 6, ny + 40, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_MUTED, alpha), false);
+        if (!compact && nh >= 50) {
+            g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.patternSummary(), nw - 14),
+                    nx + 7, ny + 39, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_MUTED, alpha), false);
         }
 
-        // 底边居中折叠/展开小胶囊
+        // 底部微缩三段式满足度进度条（库存 / 合成 / 缺料）
+        drawNodeProgressBar(g, n, fx + 7.0F, fy + fh - 4.2F, fw - 12.0F, alpha);
+
+        // 底边居中折叠/展开平滑圆角胶囊
         if (pn.childCount() > 0) {
             String btnTxt = pn.collapsed() ? ("+" + pn.childCount()) : "−";
-            int cbW = Math.max(16, font.width(btnTxt) + 8);
+            int cbW = Math.max(18, font.width(btnTxt) + 8);
             int cbX = nx + (nw - cbW) / 2;
             int cbY = ny + nh - 5;
-            LunyiPlannerPalette.drawCard(g, cbX, cbY, cbW, 10, 0xFFFFFFFF, LunyiPlannerPalette.BORDER_OUTER);
+            boolean cbHov = logicMx >= cbX - 2 && logicMx <= cbX + cbW + 2 && logicMy >= cbY - 1 && logicMy <= cbY + 11;
+            LunyiPlannerPalette.drawRoundedCardF(g, cbX, cbY, cbW, 10.0F, 5.0F,
+                    cbHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFFFFFFF,
+                    cbHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_OUTER);
             g.drawString(font, btnTxt, cbX + (cbW - font.width(btnTxt)) / 2, cbY + 1,
                     pn.collapsed() ? 0xFF964206 : LunyiPlannerPalette.TEXT_PRIMARY, false);
         }
+    }
+
+    private static void drawNodeProgressBar(GuiGraphics g, TreeNode n, float x, float y, float w, int alpha) {
+        float stockF = 0.0F;
+        float craftF = 0.0F;
+        float missF = 0.0F;
+        switch (n.status()) {
+            case STOCK, INFINITE, CATALYST -> stockF = 1.0F;
+            case ERROR -> missF = 1.0F;
+            case MISSING -> {
+                float r = ratioFraction(n.fromStock(), n.totalNeed());
+                stockF = Math.min(0.92F, r);
+                missF = 1.0F - stockF;
+            }
+            default -> {
+                stockF = ratioFraction(n.fromStock(), n.totalNeed());
+                craftF = 1.0F - stockF;
+            }
+        }
+        LunyiPlannerPalette.drawMiniRatioBar(g, x, y, w, 2.0F, stockF, craftF, missF, alpha);
+    }
+
+    static float ratioFraction(com.dianzhong.lunyi.compat.ae2.planner.HugeCount part,
+                               com.dianzhong.lunyi.compat.ae2.planner.HugeCount total) {
+        if (part == null || total == null || part.signum() <= 0 || total.signum() <= 0) return 0.0F;
+        if (part.compareTo(total) >= 0) return 1.0F;
+        if (total.fitsUnsignedPositiveLong()) {
+            long denom = total.clampToLong();
+            return denom <= 0L ? 0.0F : (float) Math.clamp((double) part.clampToLong() / (double) denom, 0.0D, 1.0D);
+        }
+        java.math.BigInteger diff = total.estimatedDecimalExponent().subtract(part.estimatedDecimalExponent());
+        if (diff.compareTo(java.math.BigInteger.valueOf(4)) > 0) return 0.0F;
+        java.math.BigInteger pBig = part.toBigIntegerOrNull(36);
+        java.math.BigInteger tBig = total.toBigIntegerOrNull(36);
+        if (pBig != null && tBig != null && tBig.signum() > 0) {
+            double d = pBig.doubleValue() / tBig.doubleValue();
+            if (Double.isFinite(d)) return (float) Math.clamp(d, 0.0D, 1.0D);
+        }
+        return 0.0F;
     }
 
     private void renderLegend(GuiGraphics g, Font font, int x, int y, int maxW) {
@@ -969,59 +1327,73 @@ public final class CraftingTreeCanvas {
                 LunyiPlannerPalette.ST_INFINITE.accent(),
                 LunyiPlannerPalette.ST_CYCLE.accent()
         };
-        int totalW = 8;
+        int totalW = 10;
         for (String l : labels) totalW += font.width(l) + 12;
         String hint = "· 右键配方 / 中键或A加书签";
         boolean showHint = totalW + font.width(hint) + 8 <= maxW;
         int pillW = Math.min(maxW, totalW + (showHint ? font.width(hint) + 6 : 0));
-        LunyiPlannerPalette.drawCard(g, x, y, pillW, 14, 0xF0FFFFFF, LunyiPlannerPalette.BORDER_MAIN);
-        int cx = x + 5;
+        LunyiPlannerPalette.drawRoundedCardF(g, x, y, pillW, 15.0F, 7.5F, 0xF2FFFFFF, LunyiPlannerPalette.BORDER_MAIN);
+        int cx = x + 6;
         for (int i = 0; i < labels.length; i++) {
             int needW = font.width(labels[i]) + 12;
             if (cx + needW > x + pillW - 4) break;
-            g.fill(cx, y + 4, cx + 6, y + 10, colors[i]);
-            g.drawString(font, labels[i], cx + 8, y + 3, LunyiPlannerPalette.TEXT_PRIMARY, false);
+            LunyiPlannerPalette.fillCircle(g, cx + 3.0F, y + 7.5F, 2.7F, colors[i]);
+            g.drawString(font, labels[i], cx + 8, y + 4, LunyiPlannerPalette.TEXT_PRIMARY, false);
             cx += needW;
         }
         if (showHint) {
-            g.drawString(font, hint, cx, y + 3, LunyiPlannerPalette.TEXT_MUTED, false);
+            g.drawString(font, hint, cx, y + 4, LunyiPlannerPalette.TEXT_MUTED, false);
         }
     }
 
-    private boolean matchesFilter(TreeNode n, String[] terms) {
+    private boolean matchesSearch(TreeNode n, String[] terms) {
         if (terms.length > 0) {
             PinyinSearch.Target target = searchIndex.get(n.nodeId());
             if (target == null || !PinyinSearch.matchesAll(target, terms)) {
                 return false;
             }
         }
-        return switch (filterMode) {
-            case "missing" -> onMissingPath.contains(n.nodeId());
-            default -> true;
-        };
+        return true;
     }
 
     private void cycleLayoutMode() {
         String cur = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
         ClientSettings.plannerTreeLayout = switch (cur) {
-            case "auto" -> "radial";
-            case "radial" -> "topdown";
-            default -> "auto";
+            case LAYOUT_TOPDOWN -> LAYOUT_RADIAL;
+            case LAYOUT_RADIAL -> LAYOUT_AUTO;
+            default -> LAYOUT_TOPDOWN;
         };
         ClientSettings.save();
         rebuildLayout();
         resetView(lastVpW, lastVpH);
         String msg = switch (ClientSettings.plannerTreeLayout) {
-            case "radial" -> "已切换为「中心放射状」合成树（最终产物居中）";
-            case "topdown" -> "已切换为「自顶向下」树状布局";
-            default -> effectiveRadial ? "已切换为「自动布局」（当前大树自动放射）" : "已切换为「自动布局」（当前简洁树状）";
+            case LAYOUT_RADIAL -> "已切换为「中心放射状」合成树（最终产物居中）";
+            case LAYOUT_AUTO -> effectiveRadial ? "已切换为「自动布局」（当前大树自动放射）" : "已切换为「自动布局」（当前简洁树状）";
+            default -> "已切换为「自顶向下」树状布局";
         };
         onToast.accept(msg);
     }
 
-    private static String sanitizeLayoutPref(@Nullable String pref) {
-        if ("radial".equals(pref) || "topdown".equals(pref)) return pref;
-        return "auto";
+    private void cycleHideMode() {
+        String cur = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
+        ClientSettings.plannerTreeHideMode = switch (cur) {
+            case HIDE_NON_MISSING_LINES -> HIDE_ALL_CRAFTABLE;
+            case HIDE_ALL_CRAFTABLE -> HIDE_NONE;
+            default -> HIDE_NON_MISSING_LINES;
+        };
+        ClientSettings.save();
+        // 切换独立隐藏模式时若正处于「仅缺料」，回到「全部」以立即体现所选隐藏策略
+        if ("missing".equals(filterMode) && !HIDE_ALL_CRAFTABLE.equals(ClientSettings.plannerTreeHideMode)) {
+            filterMode = "all";
+        }
+        rebuildLayout();
+        resetView(lastVpW, lastVpH);
+        String msg = switch (ClientSettings.plannerTreeHideMode) {
+            case HIDE_ALL_CRAFTABLE -> "隐藏模式：隐藏全部可合成（仅保留缺料/异常节点）";
+            case HIDE_NONE -> "隐藏模式：不隐藏（显示完整合成树）";
+            default -> "隐藏模式：隐藏缺材料连线以外的线上的材料（默认）";
+        };
+        onToast.accept(msg);
     }
 
     private void toggleExpandCollapseAll() {
@@ -1038,7 +1410,7 @@ public final class CraftingTreeCanvas {
 
     private void adjustZoom(float delta, float pivotLocalX, float pivotLocalY) {
         float prev = zoom;
-        float next = Math.clamp(prev + delta, 0.25F, 1.80F);
+        float next = Math.clamp(prev + delta, 0.20F, 2.20F);
         if (next == prev) return;
         float ratio = next / prev;
         panX = pivotLocalX - (pivotLocalX - panX) * ratio;
@@ -1054,6 +1426,12 @@ public final class CraftingTreeCanvas {
                     return true;
                 }
             }
+            for (ToolbarBtn b : overlayBtns) {
+                if (LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
+                    b.action().run();
+                    return true;
+                }
+            }
         }
         int vpY = y + TOOLBAR_H;
         int vpH = h - TOOLBAR_H;
@@ -1063,7 +1441,6 @@ public final class CraftingTreeCanvas {
         float lx = (float) ((mx - x - panX) / zoom);
         float ly = (float) ((my - vpY - panY) / zoom);
 
-        // 右键：直接打开 JEI 合成配方（Shift + 右键：查看 JEI 用途）
         if (button == 1 && PlannerJeiBridge.isAvailable()) {
             PlacedNode hit = findPlacedNodeAt(lx, ly);
             if (hit != null) {
@@ -1082,7 +1459,6 @@ public final class CraftingTreeCanvas {
             }
         }
 
-        // 中键：切换该节点 JEI 书签
         if (button == 2 && PlannerJeiBridge.isAvailable()) {
             PlacedNode hit = findPlacedNodeAt(lx, ly);
             if (hit != null) {
@@ -1094,11 +1470,10 @@ public final class CraftingTreeCanvas {
         if (button == 0) {
             for (int i = placedNodes.size() - 1; i >= 0; i--) {
                 PlacedNode pn = placedNodes.get(i);
-                // 折叠按钮命中
                 if (pn.childCount() > 0) {
-                    float cbX = pn.x() + (pn.w() - 24.0F) * 0.5F;
+                    float cbX = pn.x() + (pn.w() - 26.0F) * 0.5F;
                     float cbY = pn.y() + pn.h() - 6.0F;
-                    if (lx >= cbX && lx <= cbX + 24.0F && ly >= cbY && ly <= cbY + 12.0F) {
+                    if (lx >= cbX && lx <= cbX + 26.0F && ly >= cbY && ly <= cbY + 12.0F) {
                         int nid = pn.node().nodeId();
                         if (!collapsedNodeIds.remove(nid)) collapsedNodeIds.add(nid);
                         rebuildLayout();
@@ -1106,7 +1481,6 @@ public final class CraftingTreeCanvas {
                     }
                 }
                 if (lx >= pn.x() && lx <= pn.x() + pn.w() && ly >= pn.y() && ly <= pn.y() + pn.h()) {
-                    // 右上角星标一键切换 JEI 书签
                     if (PlannerJeiBridge.isAvailable()) {
                         float starX = pn.x() + pn.w() - 16.0F;
                         float starY = pn.y() + 2.0F;
@@ -1202,6 +1576,11 @@ public final class CraftingTreeCanvas {
 
     public @Nullable String hoveredTooltip(int mx, int my) {
         for (ToolbarBtn b : toolbarBtns) {
+            if (b.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
+                return b.tooltip();
+            }
+        }
+        for (ToolbarBtn b : overlayBtns) {
             if (b.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
                 return b.tooltip();
             }

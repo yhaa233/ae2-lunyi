@@ -68,9 +68,9 @@ public final class LoopsDiagnosticsView {
         // 卡片 1：样板校验与缺料排查
         int issueCount = errors.size() + missing.size();
         int card1H = issueCount == 0 ? 48 : (28 + issueCount * 32 + 6);
-        LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card1H, 6,
+        LunyiPlannerPalette.drawElevatedCardF(g, x + pad, curY, innerW, card1H, 6.5F,
                 LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, issueCount > 0 ? 0xFFD92D20 : 0xFF228B57);
+        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F, issueCount > 0 ? 0xFFD92D20 : 0xFF228B57);
         g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8, issueCount > 0 ? 0xFFA61B1B : 0xFF145E39, false);
         String issueBadge = issueCount > 0 ? (issueCount + " 项") : "全部正常";
         int badgeW = font.width(issueBadge) + 10;
@@ -99,9 +99,9 @@ public final class LoopsDiagnosticsView {
         // 卡片 2：循环与增殖配方求解
         List<CycleSummary> cycles = snapshot.cycles();
         int card2H = cycles.isEmpty() ? 44 : (28 + cycles.size() * 36 + 6);
-        LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card2H, 6,
+        LunyiPlannerPalette.drawElevatedCardF(g, x + pad, curY, innerW, card2H, 6.5F,
                 LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, 0xFF9E2B6B);
+        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F, 0xFF9E2B6B);
         g.drawString(font, "自增殖与循环配方求解", x + pad + 17, curY + 8, 0xFF781F50, false);
         String cycBadge = cycles.size() + " 组";
         LunyiPlannerPalette.drawPill(g, font, x + pad + innerW - font.width(cycBadge) - 18, curY + 6,
@@ -174,8 +174,8 @@ public final class LoopsDiagnosticsView {
         int accent = isError ? 0xFFE0480D : 0xFFD92D20;
         int txtCol = isError ? 0xFF9C2E06 : 0xFFA61B1B;
 
-        LunyiPlannerPalette.drawCard(g, rx, ry, rw, 28, bg, bd);
-        g.fill(rx + 1, ry + 3, rx + 4, ry + 25, accent);
+        LunyiPlannerPalette.drawRoundedCardF(g, rx, ry, rw, 28.0F, 5.5F, bg, bd);
+        LunyiPlannerPalette.drawRoundedAccentBar(g, rx + 2.0F, ry + 3.5F, 2.4F, 21.0F, accent);
 
         // 物品图标
         LunyiPlannerPalette.drawKeyIcon(g, node.key(), rx + 7, ry + 6, 16);
