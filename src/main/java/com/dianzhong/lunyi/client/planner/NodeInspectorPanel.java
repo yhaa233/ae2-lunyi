@@ -1,0 +1,228 @@
+package com.dianzhong.lunyi.client.planner;
+
+import com.dianzhong.lunyi.client.ClientSettings;
+import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.TreeNode;
+import com.dianzhong.lunyi.compat.ae2.planner.PlannerDiagnostics;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * 右侧滑出节点详情抽屉：
+ * 展示任意节点完整精度的数量明细、样板来源、中文诊断原因与快捷动作（JEI 书签 / 查看配方 / 设为全局保留原料）。
+ */
+public final class NodeInspectorPanel {
+    private @Nullable TreeNode node;
+    private int scrollY = 0;
+    private int contentHeight = 0;
+
+    private final Runnable onClose;
+    private final Runnable onReserveChanged;
+    private final Consumer<String> onToast;
+
+    private record Btn(int x, int y, int w, int h, Runnable action) {}
+    private final List<Btn> buttons = new ArrayList<>();
+    private final List<Btn> headerBtns = new ArrayList<>();
+
+    public NodeInspectorPanel(Runnable onClose, Runnable onReserveChanged, Consumer<String> onToast) {
+        this.onClose = onClose;
+        this.onReserveChanged = onReserveChanged;
+        this.onToast = onToast;
+    }
+
+    public void setNode(@Nullable TreeNode node) {
+        this.node = node;
+        this.scrollY = 0;
+    }
+
+    public @Nullable TreeNode getNode() {
+        return node;
+    }
+
+    public boolean isVisible() {
+        return node != null;
+    }
+
+    public void render(GuiGraphics g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
+        if (node == null) return;
+        buttons.clear();
+        headerBtns.clear();
+
+        // 左侧柔和投影 + 纯白抽屉底
+        g.fill(x - 3, y, x, y + h, 0x22784A1E);
+        g.fill(x, y, x + w, y + h, LunyiPlannerPalette.CARD_BG);
+        g.fill(x, y, x + 1, y + h, LunyiPlannerPalette.BORDER_MAIN);
+
+        // 抽屉顶栏
+        int topH = 22;
+        g.fill(x + 1, y, x + w, y + topH, LunyiPlannerPalette.HEADER_BG);
+        g.fill(x + 1, y + topH - 1, x + w, y + topH, LunyiPlannerPalette.BORDER_SOFT);
+        g.drawString(font, "节点详情与操作", x + 8, y + 7, LunyiPlannerPalette.TEXT_PRIMARY, false);
+
+        int cx = x + w - 19;
+        boolean hoverClose = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, y + 3, 15, 15);
+        LunyiPlannerPalette.drawSoftButton(g, font, cx, y + 3, 15, 15, "✕", hoverClose, false, true);
+        headerBtns.add(new Btn(cx, y + 3, 15, 15, onClose));
+
+        // 滚动内容区
+        int bodyY = y + topH;
+        int bodyH = Math.max(20, h - topH);
+        g.enableScissor(x + 1, bodyY, x + w, y + h);
+
+        int pad = 8;
+        int iw = w - pad * 2 - 4;
+        int curY = bodyY + 8 - scrollY;
+
+        // 物品头
+        var st = LunyiPlannerPalette.forStatus(node.status());
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, 26, 26, 0xFFFFF8EE, 0xFFEAD5BA);
+        LunyiPlannerPalette.drawKeyIcon(g, node.key(), x + pad + 5, curY + 5, 16);
+        String dispName = node.key().getDisplayName().getString();
+        String itemId = String.valueOf(node.key().getId());
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, dispName, iw - 32),
+                x + pad + 32, curY + 1, LunyiPlannerPalette.TEXT_PRIMARY, false);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, itemId, iw - 32),
+                x + pad + 32, curY + 11, LunyiPlannerPalette.TEXT_MUTED, false);
+        LunyiPlannerPalette.drawPill(g, font, x + pad + 32, curY + 21, node.status().displayName(),
+                st.badgeBg(), st.border(), st.text());
+        curY += 38;
+
+        // 精确数量明细表
+        int rows = 3 + (node.missingAmount().signum() > 0 ? 1 : 0) + (node.surplusAmount().signum() > 0 ? 1 : 0);
+        int tblH = rows * 13 + 10;
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, tblH, 0xFFFAF5EC, 0xFFEBE0D0);
+        int ty = curY + 5;
+        drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "精确总需求",
+                QuantityExprParser.formatFull(node.totalNeed()), LunyiPlannerPalette.TEXT_PRIMARY);
+        ty += 13;
+        drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "从库存提取",
+                node.status() == com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus.INFINITE
+                        ? "∞ 无限直供" : QuantityExprParser.formatFull(node.fromStock()), 0xFF1D7A4E);
+        ty += 13;
+        drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "需要新合成",
+                QuantityExprParser.formatFull(node.toCraft()), 0xFFB45309);
+        ty += 13;
+        if (node.missingAmount().signum() > 0) {
+            drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "缺少数量",
+                    QuantityExprParser.formatFull(node.missingAmount()), 0xFFC0392B);
+            ty += 13;
+        }
+        if (node.surplusAmount().signum() > 0) {
+            drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "多余返还",
+                    "+" + QuantityExprParser.formatFull(node.surplusAmount()), 0xFF9A4A0B);
+        }
+        curY += tblH + 8;
+
+        // 样板与说明卡片
+        List<String> noteLines = wrapLines(font, node.diagnosticNote(), iw - 12);
+        int infoH = 44 + (noteLines.isEmpty() ? 0 : noteLines.size() * 10 + 6);
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, infoH, LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_SOFT);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, "方式：" + node.patternSummary(), iw - 12),
+                x + pad + 6, curY + 6, LunyiPlannerPalette.TEXT_SECONDARY, false);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, "来源：" + node.providerLabel(), iw - 12),
+                x + pad + 6, curY + 18, LunyiPlannerPalette.TEXT_SECONDARY, false);
+        boolean ok = "OK".equalsIgnoreCase(node.validationCode());
+        g.drawString(font, "校验：" + PlannerDiagnostics.validationBadge(node.validationCode()),
+                x + pad + 6, curY + 30, ok ? 0xFF1D7A4E : 0xFFC2410C, false);
+        int ny = curY + 43;
+        for (String line : noteLines) {
+            g.drawString(font, line, x + pad + 6, ny, st.text(), false);
+            ny += 10;
+        }
+        curY += infoH + 8;
+
+        // 快捷操作按钮
+        g.drawString(font, "快捷操作", x + pad, curY, LunyiPlannerPalette.TEXT_SECONDARY, false);
+        curY += 12;
+
+        if (PlannerJeiBridge.isAvailable()) {
+            drawActionBtn(g, font, x + pad, curY, iw, "★ 加入 JEI 书签", mouseX, mouseY, () -> {
+                int added = PlannerJeiBridge.bookmarkKeys(List.of(node.key()));
+                onToast.accept(added > 0 ? "已为「" + dispName + "」加入 JEI 书签" : "当前 JEI 版本暂不支持自动写入书签");
+            });
+            curY += 21;
+            drawActionBtn(g, font, x + pad, curY, iw, "查看 JEI 合成配方", mouseX, mouseY, () -> {
+                if (!PlannerJeiBridge.showRecipes(node.key())) {
+                    onToast.accept("未在 JEI 中找到「" + dispName + "」的合成配方");
+                }
+            });
+            curY += 21;
+        }
+
+        boolean reserved = ClientSettings.plannerGlobalReserves.containsKey(itemId);
+        String resLabel = reserved ? "取消全局保留原料 (已保护)" : "设为全局保留原料 (留 64)";
+        drawActionBtn(g, font, x + pad, curY, iw, resLabel, mouseX, mouseY, () -> {
+            ClientSettings.toggleGlobalReserve(itemId, 64L);
+            boolean now = ClientSettings.plannerGlobalReserves.containsKey(itemId);
+            if (now) {
+                ClientSettings.plannerReserveMode = "global";
+                ClientSettings.save();
+            }
+            onToast.accept(now ? "已保护「" + dispName + "」（全局保留 64）" : "已取消「" + dispName + "」的全局保留");
+            onReserveChanged.run();
+        });
+        curY += 26;
+
+        contentHeight = (curY + scrollY) - bodyY;
+        scrollY = Math.clamp(scrollY, 0, Math.max(0, contentHeight - bodyH));
+        g.disableScissor();
+        LunyiPlannerPalette.drawScrollbar(g, x + w - 5, bodyY + 4, bodyH - 8, contentHeight, bodyH, scrollY);
+    }
+
+    private void drawMetricRow(GuiGraphics g, Font font, int x, int y, int w, String label, String val, int valColor) {
+        g.drawString(font, label, x, y, LunyiPlannerPalette.TEXT_MUTED, false);
+        String shown = LunyiPlannerPalette.ellipsize(font, val, Math.max(24, w - font.width(label) - 6));
+        g.drawString(font, shown, x + w - font.width(shown), y, valColor, false);
+    }
+
+    private void drawActionBtn(GuiGraphics g, Font font, int x, int y, int w, String label,
+                               int mouseX, int mouseY, Runnable action) {
+        boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, x, y, w, 18);
+        LunyiPlannerPalette.drawSoftButton(g, font, x, y, w, 18, label, hover, false, true);
+        buttons.add(new Btn(x, y, w, 18, action));
+    }
+
+    private static List<String> wrapLines(Font font, @Nullable String text, int maxW) {
+        if (text == null || text.isBlank() || maxW < 20) return List.of();
+        List<String> lines = new ArrayList<>();
+        String rem = text.trim();
+        while (!rem.isEmpty() && lines.size() < 6) {
+            String part = font.plainSubstrByWidth(rem, maxW);
+            if (part.isEmpty()) break;
+            lines.add(part);
+            rem = rem.substring(part.length()).trim();
+        }
+        return lines;
+    }
+
+    public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
+        if (node == null || button != 0 || !LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) {
+            return false;
+        }
+        for (Btn b : headerBtns) {
+            if (LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
+                b.action().run();
+                return true;
+            }
+        }
+        for (Btn b : buttons) {
+            if (LunyiPlannerPalette.inRect(mx, my, b.x(), b.y(), b.w(), b.h())) {
+                b.action().run();
+                return true;
+            }
+        }
+        return true; // 消费抽屉内点击避免穿透到后面画布
+    }
+
+    public boolean mouseScrolled(double mx, double my, double dy, int x, int y, int w, int h) {
+        if (node == null || dy == 0 || !LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return false;
+        int bodyH = Math.max(20, h - 22);
+        if (contentHeight <= bodyH) return true;
+        scrollY = Math.clamp(scrollY - (int) (dy * 16), 0, contentHeight - bodyH);
+        return true;
+    }
+}

@@ -974,5 +974,21 @@
   "item.ae2_lunyi.yhaa233_wheelchair_doll.tooltip.slots": "Active in inventory, head armor slot, or Curios slots; spins when worn or placed",
   "message.ae2_lunyi.yhaa233_doll.gift": "Received author plushie [yhaa233]! Wear it on your head, in Curios, or place it down.",
   "message.ae2_lunyi.yhaa233_doll.spin_on": "yhaa233 · Rotation: ON",
-  "message.ae2_lunyi.yhaa233_doll.spin_off": "yhaa233 · Rotation: OFF"
+  "message.ae2_lunyi.yhaa233_doll.spin_off": "yhaa233 · Rotation: OFF",
+  "block.ae2_lunyi.armillary_keystone": "Solar Armillary Keystone",
+  "block.ae2_lunyi.armillary_amber_vault": "Amber Lattice Vault",
+  "block.ae2_lunyi.armillary_gyro_drum": "Rose-Copper Gyro Core",
+  "block.ae2_lunyi.armillary_corona_beacon": "Corona Spire Node",
+  "block.ae2_lunyi.armillary_solar_truss": "Solar Orbit Truss",
+  "block.ae2_lunyi.armillary_wing_plating": "Ivory-Copper Wing Plating",
+  "item.ae2_lunyi.armillary_builder": "Solar Armillary Builder",
+  "item.ae2_lunyi.armillary_builder.size": "Solar Armillary · 6,270 blocks · 49 × 59 × 49 (4-way symmetric)",
+  "item.ae2_lunyi.armillary_builder.use": "Right-click ground to build; forms automatically into animated 3D showcase",
+  "item.ae2_lunyi.armillary_builder.showcase": "Display-only showcase multiblock (decorative, no machine function)",
+  "message.ae2_lunyi.builder.armillary_missing": "Solar Armillary blueprint is missing; please check mod assets",
+  "message.ae2_lunyi.builder.armillary_complete": "The Solar Armillary here is already complete",
+  "message.ae2_lunyi.builder.armillary_placed": "Solar Armillary built · placed %s blocks",
+  "jei.ae2_lunyi.multiblock.solar_armillary": "Solar Armillary (Showcase)",
+  "jei.ae2_lunyi.multiblock.showcase_only": "Display Structure",
+  "gui.ae2_lunyi.planner.title": "Lunyi Planner"
 }

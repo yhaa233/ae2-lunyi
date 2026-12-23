@@ -278,10 +278,44 @@ class AstralStargateResearchTest {
         assertEquals(26, prismMats.size());
         assertEquals(37439, prismMats.stream().mapToInt(BuilderPlan.MaterialRequirement::count).sum());
 
+        var armillaryPlan = BuilderPlan.armillary(Direction.NORTH);
+        assertNotNull(armillaryPlan);
+        var armillaryMats = armillaryPlan.materials();
+        assertEquals(22, armillaryMats.size());
+        assertEquals(6270, armillaryMats.stream().mapToInt(BuilderPlan.MaterialRequirement::count).sum());
+
+        // 回归验证：4 个朝向的曜轮浑仪主枢位置与 originFor 精确反推一致，且轮椅核心 FORMED=true 与铜灯状态变化不影响成型匹配
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            var dirPlan = BuilderPlan.armillary(dir);
+            assertNotNull(dirPlan);
+            BlockPos fakeOrigin = new BlockPos(100, 64, -200);
+            BlockPos expectedKeystone = fakeOrigin.relative(dir, ArmillaryKeystoneBlock.FRONT_OFFSET)
+                    .above(ArmillaryKeystoneBlock.KEYSTONE_Y);
+            assertEquals(fakeOrigin, ArmillaryKeystoneBlock.originFor(expectedKeystone, dir));
+            boolean foundKeystone = false;
+            for (var cell : dirPlan.blocks()) {
+                if (cell.state().getBlock() instanceof ArmillaryKeystoneBlock) {
+                    foundKeystone = true;
+                    assertEquals(expectedKeystone, fakeOrigin.offset(cell.offset()));
+                    assertEquals(dir, cell.state().getValue(ArmillaryKeystoneBlock.FACING));
+                }
+            }
+            assertTrue(foundKeystone, "Keystone must exist in plan for facing " + dir);
+        }
+        var cpuPlain = ModBlocks.WHEELCHAIR_CPU.get().defaultBlockState();
+        var cpuFormed = cpuPlain.setValue(appeng.block.crafting.AbstractCraftingUnitBlock.FORMED, true);
+        assertTrue(BuilderPlan.same(cpuFormed, cpuPlain), "WheelchairCpuBlock FORMED=true must match blueprint");
+        var bulbLit = net.minecraft.world.level.block.Blocks.COPPER_BULB.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.CopperBulbBlock.LIT, true);
+        var bulbUnlit = net.minecraft.world.level.block.Blocks.COPPER_BULB.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.CopperBulbBlock.LIT, false);
+        assertTrue(BuilderPlan.same(bulbUnlit, bulbLit), "Copper bulb state toggle must match blueprint");
+
         var mbRecipes = MultiblockStructureJeiCategory.buildRecipes();
-        assertEquals(2, mbRecipes.size());
+        assertEquals(3, mbRecipes.size());
         assertFalse(mbRecipes.get(0).prism());
         assertTrue(mbRecipes.get(1).prism());
+        assertEquals(MultiblockStructureJeiCategory.ARMILLARY_ID, mbRecipes.get(2).id());
 
         var cacheRecipes = PrismCacheJeiCategory.buildRecipes();
         assertEquals(2, cacheRecipes.size());

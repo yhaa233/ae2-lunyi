@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "ae2_lunyi:block/armillary_corona_beacon_top",
+    "side": "ae2_lunyi:block/armillary_corona_beacon"
+  }
+}

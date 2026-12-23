@@ -257,6 +257,44 @@ public final class MeInfiniteCellBridge {
         }
 
         /**
+         * 在服务端主线程上对规划可能访问的物品键预拍摄不可变、线程安全的精确库存快照，
+         * 供异步规划线程（如 {@code Lunyi-Planner-Worker}）只读查询，彻底避免本模组银河之心
+         * （{@link InfiniteStorageCell}）及其他整合包中的主线程受限存储/外部总线在异步线程返回 0 或抛出并发异常。
+         */
+        public com.dianzhong.lunyi.compat.ae2.planner.CraftPlanner2.HugeStockView snapshotHugeStock(
+                java.util.Collection<AEKey> probeKeys
+        ) {
+            Map<AEKey, HugeCount> finiteSnap = new java.util.HashMap<>(Math.max(16, probeKeys.size() * 2));
+            Set<AEKey> infiniteSnap = new java.util.HashSet<>();
+            for (AEKey key : probeKeys) {
+                if (key == null || infiniteSnap.contains(key) || finiteSnap.containsKey(key)) {
+                    continue;
+                }
+                HugeCount amt = queryHugeStock(key);
+                if (amt == null) {
+                    infiniteSnap.add(key);
+                } else {
+                    finiteSnap.put(key, amt.signum() > 0 ? amt : HugeCount.ZERO);
+                }
+            }
+            // 对可能超出预枚举集合的键，额外在主线程保存一份 getAvailableStacks 只读兜底快照。
+            KeyCounter fallbackAvailable = new KeyCounter();
+            try {
+                storage.getAvailableStacks(fallbackAvailable);
+            } catch (Throwable ignored) {
+            }
+            return key -> {
+                if (key == null) return HugeCount.ZERO;
+                if (infiniteSnap.contains(key)) return null;
+                HugeCount known = finiteSnap.get(key);
+                if (known != null) return known;
+                if (isInfiniteSupply(key)) return null;
+                long avail = fallbackAvailable.get(key);
+                return avail > 0L ? HugeCount.of(avail) : HugeCount.ZERO;
+            };
+        }
+
+        /**
          * 事务性提取任意无上限 {@link HugeCount} 数量。
          */
         public HugeCount extractHuge(AEKey key, HugeCount need) {

@@ -73,6 +73,158 @@ public final class CraftPlanner2 {
 
     // -----------------------------------------------------------------------
 
+    public record PlanHugeWithTreeResult(HugeCraftPlan plan, CraftTreeSnapshot snapshot) {}
+
+    public record MaxCraftableEstimate(HugeCount amount, boolean unlimited) {}
+
+    /**
+     * 使用无上限 {@link HugeCount} 符号引擎执行完整规划并构建客户端合成树快照（{@link CraftTreeSnapshot}）。
+     * 彻底无视 {@code long} 与 {@code BigInteger} 上限，原生支持 {@code 1e10000}、{@code 1e100000000} 等任意超大订单。
+     */
+    public static PlanHugeWithTreeResult planHugeWithTree(
+            long planId,
+            GenericStack target,
+            HugeCount requestedAmount,
+            HugeCount netCraftAmount,
+            StockView stock,
+            PatternIndex index,
+            Level level,
+            int nodeLimit,
+            boolean externalFallbackSuggested,
+            String hostLabel,
+            List<CraftTreeSnapshot.CpuOption> cpuOptions
+    ) {
+        long t0 = System.nanoTime();
+        HugeCount effectiveNet = netCraftAmount == null || netCraftAmount.signum() <= 0
+                ? HugeCount.ONE : netCraftAmount;
+        try {
+            CraftGraph.BuildResult graph = CraftGraph.build(
+                    target.what(), index, RecipeValidator.Check.OK, level, nodeLimit);
+            HugeStockCache cache = new HugeStockCache(stock);
+            HugeCraftPlan plan = calculateHugeQuantities(target, effectiveNet, cache, graph);
+            HugeCount maxCraftable = HugeCount.ZERO;
+            if (!plan.success() && plan.errors().isEmpty() && !plan.missing().isEmpty()
+                    && effectiveNet.compareTo(HugeCount.ONE) > 0) {
+                maxCraftable = estimateMaxCraftableHugeUpTo(target, effectiveNet, cache, graph);
+            }
+            long micros = Math.max(1L, (System.nanoTime() - t0) / 1000L);
+            CraftTreeSnapshot snapshot = CraftTreeBuilder.buildHuge(
+                    planId, target, requestedAmount, effectiveNet, maxCraftable, micros,
+                    externalFallbackSuggested, hostLabel, graph, plan, stock, cpuOptions);
+            return new PlanHugeWithTreeResult(plan, snapshot);
+        } catch (CraftGraph.TooComplexException e) {
+            var err = new CraftPlan.PlanError(target.what(), e.getMessage());
+            HugeCraftPlan fail = HugeCraftPlan.failure(target, effectiveNet, List.of(), List.of(err), false);
+            long micros = Math.max(1L, (System.nanoTime() - t0) / 1000L);
+            CraftTreeSnapshot snap = new CraftTreeSnapshot(
+                    planId, target.what(), requestedAmount, effectiveNet, HugeCount.ZERO, HugeCount.ONE,
+                    micros, false, false, externalFallbackSuggested, 0, hostLabel,
+                    List.of(new CraftTreeSnapshot.TreeNode(0, target.what(), CraftTreeSnapshot.NodeStatus.ERROR,
+                            effectiveNet, HugeCount.ZERO, HugeCount.ZERO, HugeCount.ZERO, HugeCount.ZERO,
+                            HugeCount.ZERO, 1L, hostLabel, "规划异常", "ERROR",
+                            PlannerDiagnostics.humanizeReason(e.getMessage()))),
+                    List.of(), List.of(), List.of(), List.copyOf(cpuOptions));
+            return new PlanHugeWithTreeResult(fail, snap);
+        } catch (ArithmeticException | IllegalArgumentException e) {
+            var err = new CraftPlan.PlanError(target.what(), "quantity overflow");
+            HugeCraftPlan fail = HugeCraftPlan.failure(target, effectiveNet, List.of(), List.of(err), false);
+            long micros = Math.max(1L, (System.nanoTime() - t0) / 1000L);
+            CraftTreeSnapshot snap = new CraftTreeSnapshot(
+                    planId, target.what(), requestedAmount, effectiveNet, HugeCount.ZERO, HugeCount.ONE,
+                    micros, false, false, externalFallbackSuggested, 0, hostLabel,
+                    List.of(new CraftTreeSnapshot.TreeNode(0, target.what(), CraftTreeSnapshot.NodeStatus.ERROR,
+                            effectiveNet, HugeCount.ZERO, HugeCount.ZERO, HugeCount.ZERO, HugeCount.ZERO,
+                            HugeCount.ZERO, 1L, hostLabel, "数量异常", "OVERFLOW",
+                            PlannerDiagnostics.humanizeReason("quantity overflow"))),
+                    List.of(), List.of(), List.of(), List.copyOf(cpuOptions));
+            return new PlanHugeWithTreeResult(fail, snap);
+        }
+    }
+
+    /**
+     * 使用无上限符号引擎快速估算当前库存下的最大可造数量；
+     * 若所有基础原料均由无限元件供应（{@code 1e1000} 亦可成功），自动标记为 {@code unlimited = true}。
+     */
+    public static MaxCraftableEstimate estimateMaxCraftableHuge(
+            GenericStack target,
+            StockView stock,
+            PatternIndex index,
+            Level level
+    ) {
+        if (target == null || target.what() == null || index == null || !index.containsOutput(target.what())) {
+            return new MaxCraftableEstimate(HugeCount.ZERO, false);
+        }
+        try {
+            CraftGraph.BuildResult graph = CraftGraph.build(
+                    target.what(), index, RecipeValidator.Check.OK, level, DEFAULT_NODE_LIMIT);
+            HugeStockCache cache = new HugeStockCache(stock);
+            HugeCraftPlan one = calculateHugeQuantities(target, HugeCount.ONE, cache, graph);
+            if (!one.success()) {
+                return new MaxCraftableEstimate(HugeCount.ZERO, false);
+            }
+            HugeCount probeInfinite = HugeCount.powerOfTen(1000L);
+            HugeCraftPlan infPlan = calculateHugeQuantities(target, probeInfinite, cache, graph);
+            if (infPlan.success() && infPlan.baseNeeds().isEmpty()) {
+                return new MaxCraftableEstimate(HugeCount.ZERO, true);
+            }
+            HugeCount lo = HugeCount.ONE;
+            HugeCount hi = HugeCount.ONE;
+            for (int p = 1; p <= 1024; p *= 2) {
+                HugeCount cand = HugeCount.powerOfTen(p);
+                HugeCraftPlan res = calculateHugeQuantities(target, cand, cache, graph);
+                if (res.success()) {
+                    lo = cand;
+                    hi = cand;
+                } else {
+                    hi = cand;
+                    break;
+                }
+            }
+            if (lo.equals(hi)) {
+                return new MaxCraftableEstimate(lo, true);
+            }
+            return new MaxCraftableEstimate(binarySearchHugeBetween(target, lo, hi, cache, graph), false);
+        } catch (RuntimeException e) {
+            return new MaxCraftableEstimate(HugeCount.ZERO, false);
+        }
+    }
+
+    private static HugeCount estimateMaxCraftableHugeUpTo(
+            GenericStack target,
+            HugeCount upperExclusive,
+            HugeStockCache cache,
+            CraftGraph.BuildResult graph
+    ) {
+        HugeCraftPlan one = calculateHugeQuantities(target, HugeCount.ONE, cache, graph);
+        if (!one.success()) {
+            return HugeCount.ZERO;
+        }
+        return binarySearchHugeBetween(target, HugeCount.ONE, upperExclusive, cache, graph);
+    }
+
+    private static HugeCount binarySearchHugeBetween(
+            GenericStack target,
+            HugeCount loSuccess,
+            HugeCount hiFail,
+            HugeStockCache cache,
+            CraftGraph.BuildResult graph
+    ) {
+        HugeCount lo = loSuccess;
+        HugeCount hi = hiFail.subtract(1L);
+        int guard = 0;
+        while (lo.compareTo(hi) < 0 && guard++ < 64) {
+            HugeCount mid = lo.add(hi).add(1L).divideFloor(2L);
+            if (mid.compareTo(lo) <= 0) break;
+            HugeCraftPlan p = calculateHugeQuantities(target, mid, cache, graph);
+            if (p.success()) {
+                lo = mid;
+            } else {
+                hi = mid.subtract(1L);
+            }
+        }
+        return lo;
+    }
+
     public static CraftPlan plan(
             GenericStack target,
             long amount,
@@ -552,7 +704,7 @@ public final class CraftPlanner2 {
     }
 
     // -----------------------------------------------------------------------
-    // Multi-step amplifying cycle solver: v_0 <- v_1 <- ... <- v_{k-1} <- v_0
+    // General multi-step / multi-branch amplifying SCC solver (BigInteger)
     // -----------------------------------------------------------------------
 
     private static void solveAmplifyingCycle(
@@ -575,221 +727,206 @@ public final class CraftPlanner2 {
             List<CraftPlan.Step> steps
     ) {
         List<AEKey> members = cg.members();
-        int k = members.size();
+        CycleMatrix mat = cg.matrix();
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        Set<AEKey> memberSet = new HashSet<>(members);
+
         CraftGraph.Node[] cNodes = new CraftGraph.Node[k];
         int[] cNodeIdx = new int[k];
-        BigInteger[] in = new BigInteger[k];
-        BigInteger[] out = new BigInteger[k];
         BigInteger[] grossD = new BigInteger[k];
         BigInteger[] fromSurplus = new BigInteger[k];
         BigInteger[] fromStock = new BigInteger[k];
         BigInteger[] remD = new BigInteger[k];
         boolean anyDemand = false;
 
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            int idx = indexByItem.get(m);
-            cNodeIdx[j] = idx;
-            cNodes[j] = allNodes.get(idx);
-            in[j] = BigInteger.valueOf(cg.cycleIn()[j]);
-            out[j] = BigInteger.valueOf(cg.cycleOut()[j]);
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            int idx = indexByItem.get(item);
+            cNodeIdx[i] = idx;
+            cNodes[i] = allNodes.get(idx);
 
-            BigInteger d = required.getOrDefault(m, BigInteger.ZERO);
-            BigInteger cycRet = cyclicReturns.getOrDefault(m, BigInteger.ZERO);
+            BigInteger d = required.getOrDefault(item, BigInteger.ZERO);
+            BigInteger cycRet = cyclicReturns.getOrDefault(item, BigInteger.ZERO);
             if (cycRet.signum() > 0) {
-                addTo(surplusPool, m, cycRet);
+                addTo(surplusPool, item, cycRet);
             }
-            grossD[j] = d;
-            fromSurplus[j] = BigInteger.ZERO;
-            fromStock[j] = BigInteger.ZERO;
+            grossD[i] = d;
+            fromSurplus[i] = BigInteger.ZERO;
+            fromStock[i] = BigInteger.ZERO;
 
             if (d.signum() > 0) {
-                BigInteger availSurplus = surplusPool.getOrDefault(m, BigInteger.ZERO);
+                BigInteger availSurplus = surplusPool.getOrDefault(item, BigInteger.ZERO);
                 BigInteger fs = d.min(availSurplus);
                 if (fs.signum() > 0) {
-                    surplusPool.put(m, availSurplus.subtract(fs));
-                    fromSurplus[j] = fs;
+                    surplusPool.put(item, availSurplus.subtract(fs));
+                    fromSurplus[i] = fs;
                     d = d.subtract(fs);
                 }
-                if (d.signum() > 0 && !m.equals(targetKey)) {
-                    if (stock.isInfinite(m)) {
-                        fromStock[j] = d;
+                if (d.signum() > 0 && !item.equals(targetKey)) {
+                    if (stock.isInfinite(item)) {
+                        fromStock[i] = d;
                         d = BigInteger.ZERO;
-                        infiniteNeeds.add(m);
-                        addTo(baseNeeds, m, fromStock[j]);
+                        infiniteNeeds.add(item);
+                        addTo(baseNeeds, item, fromStock[i]);
                     } else {
-                        BigInteger st = stock.finite(m);
+                        BigInteger st = stock.finite(item);
                         BigInteger taken = d.min(st);
                         if (taken.signum() > 0) {
-                            fromStock[j] = taken;
+                            fromStock[i] = taken;
                             d = d.subtract(taken);
-                            addTo(baseNeeds, m, taken);
+                            addTo(baseNeeds, item, taken);
                         }
                     }
                 }
-                BigInteger init = fromSurplus[j].add(fromStock[j]);
+                BigInteger init = fromSurplus[i].add(fromStock[i]);
                 if (init.signum() > 0) {
-                    initialSupplied.put(m, init);
+                    initialSupplied.put(item, init);
                 }
             }
-            remD[j] = d;
+            remD[i] = d;
             if (d.signum() > 0) anyDemand = true;
         }
 
         if (!anyDemand) {
-            for (int j = 0; j < k; j++) {
-                if (fromStock[j].signum() > 0) {
-                    steps.add(new CraftPlan.Step(members.get(j), 0L, CraftPlan.clampToLong(fromStock[j]),
-                            cNodes[j].pattern().getClass().getSimpleName()));
+            for (int i = 0; i < k; i++) {
+                if (fromStock[i].signum() > 0) {
+                    steps.add(new CraftPlan.Step(members.get(i), 0L, CraftPlan.clampToLong(fromStock[i]),
+                            cNodes[i].pattern().getClass().getSimpleName()));
                 }
             }
             return;
         }
 
-        // Compute minimal balanced macro-round u[0..k-1] with exact balance on v_1..v_{k-1}
-        // and strictly positive net gain net0 = u[0]*out[0] - u[k-1]*in[k-1] > 0.
-        BigInteger[] u = new BigInteger[k];
-        u[0] = BigInteger.ONE;
-        for (int j = 0; j < k - 1; j++) {
-            BigInteger needNext = u[j].multiply(in[j]);
-            BigInteger gcd = needNext.gcd(out[j + 1]);
-            BigInteger scale = out[j + 1].divide(gcd);
-            if (!scale.equals(BigInteger.ONE)) {
-                for (int p = 0; p <= j; p++) {
-                    u[p] = u[p].multiply(scale);
-                }
-                needNext = u[j].multiply(in[j]);
-            }
-            u[j + 1] = needNext.divide(out[j + 1]);
-        }
-        BigInteger net0 = u[0].multiply(out[0]).subtract(u[k - 1].multiply(in[k - 1]));
+        // Compute exact minimum pattern craft counts c[0..m-1] satisfying M * c >= remD.
+        BigInteger[] c = solveCycleCraftCountsBig(mat, remD);
 
-        // Compute exact minimum craft counts c[0..k-1] satisfying net[j] >= remD[j] for all j.
-        BigInteger[] c = new BigInteger[k];
-        c[0] = remD[0].signum() > 0 ? ceilDiv(remD[0], out[0]) : BigInteger.ZERO;
-        for (int j = 1; j < k; j++) {
-            BigInteger needJ = remD[j].add(c[j - 1].multiply(in[j - 1]));
-            c[j] = needJ.signum() > 0 ? ceilDiv(needJ, out[j]) : BigInteger.ZERO;
-        }
-        BigInteger deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-        if (deficit.signum() > 0) {
-            BigInteger twoNet0 = net0.shiftLeft(1);
-            if (deficit.compareTo(twoNet0) > 0) {
-                BigInteger fastRounds = deficit.divide(net0).subtract(BigInteger.ONE);
-                for (int j = 0; j < k; j++) {
-                    c[j] = c[j].add(fastRounds.multiply(u[j]));
-                }
-                deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-            }
-            while (deficit.signum() > 0) {
-                BigInteger add0 = ceilDiv(deficit, out[0]);
-                c[0] = c[0].add(add0);
-                for (int j = 1; j < k; j++) {
-                    BigInteger needJ = remD[j].add(c[j - 1].multiply(in[j - 1]));
-                    c[j] = needJ.signum() > 0 ? ceilDiv(needJ, out[j]) : BigInteger.ZERO;
-                }
-                deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-            }
-        }
-
-        // Simulate execution to compute minimal borrowed working-capital seed (and/or seed recipe crafts).
+        // Simulate execution to compute minimal borrowed working capital / seed recipe crafts.
         BigInteger[] inv = new BigInteger[k];
-        BigInteger[] remC = new BigInteger[k];
+        BigInteger[] remC = new BigInteger[m];
         BigInteger[] borrowed = new BigInteger[k];
         BigInteger[] seedCrafts = new BigInteger[k];
         BigInteger[] extraStock = new BigInteger[k];
         boolean[] infiniteMember = new boolean[k];
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            inv[j] = fromSurplus[j].add(fromStock[j]);
-            remC[j] = c[j];
-            borrowed[j] = BigInteger.ZERO;
-            seedCrafts[j] = BigInteger.ZERO;
-            infiniteMember[j] = stock.isInfinite(m);
-            extraStock[j] = infiniteMember[j]
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            inv[i] = fromSurplus[i].add(fromStock[i]);
+            borrowed[i] = BigInteger.ZERO;
+            seedCrafts[i] = BigInteger.ZERO;
+            infiniteMember[i] = stock.isInfinite(item);
+            extraStock[i] = infiniteMember[i]
                     ? null
-                    : stock.finite(m).subtract(fromStock[j]).max(BigInteger.ZERO);
+                    : stock.finite(item).subtract(fromStock[i]).max(BigInteger.ZERO);
         }
+        System.arraycopy(c, 0, remC, 0, m);
 
-        BigInteger macroSeed0 = u[k - 1].multiply(in[k - 1]);
-
+        BigInteger[] activeRound = null;
+        int safetyGuard = 0;
         while (true) {
-            // Drain all ready crafts in round-robin; O(log N) due to geometric growth + O(1) macro jump.
-            boolean progressed = true;
-            while (progressed) {
-                progressed = false;
-                // O(1) macro-round fast-forward once inv[0] can fire a full amplifying macro-round!
-                if (inv[0].compareTo(macroSeed0) >= 0) {
-                    BigInteger batch = null;
-                    for (int j = 0; j < k; j++) {
-                        BigInteger byJ = remC[j].divide(u[j]);
-                        batch = batch == null ? byJ : batch.min(byJ);
-                    }
-                    if (batch != null && batch.signum() > 0) {
-                        for (int j = 0; j < k; j++) {
-                            remC[j] = remC[j].subtract(batch.multiply(u[j]));
+            if (activeRound == null || allZeroBig(activeRound)) {
+                // 1. O(1) macro-round fast-forward whenever inv can execute a balanced amplifying macro-round.
+                boolean ff;
+                do {
+                    ff = false;
+                    for (int r : mat.macroOrder) {
+                        BigInteger[] u = mat.macroU[r];
+                        BigInteger batch = null;
+                        for (int p = 0; p < m; p++) {
+                            if (u[p].signum() <= 0) continue;
+                            BigInteger byP = remC[p].divide(u[p]);
+                            batch = batch == null ? byP : batch.min(byP);
                         }
-                        inv[0] = inv[0].add(batch.multiply(net0));
-                        progressed = true;
+                        if (batch != null && batch.signum() > 0 && canExecuteRoundBig(inv, u, mat)) {
+                            for (int p = 0; p < m; p++) {
+                                if (u[p].signum() > 0) {
+                                    remC[p] = remC[p].subtract(batch.multiply(u[p]));
+                                }
+                            }
+                            for (int i = 0; i < k; i++) {
+                                if (mat.macroNet[r][i].signum() > 0) {
+                                    inv[i] = inv[i].add(batch.multiply(mat.macroNet[r][i]));
+                                }
+                            }
+                            ff = true;
+                        }
                     }
-                }
-                for (int j = k - 1; j >= 0; j--) {
-                    if (remC[j].signum() <= 0) continue;
-                    int nextIdx = (j + 1) % k;
-                    BigInteger firable = remC[j].min(inv[nextIdx].divide(in[j]));
-                    if (firable.signum() > 0) {
-                        remC[j] = remC[j].subtract(firable);
-                        inv[nextIdx] = inv[nextIdx].subtract(firable.multiply(in[j]));
-                        inv[j] = inv[j].add(firable.multiply(out[j]));
-                        progressed = true;
-                    }
-                }
+                } while (ff);
+
+                if (allZeroBig(remC)) break;
+
+                // 2. Focus on 1 bounded macro-round (or tail remC) and persist it until completed.
+                activeRound = pickActiveRoundBig(remC, mat);
             }
 
-            boolean allDone = true;
-            for (int j = 0; j < k; j++) {
-                if (remC[j].signum() > 0) {
-                    allDone = false;
-                    break;
-                }
-            }
-            if (allDone) break;
+            BigInteger[] roundRem = activeRound;
 
-            // Stalled: choose best member s = (j+1)%k needed to unblock an active craft j.
+            // 3. Safe reservation drain (never steals an input needed by another deficit pattern in roundRem).
+            if (drainSafeBig(inv, roundRem, remC, mat, false)) {
+                continue;
+            }
+
+            if (allZeroBig(roundRem)) continue;
+            if (allZeroBig(remC)) break;
+
+            // 4. Stalled: select best stock borrow or seed recipe craft to unblock a pattern in roundRem.
             int fullStockChoice = -1;
             BigInteger fullStockNeed = null;
+            BigInteger fullStockOneNeed = null;
+            boolean fullStockDirect = false;
             int partialStockChoice = -1;
             BigInteger partialStockNeed = null;
             int seedRecipeChoice = -1;
             BigInteger seedRecipeNeed = null;
-            int fallbackMissingChoice = -1;
-            BigInteger fallbackMissingNeed = null;
 
-            for (int j = 0; j < k; j++) {
-                if (remC[j].signum() <= 0) continue;
-                int s = (j + 1) % k;
-                BigInteger need = in[j].subtract(inv[s]);
-                if (need.signum() <= 0) continue;
+            long[] deficitReserve = computeDeficitOneCraftReserveBig(inv, roundRem, mat);
 
-                if (fallbackMissingChoice < 0 || s == 0) {
-                    fallbackMissingChoice = s;
-                    fallbackMissingNeed = need;
-                }
-                if (infiniteMember[s] || extraStock[s].compareTo(need) >= 0) {
-                    if (fullStockChoice < 0 || s == 0 || need.compareTo(fullStockNeed) < 0) {
-                        fullStockChoice = s;
-                        fullStockNeed = need;
-                    }
-                } else if (extraStock[s].signum() > 0) {
-                    if (partialStockChoice < 0 || s == 0) {
-                        partialStockChoice = s;
-                        partialStockNeed = need;
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                int missingInputsForP = 0;
+                int singleMissingItem = -1;
+                for (int s = 0; s < k; s++) {
+                    long cons = mat.consume[s][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = deficitReserve[s] - (hasDeficitBig(p, inv, roundRem, mat) ? cons : 0L);
+                    BigInteger reqS = BigInteger.valueOf(Math.max(cons, otherRes + cons));
+                    if (inv[s].compareTo(reqS) < 0) {
+                        missingInputsForP++;
+                        singleMissingItem = s;
                     }
                 }
-                if (cNodes[s].seedRecipe() != null) {
-                    if (seedRecipeChoice < 0 || s == 0 || need.compareTo(seedRecipeNeed) < 0) {
-                        seedRecipeChoice = s;
-                        seedRecipeNeed = need;
+                BigInteger batchCraftsP = computeUnblockCraftsBig(p, inv, roundRem, mat);
+                for (int s = 0; s < k; s++) {
+                    long cons = mat.consume[s][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = deficitReserve[s] - (hasDeficitBig(p, inv, roundRem, mat) ? cons : 0L);
+                    BigInteger oneCraftReq = BigInteger.valueOf(Math.max(cons, otherRes + cons));
+                    if (inv[s].compareTo(oneCraftReq) >= 0) continue;
+                    BigInteger oneNeed = oneCraftReq.subtract(inv[s]);
+                    BigInteger multiReq = BigInteger.valueOf(otherRes).add(batchCraftsP.multiply(BigInteger.valueOf(cons)));
+                    BigInteger batchNeed = multiReq.subtract(inv[s]).max(oneNeed);
+                    boolean direct = (missingInputsForP == 1 && singleMissingItem == s);
+
+                    if (infiniteMember[s] || extraStock[s].compareTo(oneNeed) >= 0) {
+                        BigInteger take = infiniteMember[s] ? batchNeed : batchNeed.min(extraStock[s]);
+                        if (fullStockChoice < 0
+                                || (direct && !fullStockDirect)
+                                || (direct == fullStockDirect && oneNeed.compareTo(fullStockOneNeed) < 0)) {
+                            fullStockChoice = s;
+                            fullStockNeed = take;
+                            fullStockOneNeed = oneNeed;
+                            fullStockDirect = direct;
+                        }
+                    } else if (extraStock[s].signum() > 0) {
+                        if (partialStockChoice < 0 || s == 0) {
+                            partialStockChoice = s;
+                            partialStockNeed = oneNeed;
+                        }
+                    }
+                    if (cNodes[s].seedRecipe() != null) {
+                        if (seedRecipeChoice < 0 || s == 0 || oneNeed.compareTo(seedRecipeNeed) < 0) {
+                            seedRecipeChoice = s;
+                            seedRecipeNeed = oneNeed;
+                        }
                     }
                 }
             }
@@ -816,55 +953,81 @@ public final class CraftPlanner2 {
                 BigInteger sc = ceilDiv(seedRecipeNeed, seedYield);
                 seedCrafts[s] = seedCrafts[s].add(sc);
                 inv[s] = inv[s].add(sc.multiply(seedYield));
+            } else if (drainSafeBig(inv, roundRem, remC, mat, true)) {
+                // Non-safe 1-craft fallback when no stock/seed exists (resolves mutual reservation).
+                continue;
             } else {
-                int s = fallbackMissingChoice >= 0 ? fallbackMissingChoice : 0;
-                BigInteger shortBy = fallbackMissingNeed != null ? fallbackMissingNeed : in[k - 1];
+                // Truly unbootstrappable: compute accurate missing seed member & shortfall.
+                MissingSeedBig ms = computeMissingSeedBig(inv, roundRem, mat, members, targetKey);
+                int s = ms.memberIndex;
                 BigInteger have = fromStock[s].add(borrowed[s]);
-                BigInteger need = have.add(shortBy);
+                BigInteger need = have.add(ms.shortfall);
                 missing.add(new CraftPlan.Missing(members.get(s),
                         CraftPlan.clampToLong(need), CraftPlan.clampToLong(have)));
                 return;
             }
+
+            if (++safetyGuard > 250_000) {
+                MissingSeedBig ms = computeMissingSeedBig(inv, roundRem, mat, members, targetKey);
+                int s = ms.memberIndex;
+                BigInteger have = fromStock[s].add(borrowed[s]);
+                missing.add(new CraftPlan.Missing(members.get(s),
+                        CraftPlan.clampToLong(have.add(ms.shortfall)), CraftPlan.clampToLong(have)));
+                return;
+            }
         }
 
-        // Commit borrowed seeds, seed-recipe crafts, cycle crafts, external inputs, side outputs, and surplus.
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            CraftGraph.Node n = cNodes[j];
-            Set<AEKey> nodeDeps = deps.get(cNodeIdx[j]);
+        // Commit borrowed seeds, seed-recipe crafts, cycle pattern crafts, external inputs/outputs, and surplus.
+        for (int p = 0; p < m; p++) {
+            if (c[p].signum() <= 0) continue;
+            IPatternDetails pat = cg.patterns().get(p);
+            int repIdx = mat.bindingRow[p];
+            CraftGraph.Node repNode = cNodes[repIdx];
+            Set<AEKey> nodeDeps = deps.get(cNodeIdx[repIdx]);
 
-            if (borrowed[j].signum() > 0) {
-                addTo(baseNeeds, m, borrowed[j]);
+            addTo(patternCrafts, pat, c[p]);
+            for (int itemIdx : mat.itemsOfPattern[p]) {
+                addTo(craftCounts, members.get(itemIdx), c[p]);
             }
-            if (seedCrafts[j].signum() > 0 && n.seedRecipe() != null) {
+            repNode.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
+
+            for (CraftGraph.InputEdge edge : repNode.inputs()) {
+                if (memberSet.contains(edge.item())) continue;
+                addTo(required, edge.item(), c[p].multiply(BigInteger.valueOf(edge.amountPerCraft())));
+            }
+            for (CraftGraph.InputEdge edge : repNode.cycleBackEdges()) {
+                if (memberSet.contains(edge.item())) continue;
+                addTo(required, edge.item(), c[p].multiply(BigInteger.valueOf(edge.amountPerCraft())));
+            }
+            for (Map.Entry<AEKey, Long> outE : repNode.sideOutputs().entrySet()) {
+                if (memberSet.contains(outE.getKey())) continue; // internal SCC byproduct already credited in inv
+                BigInteger outAmt = BigInteger.valueOf(outE.getValue()).multiply(c[p]);
+                if (nodeDeps.contains(outE.getKey())) {
+                    addTo(cyclicReturns, outE.getKey(), outAmt);
+                } else {
+                    addTo(surplusPool, outE.getKey(), outAmt);
+                }
+            }
+        }
+
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            CraftGraph.Node n = cNodes[i];
+            Set<AEKey> nodeDeps = deps.get(cNodeIdx[i]);
+
+            if (borrowed[i].signum() > 0) {
+                addTo(baseNeeds, item, borrowed[i]);
+            }
+            if (seedCrafts[i].signum() > 0 && n.seedRecipe() != null) {
                 CraftGraph.SeedRecipe seed = n.seedRecipe();
-                addTo(craftCounts, m, seedCrafts[j]);
-                addTo(patternCrafts, seed.pattern(), seedCrafts[j]);
+                addTo(craftCounts, item, seedCrafts[i]);
+                addTo(patternCrafts, seed.pattern(), seedCrafts[i]);
                 seed.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
                 for (CraftGraph.InputEdge edge : seed.inputs()) {
-                    addTo(required, edge.item(), seedCrafts[j].multiply(BigInteger.valueOf(edge.amountPerCraft())));
+                    addTo(required, edge.item(), seedCrafts[i].multiply(BigInteger.valueOf(edge.amountPerCraft())));
                 }
                 for (Map.Entry<AEKey, Long> outE : seed.sideOutputs().entrySet()) {
-                    BigInteger outAmt = BigInteger.valueOf(outE.getValue()).multiply(seedCrafts[j]);
-                    if (nodeDeps.contains(outE.getKey())) {
-                        addTo(cyclicReturns, outE.getKey(), outAmt);
-                    } else {
-                        addTo(surplusPool, outE.getKey(), outAmt);
-                    }
-                }
-            }
-            if (c[j].signum() > 0) {
-                addTo(craftCounts, m, c[j]);
-                addTo(patternCrafts, n.pattern(), c[j]);
-                n.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
-
-                AEKey nextCycleItem = members.get((j + 1) % k);
-                for (CraftGraph.InputEdge edge : n.inputs()) {
-                    if (edge.item().equals(nextCycleItem)) continue; // internal cycle edge already balanced
-                    addTo(required, edge.item(), c[j].multiply(BigInteger.valueOf(edge.amountPerCraft())));
-                }
-                for (Map.Entry<AEKey, Long> outE : n.sideOutputs().entrySet()) {
-                    BigInteger outAmt = BigInteger.valueOf(outE.getValue()).multiply(c[j]);
+                    BigInteger outAmt = BigInteger.valueOf(outE.getValue()).multiply(seedCrafts[i]);
                     if (nodeDeps.contains(outE.getKey())) {
                         addTo(cyclicReturns, outE.getKey(), outAmt);
                     } else {
@@ -873,18 +1036,406 @@ public final class CraftPlanner2 {
                 }
             }
 
-            BigInteger endingSurplus = inv[j].subtract(grossD[j]);
+            BigInteger endingSurplus = inv[i].subtract(grossD[i]);
             if (endingSurplus.signum() > 0) {
-                addTo(surplusPool, m, endingSurplus);
+                addTo(surplusPool, item, endingSurplus);
             }
 
-            BigInteger totalCraftsJ = c[j].add(seedCrafts[j]);
-            BigInteger totalStockJ = fromStock[j].add(borrowed[j]);
-            if (totalCraftsJ.signum() > 0 || totalStockJ.signum() > 0) {
-                steps.add(new CraftPlan.Step(m, CraftPlan.clampToLong(totalCraftsJ),
-                        CraftPlan.clampToLong(totalStockJ), n.pattern().getClass().getSimpleName()));
+            BigInteger totalCraftsI = c[mat.patternOfItem[i]].add(seedCrafts[i]);
+            BigInteger totalStockI = fromStock[i].add(borrowed[i]);
+            if (totalCraftsI.signum() > 0 || totalStockI.signum() > 0) {
+                steps.add(new CraftPlan.Step(item, CraftPlan.clampToLong(totalCraftsI),
+                        CraftPlan.clampToLong(totalStockI), n.pattern().getClass().getSimpleName()));
             }
         }
+    }
+
+    private static BigInteger[] solveCycleCraftCountsBig(CycleMatrix mat, BigInteger[] remD) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        BigInteger[] c = new BigInteger[m];
+
+        // Exact lower bound: c >= ceil(M_sq^{-1} * remD_binding)
+        for (int p = 0; p < m; p++) {
+            BigInteger sum = BigInteger.ZERO;
+            for (int q = 0; q < m; q++) {
+                BigInteger dQ = remD[mat.bindingRow[q]];
+                if (dQ.signum() > 0 && mat.adj[p][q].signum() > 0) {
+                    sum = sum.add(mat.adj[p][q].multiply(dQ));
+                }
+            }
+            c[p] = ceilDiv(sum, mat.det);
+            for (int itemIdx : mat.itemsOfPattern[p]) {
+                if (remD[itemIdx].signum() > 0) {
+                    long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                    c[p] = c[p].max(ceilDiv(remD[itemIdx], BigInteger.valueOf(diag)));
+                }
+            }
+        }
+
+        if (mat.isZMatrix) {
+            for (int iter = 0; iter < 10_000; iter++) {
+                BigInteger[] cOld = c.clone();
+                BigInteger[] baseMargin = new BigInteger[m];
+                boolean changed = false;
+
+                for (int p = 0; p < m; p++) {
+                    BigInteger bestReq = c[p];
+                    BigInteger bestBase = null;
+                    for (int itemIdx : mat.itemsOfPattern[p]) {
+                        long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                        BigInteger needI = remD[itemIdx];
+                        for (int q = 0; q < m; q++) {
+                            if (q == p) continue;
+                            long netIn = mat.consume[itemIdx][q] - mat.produce[itemIdx][q];
+                            if (netIn > 0L && c[q].signum() > 0) {
+                                needI = needI.add(c[q].multiply(BigInteger.valueOf(netIn)));
+                            }
+                        }
+                        BigInteger diagBig = BigInteger.valueOf(diag);
+                        BigInteger req = ceilDiv(needI, diagBig);
+                        if (req.compareTo(bestReq) > 0) {
+                            bestReq = req;
+                            bestBase = needI.subtract(diagBig.multiply(req.subtract(BigInteger.ONE)));
+                        }
+                    }
+                    if (bestReq.compareTo(c[p]) > 0) {
+                        c[p] = bestReq;
+                        baseMargin[p] = bestBase;
+                        changed = true;
+                    }
+                }
+                if (!changed) break;
+
+                // Exact O(1) affine Gauss-Seidel jump (proven <= c*).
+                if (m == k) {
+                    BigInteger[] delta = new BigInteger[m];
+                    for (int p = 0; p < m; p++) {
+                        delta[p] = c[p].subtract(cOld[p]);
+                    }
+                    BigInteger jump = null;
+                    for (int p = 0; p < m; p++) {
+                        if (delta[p].signum() <= 0 || baseMargin[p] == null) continue;
+                        int itemIdx = mat.bindingRow[p];
+                        BigInteger mDeltaP = BigInteger.ZERO;
+                        for (int q = 0; q < m; q++) {
+                            long coeff = mat.produce[itemIdx][q] - mat.consume[itemIdx][q];
+                            if (coeff != 0L && delta[q].signum() > 0) {
+                                mDeltaP = mDeltaP.add(delta[q].multiply(BigInteger.valueOf(coeff)));
+                            }
+                        }
+                        if (mDeltaP.signum() > 0) {
+                            BigInteger maxT = baseMargin[p].subtract(BigInteger.ONE).divide(mDeltaP);
+                            jump = jump == null ? maxT : jump.min(maxT);
+                        }
+                    }
+                    if (jump != null && jump.signum() > 0) {
+                        for (int p = 0; p < m; p++) {
+                            if (delta[p].signum() > 0) {
+                                c[p] = c[p].add(jump.multiply(delta[p]));
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // General non-Z-matrix (with internal side-outputs): add ceil(M^{-1} * deficit).
+            for (int iter = 0; iter < 256; iter++) {
+                BigInteger[] def = new BigInteger[k];
+                boolean anyDef = false;
+                for (int i = 0; i < k; i++) {
+                    BigInteger net = BigInteger.ZERO;
+                    for (int p = 0; p < m; p++) {
+                        long coeff = mat.produce[i][p] - mat.consume[i][p];
+                        if (coeff != 0L && c[p].signum() > 0) {
+                            net = net.add(c[p].multiply(BigInteger.valueOf(coeff)));
+                        }
+                    }
+                    BigInteger d = remD[i].subtract(net);
+                    if (d.signum() > 0) {
+                        def[i] = d;
+                        anyDef = true;
+                    } else {
+                        def[i] = BigInteger.ZERO;
+                    }
+                }
+                if (!anyDef) break;
+
+                boolean bumped = false;
+                for (int p = 0; p < m; p++) {
+                    BigInteger sum = BigInteger.ZERO;
+                    for (int q = 0; q < m; q++) {
+                        BigInteger dQ = def[mat.bindingRow[q]];
+                        if (dQ.signum() > 0 && mat.adj[p][q].signum() > 0) {
+                            sum = sum.add(mat.adj[p][q].multiply(dQ));
+                        }
+                    }
+                    BigInteger addP = ceilDiv(sum, mat.det);
+                    for (int itemIdx : mat.itemsOfPattern[p]) {
+                        if (def[itemIdx].signum() > 0) {
+                            long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                            addP = addP.max(ceilDiv(def[itemIdx], BigInteger.valueOf(diag)));
+                        }
+                    }
+                    if (addP.signum() > 0) {
+                        c[p] = c[p].add(addP);
+                        bumped = true;
+                    }
+                }
+                if (!bumped) {
+                    for (int i = 0; i < k; i++) {
+                        if (def[i].signum() > 0) {
+                            int p = mat.patternOfItem[i];
+                            c[p] = c[p].add(BigInteger.ONE);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return c;
+    }
+
+    private static boolean allZeroBig(BigInteger[] arr) {
+        for (BigInteger v : arr) {
+            if (v.signum() > 0) return false;
+        }
+        return true;
+    }
+
+    private static BigInteger[] pickActiveRoundBig(BigInteger[] remC, CycleMatrix mat) {
+        int m = mat.patternCount;
+        for (int r : mat.macroOrder) {
+            BigInteger[] u = mat.macroU[r];
+            boolean fits = true;
+            for (int p = 0; p < m; p++) {
+                if (remC[p].compareTo(u[p]) < 0) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) {
+                return u.clone();
+            }
+        }
+        return remC.clone();
+    }
+
+    private static boolean canExecuteRoundBig(BigInteger[] inv, BigInteger[] u, CycleMatrix mat) {
+        BigInteger[] simInv = inv.clone();
+        BigInteger[] simRem = u.clone();
+        drainSafeBig(simInv, simRem, null, mat, false);
+        if (!allZeroBig(simRem)) {
+            while (drainSafeBig(simInv, simRem, null, mat, true)) {
+                drainSafeBig(simInv, simRem, null, mat, false);
+                if (allZeroBig(simRem)) break;
+            }
+        }
+        return allZeroBig(simRem);
+    }
+
+    private static boolean hasDeficitBig(int p, BigInteger[] inv, BigInteger[] roundRem, CycleMatrix mat) {
+        int m = mat.patternCount;
+        for (int i = 0; i < mat.itemCount; i++) {
+            if (mat.produce[i][p] <= 0L) continue;
+            BigInteger needI = BigInteger.ZERO;
+            for (int q = 0; q < m; q++) {
+                if (mat.consume[i][q] > 0L && roundRem[q].signum() > 0) {
+                    needI = needI.add(roundRem[q].multiply(BigInteger.valueOf(mat.consume[i][q])));
+                }
+            }
+            if (inv[i].compareTo(needI) < 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static long[] computeDeficitOneCraftReserveBig(BigInteger[] inv, BigInteger[] roundRem, CycleMatrix mat) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        long[] res = new long[k];
+        for (int q = 0; q < m; q++) {
+            if (roundRem[q].signum() <= 0 || !hasDeficitBig(q, inv, roundRem, mat)) continue;
+            for (int i = 0; i < k; i++) {
+                if (mat.consume[i][q] > 0L) {
+                    res[i] = Math.addExact(res[i], mat.consume[i][q]);
+                }
+            }
+        }
+        return res;
+    }
+
+    private static boolean drainSafeBig(
+            BigInteger[] inv,
+            BigInteger[] roundRem,
+            @Nullable BigInteger[] realRem,
+            CycleMatrix mat,
+            boolean singleStepFallback
+    ) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        boolean anyProgressed = false;
+
+        if (singleStepFallback) {
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                boolean canOne = true;
+                for (int i = 0; i < k; i++) {
+                    if (mat.consume[i][p] > 0L && inv[i].compareTo(BigInteger.valueOf(mat.consume[i][p])) < 0) {
+                        canOne = false;
+                        break;
+                    }
+                }
+                if (canOne) {
+                    applyCraftsBig(p, BigInteger.ONE, inv, roundRem, realRem, mat);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        boolean progressed = true;
+        while (progressed) {
+            progressed = false;
+            long[] deficitReserve = computeDeficitOneCraftReserveBig(inv, roundRem, mat);
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                boolean pDeficit = hasDeficitBig(p, inv, roundRem, mat);
+                BigInteger firable = roundRem[p];
+                for (int i = 0; i < k; i++) {
+                    long cons = mat.consume[i][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = mat.produce[i][p] >= cons
+                            ? 0L
+                            : (deficitReserve[i] - (pDeficit ? cons : 0L));
+                    BigInteger avail = otherRes > 0L ? inv[i].subtract(BigInteger.valueOf(otherRes)) : inv[i];
+                    if (avail.signum() <= 0) {
+                        firable = BigInteger.ZERO;
+                        break;
+                    }
+                    BigInteger byI = avail.divide(BigInteger.valueOf(cons));
+                    if (byI.compareTo(firable) < 0) {
+                        firable = byI;
+                        if (firable.signum() == 0) break;
+                    }
+                }
+                if (firable.signum() > 0) {
+                    applyCraftsBig(p, firable, inv, roundRem, realRem, mat);
+                    progressed = true;
+                    anyProgressed = true;
+                }
+            }
+        }
+        return anyProgressed;
+    }
+
+    private static void applyCraftsBig(
+            int p,
+            BigInteger count,
+            BigInteger[] inv,
+            BigInteger[] roundRem,
+            @Nullable BigInteger[] realRem,
+            CycleMatrix mat
+    ) {
+        roundRem[p] = roundRem[p].subtract(count);
+        if (realRem != null) {
+            realRem[p] = realRem[p].subtract(count);
+        }
+        for (int i = 0; i < mat.itemCount; i++) {
+            long net = mat.produce[i][p] - mat.consume[i][p];
+            if (net != 0L) {
+                inv[i] = inv[i].add(count.multiply(BigInteger.valueOf(net)));
+            }
+        }
+    }
+
+    private static BigInteger computeUnblockCraftsBig(int p, BigInteger[] inv, BigInteger[] roundRem, CycleMatrix mat) {
+        BigInteger best = null;
+        for (int i = 0; i < mat.itemCount; i++) {
+            long prod = mat.produce[i][p];
+            if (prod <= 0L) continue;
+            for (int q = 0; q < mat.patternCount; q++) {
+                if (q == p || roundRem[q].signum() <= 0) continue;
+                long cons = mat.consume[i][q];
+                if (cons > 0L && inv[i].compareTo(BigInteger.valueOf(cons)) < 0) {
+                    BigInteger crafts = ceilDiv(BigInteger.valueOf(cons).subtract(inv[i]), BigInteger.valueOf(prod));
+                    best = best == null ? crafts : best.min(crafts);
+                }
+            }
+        }
+        if (best == null || best.signum() <= 0) return BigInteger.ONE;
+        return best.min(roundRem[p]);
+    }
+
+    private record MissingSeedBig(int memberIndex, BigInteger shortfall) {}
+
+    private static MissingSeedBig computeMissingSeedBig(
+            BigInteger[] inv,
+            BigInteger[] roundRem,
+            CycleMatrix mat,
+            List<AEKey> members,
+            AEKey targetKey
+    ) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        List<Integer> candidates = new ArrayList<>(k);
+        int targetIdx = members.indexOf(targetKey);
+        if (targetIdx >= 0) candidates.add(targetIdx);
+        for (int i = 0; i < k; i++) {
+            if (i != targetIdx) candidates.add(i);
+        }
+
+        for (int cand : candidates) {
+            BigInteger[] simInv = inv.clone();
+            BigInteger[] simRem = roundRem.clone();
+            BigInteger added = BigInteger.ZERO;
+            boolean ok = true;
+            for (int step = 0; step < 50_000; step++) {
+                drainSafeBig(simInv, simRem, null, mat, false);
+                if (allZeroBig(simRem)) break;
+
+                // Find a pattern p in simRem that consumes cand and is blocked on cand.
+                BigInteger needCand = null;
+                long[] defRes = computeDeficitOneCraftReserveBig(simInv, simRem, mat);
+                for (int p = 0; p < m; p++) {
+                    if (simRem[p].signum() <= 0 || mat.consume[cand][p] <= 0L) continue;
+                    long cons = mat.consume[cand][p];
+                    long otherRes = defRes[cand] - (hasDeficitBig(p, simInv, simRem, mat) ? cons : 0L);
+                    BigInteger req = BigInteger.valueOf(Math.max(cons, otherRes + cons));
+                    if (simInv[cand].compareTo(req) < 0) {
+                        BigInteger n = req.subtract(simInv[cand]);
+                        needCand = needCand == null ? n : needCand.min(n);
+                    }
+                }
+                if (needCand == null) {
+                    if (drainSafeBig(simInv, simRem, null, mat, true)) {
+                        continue;
+                    }
+                    ok = false;
+                    break;
+                }
+                simInv[cand] = simInv[cand].add(needCand);
+                added = added.add(needCand);
+            }
+            if (ok && allZeroBig(simRem) && added.signum() > 0) {
+                return new MissingSeedBig(cand, added);
+            }
+        }
+
+        // Fallback if no single member suffices alone (e.g. disconnected seed requirements)
+        for (int p = 0; p < m; p++) {
+            if (roundRem[p].signum() <= 0) continue;
+            for (int i = 0; i < k; i++) {
+                if (mat.consume[i][p] > 0L) {
+                    BigInteger need = BigInteger.valueOf(mat.consume[i][p]).subtract(inv[i]);
+                    if (need.signum() > 0) {
+                        return new MissingSeedBig(i, need);
+                    }
+                }
+            }
+        }
+        return new MissingSeedBig(0, BigInteger.ONE);
     }
 
     // -----------------------------------------------------------------------
@@ -1586,64 +2137,64 @@ public final class CraftPlanner2 {
             List<HugeCraftPlan.Missing> missing
     ) {
         List<AEKey> members = cg.members();
-        int k = members.size();
+        CycleMatrix mat = cg.matrix();
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        Set<AEKey> memberSet = new HashSet<>(members);
+
         CraftGraph.Node[] cNodes = new CraftGraph.Node[k];
         int[] cNodeIdx = new int[k];
-        long[] in = new long[k];
-        long[] out = new long[k];
         HugeCount[] grossD = new HugeCount[k];
         HugeCount[] fromSurplus = new HugeCount[k];
         HugeCount[] fromStock = new HugeCount[k];
         HugeCount[] remD = new HugeCount[k];
         boolean anyDemand = false;
 
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            int idx = indexByItem.get(m);
-            cNodeIdx[j] = idx;
-            cNodes[j] = allNodes.get(idx);
-            in[j] = cg.cycleIn()[j];
-            out[j] = cg.cycleOut()[j];
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            int idx = indexByItem.get(item);
+            cNodeIdx[i] = idx;
+            cNodes[i] = allNodes.get(idx);
 
-            HugeCount d = required.getOrDefault(m, HugeCount.ZERO);
-            HugeCount cycRet = cyclicReturns.getOrDefault(m, HugeCount.ZERO);
+            HugeCount d = required.getOrDefault(item, HugeCount.ZERO);
+            HugeCount cycRet = cyclicReturns.getOrDefault(item, HugeCount.ZERO);
             if (cycRet.signum() > 0) {
-                addToHuge(surplusPool, m, cycRet);
+                addToHuge(surplusPool, item, cycRet);
             }
-            grossD[j] = d;
-            fromSurplus[j] = HugeCount.ZERO;
-            fromStock[j] = HugeCount.ZERO;
+            grossD[i] = d;
+            fromSurplus[i] = HugeCount.ZERO;
+            fromStock[i] = HugeCount.ZERO;
 
             if (d.signum() > 0) {
-                HugeCount availSurplus = surplusPool.getOrDefault(m, HugeCount.ZERO);
+                HugeCount availSurplus = surplusPool.getOrDefault(item, HugeCount.ZERO);
                 HugeCount fs = d.min(availSurplus);
                 if (fs.signum() > 0) {
-                    surplusPool.put(m, availSurplus.subtract(fs));
-                    fromSurplus[j] = fs;
+                    surplusPool.put(item, availSurplus.subtract(fs));
+                    fromSurplus[i] = fs;
                     d = d.subtract(fs);
                 }
-                if (d.signum() > 0 && !m.equals(targetKey)) {
-                    if (stock.isInfinite(m)) {
-                        fromStock[j] = d;
+                if (d.signum() > 0 && !item.equals(targetKey)) {
+                    if (stock.isInfinite(item)) {
+                        fromStock[i] = d;
                         d = HugeCount.ZERO;
-                        infiniteNeeds.add(m);
-                        addToHuge(baseNeeds, m, fromStock[j]);
+                        infiniteNeeds.add(item);
+                        addToHuge(baseNeeds, item, fromStock[i]);
                     } else {
-                        HugeCount st = stock.finite(m);
+                        HugeCount st = stock.finite(item);
                         HugeCount taken = d.min(st);
                         if (taken.signum() > 0) {
-                            fromStock[j] = taken;
+                            fromStock[i] = taken;
                             d = d.subtract(taken);
-                            addToHuge(baseNeeds, m, taken);
+                            addToHuge(baseNeeds, item, taken);
                         }
                     }
                 }
-                HugeCount init = fromSurplus[j].add(fromStock[j]);
+                HugeCount init = fromSurplus[i].add(fromStock[i]);
                 if (init.signum() > 0) {
-                    initialSupplied.put(m, init);
+                    initialSupplied.put(item, init);
                 }
             }
-            remD[j] = d;
+            remD[i] = d;
             if (d.signum() > 0) anyDemand = true;
         }
 
@@ -1651,146 +2202,134 @@ public final class CraftPlanner2 {
             return;
         }
 
-        BigInteger[] u = new BigInteger[k];
-        u[0] = BigInteger.ONE;
-        for (int j = 0; j < k - 1; j++) {
-            BigInteger inJ = BigInteger.valueOf(in[j]);
-            BigInteger outNext = BigInteger.valueOf(out[j + 1]);
-            BigInteger needNext = u[j].multiply(inJ);
-            BigInteger gcd = needNext.gcd(outNext);
-            BigInteger scale = outNext.divide(gcd);
-            if (!scale.equals(BigInteger.ONE)) {
-                for (int p = 0; p <= j; p++) {
-                    u[p] = u[p].multiply(scale);
-                }
-                needNext = u[j].multiply(inJ);
-            }
-            u[j + 1] = needNext.divide(outNext);
-        }
-        BigInteger net0 = u[0].multiply(BigInteger.valueOf(out[0]))
-                .subtract(u[k - 1].multiply(BigInteger.valueOf(in[k - 1])));
-
-        HugeCount[] c = new HugeCount[k];
-        c[0] = remD[0].signum() > 0 ? remD[0].divideCeiling(out[0]) : HugeCount.ZERO;
-        for (int j = 1; j < k; j++) {
-            HugeCount needJ = remD[j].add(c[j - 1].multiply(in[j - 1]));
-            c[j] = needJ.signum() > 0 ? needJ.divideCeiling(out[j]) : HugeCount.ZERO;
-        }
-        HugeCount deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-        if (deficit.signum() > 0) {
-            HugeCount twoNet0 = HugeCount.of(net0.shiftLeft(1));
-            if (deficit.compareTo(twoNet0) > 0) {
-                HugeCount fastRounds = deficit.divideFloor(net0).subtract(1L);
-                for (int j = 0; j < k; j++) {
-                    c[j] = c[j].add(fastRounds.multiply(u[j]));
-                }
-                deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-            }
-            while (deficit.signum() > 0) {
-                HugeCount add0 = deficit.divideCeiling(out[0]);
-                c[0] = c[0].add(add0);
-                for (int j = 1; j < k; j++) {
-                    HugeCount needJ = remD[j].add(c[j - 1].multiply(in[j - 1]));
-                    c[j] = needJ.signum() > 0 ? needJ.divideCeiling(out[j]) : HugeCount.ZERO;
-                }
-                deficit = remD[0].add(c[k - 1].multiply(in[k - 1])).subtract(c[0].multiply(out[0]));
-            }
-        }
+        // Compute exact minimum pattern craft counts c[0..m-1] satisfying M * c >= remD.
+        HugeCount[] c = solveCycleCraftCountsHuge(mat, remD);
 
         HugeCount[] inv = new HugeCount[k];
-        HugeCount[] remC = new HugeCount[k];
+        HugeCount[] remC = new HugeCount[m];
         HugeCount[] borrowed = new HugeCount[k];
         HugeCount[] seedCrafts = new HugeCount[k];
         HugeCount[] extraStock = new HugeCount[k];
         boolean[] infiniteMember = new boolean[k];
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            inv[j] = fromSurplus[j].add(fromStock[j]);
-            remC[j] = c[j];
-            borrowed[j] = HugeCount.ZERO;
-            seedCrafts[j] = HugeCount.ZERO;
-            infiniteMember[j] = stock.isInfinite(m);
-            extraStock[j] = infiniteMember[j]
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            inv[i] = fromSurplus[i].add(fromStock[i]);
+            borrowed[i] = HugeCount.ZERO;
+            seedCrafts[i] = HugeCount.ZERO;
+            infiniteMember[i] = stock.isInfinite(item);
+            extraStock[i] = infiniteMember[i]
                     ? null
-                    : stock.finite(m).subtract(fromStock[j]).max(HugeCount.ZERO);
+                    : stock.finite(item).subtract(fromStock[i]).max(HugeCount.ZERO);
         }
+        System.arraycopy(c, 0, remC, 0, m);
 
-        HugeCount macroSeed0 = HugeCount.of(u[k - 1].multiply(BigInteger.valueOf(in[k - 1])));
-
+        HugeCount[] activeRound = null;
+        int safetyGuard = 0;
         while (true) {
-            boolean progressed = true;
-            while (progressed) {
-                progressed = false;
-                if (inv[0].compareTo(macroSeed0) >= 0) {
-                    HugeCount batch = null;
-                    for (int j = 0; j < k; j++) {
-                        HugeCount byJ = remC[j].divideFloor(u[j]);
-                        batch = batch == null ? byJ : batch.min(byJ);
-                    }
-                    if (batch != null && batch.signum() > 0) {
-                        for (int j = 0; j < k; j++) {
-                            remC[j] = remC[j].subtract(batch.multiply(u[j]));
+            if (activeRound == null || allZeroHuge(activeRound)) {
+                // 1. O(1) macro-round fast-forward for arbitrarily huge orders (1e100000, avogadroTower, etc.).
+                boolean ff;
+                do {
+                    ff = false;
+                    for (int r : mat.macroOrder) {
+                        BigInteger[] u = mat.macroU[r];
+                        HugeCount batch = null;
+                        for (int p = 0; p < m; p++) {
+                            if (u[p].signum() <= 0) continue;
+                            HugeCount byP = divideFloorHugeSafe(remC[p], u[p]);
+                            batch = batch == null ? byP : batch.min(byP);
                         }
-                        inv[0] = inv[0].add(batch.multiply(net0));
-                        progressed = true;
+                        if (batch != null && batch.signum() > 0 && canExecuteRoundHuge(inv, u, mat)) {
+                            for (int p = 0; p < m; p++) {
+                                if (u[p].signum() > 0) {
+                                    remC[p] = remC[p].subtract(batch.multiply(u[p]));
+                                }
+                            }
+                            for (int i = 0; i < k; i++) {
+                                if (mat.macroNet[r][i].signum() > 0) {
+                                    inv[i] = inv[i].add(batch.multiply(mat.macroNet[r][i]));
+                                }
+                            }
+                            ff = true;
+                        }
                     }
-                }
-                for (int j = k - 1; j >= 0; j--) {
-                    if (remC[j].signum() <= 0) continue;
-                    int nextIdx = (j + 1) % k;
-                    HugeCount firable = remC[j].min(inv[nextIdx].divideFloor(in[j]));
-                    if (firable.signum() > 0) {
-                        remC[j] = remC[j].subtract(firable);
-                        inv[nextIdx] = inv[nextIdx].subtract(firable.multiply(in[j]));
-                        inv[j] = inv[j].add(firable.multiply(out[j]));
-                        progressed = true;
-                    }
-                }
+                } while (ff);
+
+                if (allZeroHuge(remC)) break;
+
+                // 2. Focus on 1 bounded macro-round (or tail remC) and persist it until completed.
+                activeRound = pickActiveRoundHuge(remC, mat);
             }
 
-            boolean allDone = true;
-            for (int j = 0; j < k; j++) {
-                if (remC[j].signum() > 0) {
-                    allDone = false;
-                    break;
-                }
-            }
-            if (allDone) break;
+            HugeCount[] roundRem = activeRound;
 
+            // 3. Safe reservation drain.
+            if (drainSafeHuge(inv, roundRem, remC, mat, false)) {
+                continue;
+            }
+
+            if (allZeroHuge(roundRem)) continue;
+            if (allZeroHuge(remC)) break;
+
+            // 4. Stalled: select best stock borrow or seed recipe craft.
             int fullStockChoice = -1;
             HugeCount fullStockNeed = null;
+            HugeCount fullStockOneNeed = null;
+            boolean fullStockDirect = false;
             int partialStockChoice = -1;
             HugeCount partialStockNeed = null;
             int seedRecipeChoice = -1;
             HugeCount seedRecipeNeed = null;
-            int fallbackMissingChoice = -1;
-            HugeCount fallbackMissingNeed = null;
 
-            for (int j = 0; j < k; j++) {
-                if (remC[j].signum() <= 0) continue;
-                int s = (j + 1) % k;
-                HugeCount need = HugeCount.of(in[j]).subtract(inv[s]);
-                if (need.signum() <= 0) continue;
+            long[] deficitReserve = computeDeficitOneCraftReserveHuge(inv, roundRem, mat);
 
-                if (fallbackMissingChoice < 0 || s == 0) {
-                    fallbackMissingChoice = s;
-                    fallbackMissingNeed = need;
-                }
-                if (infiniteMember[s] || extraStock[s].compareTo(need) >= 0) {
-                    if (fullStockChoice < 0 || s == 0 || need.compareTo(fullStockNeed) < 0) {
-                        fullStockChoice = s;
-                        fullStockNeed = need;
-                    }
-                } else if (extraStock[s].signum() > 0) {
-                    if (partialStockChoice < 0 || s == 0) {
-                        partialStockChoice = s;
-                        partialStockNeed = need;
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                int missingInputsForP = 0;
+                int singleMissingItem = -1;
+                for (int s = 0; s < k; s++) {
+                    long cons = mat.consume[s][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = deficitReserve[s] - (hasDeficitHuge(p, inv, roundRem, mat) ? cons : 0L);
+                    HugeCount reqS = HugeCount.of(Math.max(cons, otherRes + cons));
+                    if (inv[s].compareTo(reqS) < 0) {
+                        missingInputsForP++;
+                        singleMissingItem = s;
                     }
                 }
-                if (cNodes[s].seedRecipe() != null) {
-                    if (seedRecipeChoice < 0 || s == 0 || need.compareTo(seedRecipeNeed) < 0) {
-                        seedRecipeChoice = s;
-                        seedRecipeNeed = need;
+                HugeCount batchCraftsP = computeUnblockCraftsHuge(p, inv, roundRem, mat);
+                for (int s = 0; s < k; s++) {
+                    long cons = mat.consume[s][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = deficitReserve[s] - (hasDeficitHuge(p, inv, roundRem, mat) ? cons : 0L);
+                    HugeCount oneCraftReq = HugeCount.of(Math.max(cons, otherRes + cons));
+                    if (inv[s].compareTo(oneCraftReq) >= 0) continue;
+                    HugeCount oneNeed = oneCraftReq.subtract(inv[s]);
+                    HugeCount multiReq = HugeCount.of(otherRes).add(batchCraftsP.multiply(cons));
+                    HugeCount batchNeed = multiReq.subtract(inv[s]).max(oneNeed);
+                    boolean direct = (missingInputsForP == 1 && singleMissingItem == s);
+
+                    if (infiniteMember[s] || extraStock[s].compareTo(oneNeed) >= 0) {
+                        HugeCount take = infiniteMember[s] ? batchNeed : batchNeed.min(extraStock[s]);
+                        if (fullStockChoice < 0
+                                || (direct && !fullStockDirect)
+                                || (direct == fullStockDirect && oneNeed.compareTo(fullStockOneNeed) < 0)) {
+                            fullStockChoice = s;
+                            fullStockNeed = take;
+                            fullStockOneNeed = oneNeed;
+                            fullStockDirect = direct;
+                        }
+                    } else if (extraStock[s].signum() > 0) {
+                        if (partialStockChoice < 0 || s == 0) {
+                            partialStockChoice = s;
+                            partialStockNeed = oneNeed;
+                        }
+                    }
+                    if (cNodes[s].seedRecipe() != null) {
+                        if (seedRecipeChoice < 0 || s == 0 || oneNeed.compareTo(seedRecipeNeed) < 0) {
+                            seedRecipeChoice = s;
+                            seedRecipeNeed = oneNeed;
+                        }
                     }
                 }
             }
@@ -1817,65 +2356,509 @@ public final class CraftPlanner2 {
                 HugeCount sc = seedRecipeNeed.divideCeiling(seedYield);
                 seedCrafts[s] = seedCrafts[s].add(sc);
                 inv[s] = inv[s].add(sc.multiply(seedYield));
+            } else if (drainSafeHuge(inv, roundRem, remC, mat, true)) {
+                continue;
             } else {
-                int s = fallbackMissingChoice >= 0 ? fallbackMissingChoice : 0;
-                HugeCount shortBy = fallbackMissingNeed != null ? fallbackMissingNeed : HugeCount.of(in[k - 1]);
+                MissingSeedHuge ms = computeMissingSeedHuge(inv, roundRem, mat, members, targetKey);
+                int s = ms.memberIndex;
                 HugeCount have = fromStock[s].add(borrowed[s]);
-                missing.add(new HugeCraftPlan.Missing(members.get(s), have.add(shortBy), have));
+                missing.add(new HugeCraftPlan.Missing(members.get(s), have.add(ms.shortfall), have));
+                return;
+            }
+
+            if (++safetyGuard > 250_000) {
+                MissingSeedHuge ms = computeMissingSeedHuge(inv, roundRem, mat, members, targetKey);
+                int s = ms.memberIndex;
+                HugeCount have = fromStock[s].add(borrowed[s]);
+                missing.add(new HugeCraftPlan.Missing(members.get(s), have.add(ms.shortfall), have));
                 return;
             }
         }
 
-        for (int j = 0; j < k; j++) {
-            AEKey m = members.get(j);
-            CraftGraph.Node n = cNodes[j];
-            Set<AEKey> nodeDeps = deps.get(cNodeIdx[j]);
+        // Commit pattern crafts, external inputs/outputs, borrowed seeds, seed crafts, and surplus.
+        for (int p = 0; p < m; p++) {
+            if (c[p].signum() <= 0) continue;
+            IPatternDetails pat = cg.patterns().get(p);
+            int repIdx = mat.bindingRow[p];
+            CraftGraph.Node repNode = cNodes[repIdx];
+            Set<AEKey> nodeDeps = deps.get(cNodeIdx[repIdx]);
 
-            if (borrowed[j].signum() > 0) {
-                addToHuge(baseNeeds, m, borrowed[j]);
+            addToHuge(patternCrafts, pat, c[p]);
+            for (int itemIdx : mat.itemsOfPattern[p]) {
+                addToHuge(craftCounts, members.get(itemIdx), c[p]);
             }
-            if (seedCrafts[j].signum() > 0 && n.seedRecipe() != null) {
-                CraftGraph.SeedRecipe seed = n.seedRecipe();
-                addToHuge(craftCounts, m, seedCrafts[j]);
-                addToHuge(patternCrafts, seed.pattern(), seedCrafts[j]);
-                seed.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
-                for (CraftGraph.InputEdge edge : seed.inputs()) {
-                    addToHuge(required, edge.item(), seedCrafts[j].multiply(edge.amountPerCraft()));
-                }
-                for (Map.Entry<AEKey, Long> outE : seed.sideOutputs().entrySet()) {
-                    HugeCount outAmt = seedCrafts[j].multiply(outE.getValue());
-                    if (nodeDeps.contains(outE.getKey())) {
-                        addToHuge(cyclicReturns, outE.getKey(), outAmt);
-                    } else {
-                        addToHuge(surplusPool, outE.getKey(), outAmt);
-                    }
-                }
-            }
-            if (c[j].signum() > 0) {
-                addToHuge(craftCounts, m, c[j]);
-                addToHuge(patternCrafts, n.pattern(), c[j]);
-                n.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
+            repNode.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
 
-                AEKey nextCycleItem = members.get((j + 1) % k);
-                for (CraftGraph.InputEdge edge : n.inputs()) {
-                    if (edge.item().equals(nextCycleItem)) continue;
-                    addToHuge(required, edge.item(), c[j].multiply(edge.amountPerCraft()));
-                }
-                for (Map.Entry<AEKey, Long> outE : n.sideOutputs().entrySet()) {
-                    HugeCount outAmt = c[j].multiply(outE.getValue());
-                    if (nodeDeps.contains(outE.getKey())) {
-                        addToHuge(cyclicReturns, outE.getKey(), outAmt);
-                    } else {
-                        addToHuge(surplusPool, outE.getKey(), outAmt);
-                    }
-                }
+            for (CraftGraph.InputEdge edge : repNode.inputs()) {
+                if (memberSet.contains(edge.item())) continue;
+                addToHuge(required, edge.item(), c[p].multiply(edge.amountPerCraft()));
             }
-
-            HugeCount endingSurplus = inv[j].subtract(grossD[j]);
-            if (endingSurplus.signum() > 0) {
-                addToHuge(surplusPool, m, endingSurplus);
+            for (CraftGraph.InputEdge edge : repNode.cycleBackEdges()) {
+                if (memberSet.contains(edge.item())) continue;
+                addToHuge(required, edge.item(), c[p].multiply(edge.amountPerCraft()));
+            }
+            for (Map.Entry<AEKey, Long> outE : repNode.sideOutputs().entrySet()) {
+                if (memberSet.contains(outE.getKey())) continue;
+                HugeCount outAmt = c[p].multiply(outE.getValue());
+                if (nodeDeps.contains(outE.getKey())) {
+                    addToHuge(cyclicReturns, outE.getKey(), outAmt);
+                } else {
+                    addToHuge(surplusPool, outE.getKey(), outAmt);
+                }
             }
         }
+
+        for (int i = 0; i < k; i++) {
+            AEKey item = members.get(i);
+            CraftGraph.Node n = cNodes[i];
+            Set<AEKey> nodeDeps = deps.get(cNodeIdx[i]);
+
+            if (borrowed[i].signum() > 0) {
+                addToHuge(baseNeeds, item, borrowed[i]);
+            }
+            if (seedCrafts[i].signum() > 0 && n.seedRecipe() != null) {
+                CraftGraph.SeedRecipe seed = n.seedRecipe();
+                addToHuge(craftCounts, item, seedCrafts[i]);
+                addToHuge(patternCrafts, seed.pattern(), seedCrafts[i]);
+                seed.retained().forEach((rk, rq) -> catalysts.merge(rk, BigInteger.valueOf(rq), BigInteger::max));
+                for (CraftGraph.InputEdge edge : seed.inputs()) {
+                    addToHuge(required, edge.item(), seedCrafts[i].multiply(edge.amountPerCraft()));
+                }
+                for (Map.Entry<AEKey, Long> outE : seed.sideOutputs().entrySet()) {
+                    HugeCount outAmt = seedCrafts[i].multiply(outE.getValue());
+                    if (nodeDeps.contains(outE.getKey())) {
+                        addToHuge(cyclicReturns, outE.getKey(), outAmt);
+                    } else {
+                        addToHuge(surplusPool, outE.getKey(), outAmt);
+                    }
+                }
+            }
+
+            HugeCount endingSurplus = inv[i].subtract(grossD[i]);
+            if (endingSurplus.signum() > 0) {
+                addToHuge(surplusPool, item, endingSurplus);
+            }
+        }
+    }
+
+    private static HugeCount divideCeilingHugeSafe(HugeCount numerator, BigInteger divisor) {
+        if (numerator.signum() <= 0) return HugeCount.ZERO;
+        if (divisor.equals(BigInteger.ONE)) return numerator;
+        if (divisor.bitLength() > 60) {
+            BigInteger small = numerator.toBigIntegerOrNull(50_000);
+            if (small != null) {
+                return HugeCount.of(ceilDiv(small, divisor));
+            }
+        }
+        return numerator.divideCeiling(divisor);
+    }
+
+    private static HugeCount divideFloorHugeSafe(HugeCount numerator, BigInteger divisor) {
+        if (numerator.signum() <= 0) return HugeCount.ZERO;
+        if (divisor.equals(BigInteger.ONE)) return numerator;
+        if (divisor.bitLength() > 60) {
+            BigInteger small = numerator.toBigIntegerOrNull(50_000);
+            if (small != null) {
+                return HugeCount.of(small.divide(divisor));
+            }
+        }
+        return numerator.divideFloor(divisor);
+    }
+
+    private static HugeCount[] solveCycleCraftCountsHuge(CycleMatrix mat, HugeCount[] remD) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        HugeCount[] c = new HugeCount[m];
+
+        for (int p = 0; p < m; p++) {
+            HugeCount sum = HugeCount.ZERO;
+            for (int q = 0; q < m; q++) {
+                HugeCount dQ = remD[mat.bindingRow[q]];
+                if (dQ.signum() > 0 && mat.adj[p][q].signum() > 0) {
+                    sum = sum.add(dQ.multiply(mat.adj[p][q]));
+                }
+            }
+            c[p] = divideCeilingHugeSafe(sum, mat.det);
+            for (int itemIdx : mat.itemsOfPattern[p]) {
+                if (remD[itemIdx].signum() > 0) {
+                    long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                    c[p] = c[p].max(remD[itemIdx].divideCeiling(diag));
+                }
+            }
+        }
+
+        if (mat.isZMatrix) {
+            for (int iter = 0; iter < 10_000; iter++) {
+                HugeCount[] cOld = c.clone();
+                long[] baseMargin = new long[m];
+                boolean changed = false;
+
+                for (int p = 0; p < m; p++) {
+                    HugeCount bestReq = c[p];
+                    long bestBase = 0L;
+                    for (int itemIdx : mat.itemsOfPattern[p]) {
+                        long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                        HugeCount needI = remD[itemIdx];
+                        for (int q = 0; q < m; q++) {
+                            if (q == p) continue;
+                            long netIn = mat.consume[itemIdx][q] - mat.produce[itemIdx][q];
+                            if (netIn > 0L && c[q].signum() > 0) {
+                                needI = needI.add(c[q].multiply(netIn));
+                            }
+                        }
+                        HugeCount req = needI.divideCeiling(diag);
+                        if (req.compareTo(bestReq) > 0) {
+                            bestReq = req;
+                            long rem = needI.remainder(diag);
+                            bestBase = rem == 0L ? diag : rem;
+                        }
+                    }
+                    if (bestReq.compareTo(c[p]) > 0) {
+                        c[p] = bestReq;
+                        baseMargin[p] = bestBase;
+                        changed = true;
+                    }
+                }
+                if (!changed) break;
+
+                if (m == k) {
+                    BigInteger[] delta = new BigInteger[m];
+                    boolean allSmall = true;
+                    for (int p = 0; p < m; p++) {
+                        BigInteger dBig = c[p].subtract(cOld[p]).toBigIntegerOrNull(2000);
+                        if (dBig == null) {
+                            allSmall = false;
+                            break;
+                        }
+                        delta[p] = dBig;
+                    }
+                    if (allSmall) {
+                        BigInteger jump = null;
+                        for (int p = 0; p < m; p++) {
+                            if (delta[p].signum() <= 0 || baseMargin[p] <= 0L) continue;
+                            int itemIdx = mat.bindingRow[p];
+                            BigInteger mDeltaP = BigInteger.ZERO;
+                            for (int q = 0; q < m; q++) {
+                                long coeff = mat.produce[itemIdx][q] - mat.consume[itemIdx][q];
+                                if (coeff != 0L && delta[q].signum() > 0) {
+                                    mDeltaP = mDeltaP.add(delta[q].multiply(BigInteger.valueOf(coeff)));
+                                }
+                            }
+                            if (mDeltaP.signum() > 0) {
+                                BigInteger maxT = BigInteger.valueOf(baseMargin[p] - 1L).divide(mDeltaP);
+                                jump = jump == null ? maxT : jump.min(maxT);
+                            }
+                        }
+                        if (jump != null && jump.signum() > 0) {
+                            for (int p = 0; p < m; p++) {
+                                if (delta[p].signum() > 0) {
+                                    c[p] = c[p].add(jump.multiply(delta[p]));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            for (int iter = 0; iter < 256; iter++) {
+                HugeCount[] def = new HugeCount[k];
+                boolean anyDef = false;
+                for (int i = 0; i < k; i++) {
+                    HugeCount net = HugeCount.ZERO;
+                    for (int p = 0; p < m; p++) {
+                        long coeff = mat.produce[i][p] - mat.consume[i][p];
+                        if (coeff != 0L && c[p].signum() > 0) {
+                            net = net.add(c[p].multiply(coeff));
+                        }
+                    }
+                    HugeCount d = remD[i].subtract(net);
+                    if (d.signum() > 0) {
+                        def[i] = d;
+                        anyDef = true;
+                    } else {
+                        def[i] = HugeCount.ZERO;
+                    }
+                }
+                if (!anyDef) break;
+
+                boolean bumped = false;
+                for (int p = 0; p < m; p++) {
+                    HugeCount sum = HugeCount.ZERO;
+                    for (int q = 0; q < m; q++) {
+                        HugeCount dQ = def[mat.bindingRow[q]];
+                        if (dQ.signum() > 0 && mat.adj[p][q].signum() > 0) {
+                            sum = sum.add(dQ.multiply(mat.adj[p][q]));
+                        }
+                    }
+                    HugeCount addP = divideCeilingHugeSafe(sum, mat.det);
+                    for (int itemIdx : mat.itemsOfPattern[p]) {
+                        if (def[itemIdx].signum() > 0) {
+                            long diag = mat.produce[itemIdx][p] - mat.consume[itemIdx][p];
+                            addP = addP.max(def[itemIdx].divideCeiling(diag));
+                        }
+                    }
+                    if (addP.signum() > 0) {
+                        c[p] = c[p].add(addP);
+                        bumped = true;
+                    }
+                }
+                if (!bumped) {
+                    for (int i = 0; i < k; i++) {
+                        if (def[i].signum() > 0) {
+                            int p = mat.patternOfItem[i];
+                            c[p] = c[p].add(1L);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return c;
+    }
+
+    private static boolean allZeroHuge(HugeCount[] arr) {
+        for (HugeCount v : arr) {
+            if (v.signum() > 0) return false;
+        }
+        return true;
+    }
+
+    private static HugeCount[] pickActiveRoundHuge(HugeCount[] remC, CycleMatrix mat) {
+        int m = mat.patternCount;
+        for (int r : mat.macroOrder) {
+            BigInteger[] u = mat.macroU[r];
+            boolean fits = true;
+            for (int p = 0; p < m; p++) {
+                if (remC[p].compareTo(HugeCount.of(u[p])) < 0) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) {
+                HugeCount[] res = new HugeCount[m];
+                for (int p = 0; p < m; p++) res[p] = HugeCount.of(u[p]);
+                return res;
+            }
+        }
+        return remC.clone();
+    }
+
+    private static boolean canExecuteRoundHuge(HugeCount[] inv, BigInteger[] u, CycleMatrix mat) {
+        HugeCount[] simInv = inv.clone();
+        HugeCount[] simRem = new HugeCount[mat.patternCount];
+        for (int p = 0; p < mat.patternCount; p++) {
+            simRem[p] = HugeCount.of(u[p]);
+        }
+        drainSafeHuge(simInv, simRem, null, mat, false);
+        if (!allZeroHuge(simRem)) {
+            while (drainSafeHuge(simInv, simRem, null, mat, true)) {
+                drainSafeHuge(simInv, simRem, null, mat, false);
+                if (allZeroHuge(simRem)) break;
+            }
+        }
+        return allZeroHuge(simRem);
+    }
+
+    private static boolean hasDeficitHuge(int p, HugeCount[] inv, HugeCount[] roundRem, CycleMatrix mat) {
+        int m = mat.patternCount;
+        for (int i = 0; i < mat.itemCount; i++) {
+            if (mat.produce[i][p] <= 0L) continue;
+            HugeCount needI = HugeCount.ZERO;
+            for (int q = 0; q < m; q++) {
+                if (mat.consume[i][q] > 0L && roundRem[q].signum() > 0) {
+                    needI = needI.add(roundRem[q].multiply(mat.consume[i][q]));
+                }
+            }
+            if (inv[i].compareTo(needI) < 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static long[] computeDeficitOneCraftReserveHuge(HugeCount[] inv, HugeCount[] roundRem, CycleMatrix mat) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        long[] res = new long[k];
+        for (int q = 0; q < m; q++) {
+            if (roundRem[q].signum() <= 0 || !hasDeficitHuge(q, inv, roundRem, mat)) continue;
+            for (int i = 0; i < k; i++) {
+                if (mat.consume[i][q] > 0L) {
+                    res[i] = Math.addExact(res[i], mat.consume[i][q]);
+                }
+            }
+        }
+        return res;
+    }
+
+    private static boolean drainSafeHuge(
+            HugeCount[] inv,
+            HugeCount[] roundRem,
+            @Nullable HugeCount[] realRem,
+            CycleMatrix mat,
+            boolean singleStepFallback
+    ) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        boolean anyProgressed = false;
+
+        if (singleStepFallback) {
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                boolean canOne = true;
+                for (int i = 0; i < k; i++) {
+                    if (mat.consume[i][p] > 0L && inv[i].compareTo(HugeCount.of(mat.consume[i][p])) < 0) {
+                        canOne = false;
+                        break;
+                    }
+                }
+                if (canOne) {
+                    applyCraftsHuge(p, HugeCount.ONE, inv, roundRem, realRem, mat);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        boolean progressed = true;
+        while (progressed) {
+            progressed = false;
+            long[] deficitReserve = computeDeficitOneCraftReserveHuge(inv, roundRem, mat);
+            for (int p = 0; p < m; p++) {
+                if (roundRem[p].signum() <= 0) continue;
+                boolean pDeficit = hasDeficitHuge(p, inv, roundRem, mat);
+                HugeCount firable = roundRem[p];
+                for (int i = 0; i < k; i++) {
+                    long cons = mat.consume[i][p];
+                    if (cons <= 0L) continue;
+                    long otherRes = mat.produce[i][p] >= cons
+                            ? 0L
+                            : (deficitReserve[i] - (pDeficit ? cons : 0L));
+                    HugeCount avail = otherRes > 0L ? inv[i].subtract(otherRes) : inv[i];
+                    if (avail.signum() <= 0) {
+                        firable = HugeCount.ZERO;
+                        break;
+                    }
+                    HugeCount byI = avail.divideFloor(cons);
+                    if (byI.compareTo(firable) < 0) {
+                        firable = byI;
+                        if (firable.signum() == 0) break;
+                    }
+                }
+                if (firable.signum() > 0) {
+                    applyCraftsHuge(p, firable, inv, roundRem, realRem, mat);
+                    progressed = true;
+                    anyProgressed = true;
+                }
+            }
+        }
+        return anyProgressed;
+    }
+
+    private static void applyCraftsHuge(
+            int p,
+            HugeCount count,
+            HugeCount[] inv,
+            HugeCount[] roundRem,
+            @Nullable HugeCount[] realRem,
+            CycleMatrix mat
+    ) {
+        roundRem[p] = roundRem[p].subtract(count);
+        if (realRem != null) {
+            realRem[p] = realRem[p].subtract(count);
+        }
+        for (int i = 0; i < mat.itemCount; i++) {
+            long net = mat.produce[i][p] - mat.consume[i][p];
+            if (net != 0L) {
+                inv[i] = inv[i].add(count.multiply(net));
+            }
+        }
+    }
+
+    private static HugeCount computeUnblockCraftsHuge(int p, HugeCount[] inv, HugeCount[] roundRem, CycleMatrix mat) {
+        HugeCount best = null;
+        for (int i = 0; i < mat.itemCount; i++) {
+            long prod = mat.produce[i][p];
+            if (prod <= 0L) continue;
+            for (int q = 0; q < mat.patternCount; q++) {
+                if (q == p || roundRem[q].signum() <= 0) continue;
+                long cons = mat.consume[i][q];
+                if (cons > 0L && inv[i].compareTo(HugeCount.of(cons)) < 0) {
+                    HugeCount crafts = HugeCount.of(cons).subtract(inv[i]).divideCeiling(prod);
+                    best = best == null ? crafts : best.min(crafts);
+                }
+            }
+        }
+        if (best == null || best.signum() <= 0) return HugeCount.ONE;
+        return best.min(roundRem[p]);
+    }
+
+    private record MissingSeedHuge(int memberIndex, HugeCount shortfall) {}
+
+    private static MissingSeedHuge computeMissingSeedHuge(
+            HugeCount[] inv,
+            HugeCount[] roundRem,
+            CycleMatrix mat,
+            List<AEKey> members,
+            AEKey targetKey
+    ) {
+        int k = mat.itemCount;
+        int m = mat.patternCount;
+        List<Integer> candidates = new ArrayList<>(k);
+        int targetIdx = members.indexOf(targetKey);
+        if (targetIdx >= 0) candidates.add(targetIdx);
+        for (int i = 0; i < k; i++) {
+            if (i != targetIdx) candidates.add(i);
+        }
+
+        for (int cand : candidates) {
+            HugeCount[] simInv = inv.clone();
+            HugeCount[] simRem = roundRem.clone();
+            HugeCount added = HugeCount.ZERO;
+            boolean ok = true;
+            for (int step = 0; step < 50_000; step++) {
+                drainSafeHuge(simInv, simRem, null, mat, false);
+                if (allZeroHuge(simRem)) break;
+
+                HugeCount needCand = null;
+                long[] defRes = computeDeficitOneCraftReserveHuge(simInv, simRem, mat);
+                for (int p = 0; p < m; p++) {
+                    if (simRem[p].signum() <= 0 || mat.consume[cand][p] <= 0L) continue;
+                    long cons = mat.consume[cand][p];
+                    long otherRes = defRes[cand] - (hasDeficitHuge(p, simInv, simRem, mat) ? cons : 0L);
+                    HugeCount req = HugeCount.of(Math.max(cons, otherRes + cons));
+                    if (simInv[cand].compareTo(req) < 0) {
+                        HugeCount n = req.subtract(simInv[cand]);
+                        needCand = needCand == null ? n : needCand.min(n);
+                    }
+                }
+                if (needCand == null) {
+                    if (drainSafeHuge(simInv, simRem, null, mat, true)) {
+                        continue;
+                    }
+                    ok = false;
+                    break;
+                }
+                simInv[cand] = simInv[cand].add(needCand);
+                added = added.add(needCand);
+            }
+            if (ok && allZeroHuge(simRem) && added.signum() > 0) {
+                return new MissingSeedHuge(cand, added);
+            }
+        }
+
+        for (int p = 0; p < m; p++) {
+            if (roundRem[p].signum() <= 0) continue;
+            for (int i = 0; i < k; i++) {
+                if (mat.consume[i][p] > 0L) {
+                    HugeCount need = HugeCount.of(mat.consume[i][p]).subtract(inv[i]);
+                    if (need.signum() > 0) {
+                        return new MissingSeedHuge(i, need);
+                    }
+                }
+            }
+        }
+        return new MissingSeedHuge(0, HugeCount.ONE);
     }
 
     private static HugeCount computeCyclicWorkingCapitalHuge(

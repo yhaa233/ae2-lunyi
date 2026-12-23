@@ -75,6 +75,7 @@ public class ae2lunyi {
                 output.accept(ModBlocks.WHEELCHAIR_CPU_ITEM.get());
                 output.accept(ModItems.MULTIBLOCK_BUILDER.get());
                 output.accept(ModItems.PRISM_BUILDER.get());
+                output.accept(ModItems.ARMILLARY_BUILDER.get());
                 output.accept(ModItems.SPACE_FRAGMENT.get());
                 output.accept(ModItems.MYSTERY_CORE.get());
                 ModBlocks.MACHINE_PARTS.forEach(part -> output.accept(part.get()));
@@ -191,6 +192,7 @@ public class ae2lunyi {
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearCreativeSupply();
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearWirelessLinks();
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearBigAmountSync();
+                    com.dianzhong.lunyi.compat.ae2.Ae2Compat.clearPlannerSessions();
                     com.dianzhong.lunyi.compat.ae2.CraftExecutor.clearAll();
                     com.dianzhong.lunyi.item.DestructionExcavator.clearAll();
                     com.dianzhong.lunyi.item.TimeAuthorityManager.clearAll();
@@ -287,6 +289,7 @@ public class ae2lunyi {
             event.accept(ModItems.GOLDEN_SCEPTER);
             event.accept(ModItems.MULTIBLOCK_BUILDER);
             event.accept(ModItems.PRISM_BUILDER);
+            event.accept(ModItems.ARMILLARY_BUILDER);
         }
         // 刷怪蛋放进"刷怪蛋"页签
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {

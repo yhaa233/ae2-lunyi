@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.client;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.block.ArmillaryKeystoneBlock;
 import com.dianzhong.lunyi.block.AstralProjectorBlock;
 import com.dianzhong.lunyi.item.BuilderPlan;
 import com.dianzhong.lunyi.item.MultiblockBuilderItem;
@@ -65,7 +66,7 @@ public final class BuilderProjection {
             var view = new SpacePreviewLevel(level);
             view.append(new ScepterPreviewPayload(0, true, plan.blocks()));
             bounds = view.bounds;
-            if (!builder.isPrism()) {
+            if (builder.kind() == MultiblockBuilderItem.Kind.GLOBE) {
                 var center = BlockPos.ZERO.relative(player.getDirection(), 17);
                 bounds.encapsulate(center.offset(-18, 0, -18));
                 bounds.encapsulate(center.offset(18, 45, 18));
@@ -74,14 +75,37 @@ public final class BuilderProjection {
         }
         long now = level.getGameTime();
         if (lastOrigin == null || (now != checkedAt && !origin.equals(lastOrigin)) || now - checkedAt >= 5) {
-            conflict = (builder.isPrism() ? plan : plan.forSite(level, player, origin)).check(level, player, origin);
+            conflict = (builder.kind() == MultiblockBuilderItem.Kind.GLOBE ? plan.forSite(level, player, origin) : plan)
+                    .check(level, player, origin);
             checkedAt = now;
             lastOrigin = origin;
         }
         boolean valid = conflict == null;
         ScepterProjectionRenderer.drawProjection(event, mesh, origin, bounds,
                 valid ? 0.15F : 1F, valid ? 1F : 0.16F, valid ? 0.94F : 0.12F, valid ? null : conflict.pos());
-        if (builder.isPrism()) return;
+        if (builder.kind() == MultiblockBuilderItem.Kind.ARMILLARY) {
+            var anchor = origin.relative(player.getDirection(), ArmillaryKeystoneBlock.FRONT_OFFSET)
+                    .above(ArmillaryKeystoneBlock.KEYSTONE_Y);
+            var state = level.getBlockState(anchor);
+            if (state.getBlock() instanceof ArmillaryKeystoneBlock && state.getValue(ArmillaryKeystoneBlock.ACTIVE)) return;
+            var camera = event.getCamera().getPosition();
+            var poses = event.getPoseStack();
+            var buffers = mc.renderBuffers().bufferSource();
+            poses.pushPose();
+            try {
+                poses.translate(anchor.getX() + 0.5 - camera.x,
+                        anchor.getY() - ArmillaryKeystoneBlock.KEYSTONE_Y - camera.y,
+                        anchor.getZ() + 0.5 - camera.z);
+                float yawRad = (float) Math.toRadians(180.0 - player.getDirection().toYRot());
+                ArmillaryRenderer.drawPreview(poses, buffers, now,
+                        event.getPartialTick().getGameTimeDeltaPartialTick(true), yawRad);
+                buffers.endLastBatch();
+            } finally {
+                poses.popPose();
+            }
+            return;
+        }
+        if (builder.kind() != MultiblockBuilderItem.Kind.GLOBE) return;
         var anchor = origin.relative(player.getDirection(), 17).above(9);
         var state = level.getBlockState(anchor);
         if (state.getBlock() instanceof AstralProjectorBlock && state.getValue(AstralProjectorBlock.ACTIVE)) return;

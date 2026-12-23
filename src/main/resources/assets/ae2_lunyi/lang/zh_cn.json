@@ -1003,5 +1003,21 @@
   "gui.ae2_lunyi.scepter.structure_name.ae2_lunyi.prism_impact": "虹彩行星撞击坑",
   "gui.ae2_lunyi.scepter.structure_name.ae2.meteorite": "陨石",
   "gui.ae2_lunyi.scepter.structure_name.ae2lt.alien_starship": "外星飞船",
-  "gui.ae2_lunyi.scepter.structure_name.ae2lt.firmament_starship": "苍穹星舰"
+  "gui.ae2_lunyi.scepter.structure_name.ae2lt.firmament_starship": "苍穹星舰",
+  "block.ae2_lunyi.armillary_keystone": "曜轮浑仪主枢",
+  "block.ae2_lunyi.armillary_amber_vault": "琥珀晶格舱",
+  "block.ae2_lunyi.armillary_gyro_drum": "赤铜陀螺核",
+  "block.ae2_lunyi.armillary_corona_beacon": "日冕晶冠节点",
+  "block.ae2_lunyi.armillary_solar_truss": "曜金星轨桁架",
+  "block.ae2_lunyi.armillary_wing_plating": "象牙赤铜翼板",
+  "item.ae2_lunyi.armillary_builder": "曜轮浑仪一键搭建器",
+  "item.ae2_lunyi.armillary_builder.size": "曜轮浑仪 · 6,270 块 · 49 × 59 × 49 格（中心对称四翼）",
+  "item.ae2_lunyi.armillary_builder.use": "右键地面一键搭建展示结构，搭建完成后自动成型并启动3D星环动画",
+  "item.ae2_lunyi.armillary_builder.showcase": "纯景观展示多方块（无附加功能，仅作建筑观赏）",
+  "message.ae2_lunyi.builder.armillary_missing": "找不到曜轮浑仪蓝图，请检查模组资源",
+  "message.ae2_lunyi.builder.armillary_complete": "这里的曜轮浑仪已经完整",
+  "message.ae2_lunyi.builder.armillary_placed": "曜轮浑仪搭建完成 · 新放置 %s 块",
+  "jei.ae2_lunyi.multiblock.solar_armillary": "曜轮浑仪（展示）",
+  "jei.ae2_lunyi.multiblock.showcase_only": "景观展示结构",
+  "gui.ae2_lunyi.planner.title": "轮椅规划器"
 }

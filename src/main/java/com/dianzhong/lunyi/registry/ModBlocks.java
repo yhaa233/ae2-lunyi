@@ -2,6 +2,8 @@ package com.dianzhong.lunyi.registry;
 
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.AstralProjectorBlock;
+import com.dianzhong.lunyi.block.ArmillaryKeystoneBlock;
+import com.dianzhong.lunyi.block.ArmillaryPartBlock;
 import com.dianzhong.lunyi.block.AstralCollisionBlock;
 import com.dianzhong.lunyi.block.AstralPartBlock;
 import com.dianzhong.lunyi.block.PrismCoreBlock;
@@ -120,10 +122,56 @@ public final class ModBlocks {
             BLOCK_ENTITIES.register("prism_core", () -> BlockEntityType.Builder
                     .of(PrismCoreBlock.Core::new, PRISM_CORE.get()).build(null));
 
+    public static final DeferredHolder<Block, ArmillaryPartBlock> ARMILLARY_PART =
+            BLOCKS.register("armillary_part", () -> new ArmillaryPartBlock(machineProperties().noOcclusion()
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
+
+    public static final DeferredHolder<Block, ArmillaryKeystoneBlock> ARMILLARY_KEYSTONE =
+            BLOCKS.register("armillary_keystone", () -> new ArmillaryKeystoneBlock(armillaryProperties(5.0F, 12.0F, 12)
+                    .noOcclusion()
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                    .lightLevel(state -> state.getValue(ArmillaryKeystoneBlock.ACTIVE) ? 15 : 12)));
+    public static final DeferredItem<BlockItem> ARMILLARY_KEYSTONE_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_keystone", ARMILLARY_KEYSTONE);
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ArmillaryKeystoneBlock.Keystone>> ARMILLARY_KEYSTONE_BE =
+            BLOCK_ENTITIES.register("armillary_keystone", () -> BlockEntityType.Builder
+                    .of(ArmillaryKeystoneBlock.Keystone::new, ARMILLARY_KEYSTONE.get()).build(null));
+
+    public static final DeferredHolder<Block, Block> ARMILLARY_AMBER_VAULT =
+            BLOCKS.register("armillary_amber_vault", () -> new Block(armillaryProperties(3.5F, 8.0F, 9)));
+    public static final DeferredItem<BlockItem> ARMILLARY_AMBER_VAULT_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_amber_vault", ARMILLARY_AMBER_VAULT);
+
+    public static final DeferredHolder<Block, Block> ARMILLARY_GYRO_DRUM =
+            BLOCKS.register("armillary_gyro_drum", () -> new Block(armillaryProperties(3.5F, 8.0F, 6)));
+    public static final DeferredItem<BlockItem> ARMILLARY_GYRO_DRUM_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_gyro_drum", ARMILLARY_GYRO_DRUM);
+
+    public static final DeferredHolder<Block, Block> ARMILLARY_CORONA_BEACON =
+            BLOCKS.register("armillary_corona_beacon", () -> new Block(armillaryProperties(4.0F, 10.0F, 12)));
+    public static final DeferredItem<BlockItem> ARMILLARY_CORONA_BEACON_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_corona_beacon", ARMILLARY_CORONA_BEACON);
+
+    public static final DeferredHolder<Block, Block> ARMILLARY_SOLAR_TRUSS =
+            BLOCKS.register("armillary_solar_truss", () -> new Block(armillaryProperties(3.0F, 6.0F, 4)));
+    public static final DeferredItem<BlockItem> ARMILLARY_SOLAR_TRUSS_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_solar_truss", ARMILLARY_SOLAR_TRUSS);
+
+    public static final DeferredHolder<Block, Block> ARMILLARY_WING_PLATING =
+            BLOCKS.register("armillary_wing_plating", () -> new Block(armillaryProperties(3.0F, 6.0F, 5)));
+    public static final DeferredItem<BlockItem> ARMILLARY_WING_PLATING_ITEM =
+            ae2lunyi.ITEMS.registerSimpleBlockItem("armillary_wing_plating", ARMILLARY_WING_PLATING);
+
     public static final List<DeferredItem<BlockItem>> MACHINE_PARTS = List.of(
             PRISM_CORE_ITEM,
             ASTRAL_PROJECTOR_ITEM,
             HOLOGRAPHIC_CORE_ITEM,
+            ARMILLARY_KEYSTONE_ITEM,
+            ARMILLARY_AMBER_VAULT_ITEM,
+            ARMILLARY_GYRO_DRUM_ITEM,
+            ARMILLARY_CORONA_BEACON_ITEM,
+            ARMILLARY_SOLAR_TRUSS_ITEM,
+            ARMILLARY_WING_PLATING_ITEM,
             machinePart("industrial_casing"),
             machinePart("reinforced_casing"),
             machinePart("precision_assembly"),
@@ -131,6 +179,15 @@ public final class ModBlocks {
             machinePart("orbital_vent"),
             machinePart("orbital_core"),
             machinePart("orbital_casing"));
+
+    private static BlockBehaviour.Properties armillaryProperties(float destroyTime, float explosionResistance, int light) {
+        return BlockBehaviour.Properties.of()
+                .mapColor(MapColor.GOLD)
+                .sound(SoundType.METAL)
+                .strength(destroyTime, explosionResistance)
+                .lightLevel(state -> light)
+                .requiresCorrectToolForDrops();
+    }
 
     private static BlockBehaviour.Properties machineProperties() {
         return BlockBehaviour.Properties.of()

@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.compat.jei;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.client.ArmillaryRenderer;
 import com.dianzhong.lunyi.client.AstralPackRenderer;
 import com.dianzhong.lunyi.client.PrismRenderer;
 import com.dianzhong.lunyi.item.BuilderPlan;
@@ -49,6 +50,8 @@ public final class MultiblockStructureJeiCategory
             ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "multiblock/astral_globe");
     public static final ResourceLocation PRISM_ID =
             ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "multiblock/prism_ascent");
+    public static final ResourceLocation ARMILLARY_ID =
+            ResourceLocation.fromNamespaceAndPath(ae2lunyi.MODID, "multiblock/solar_armillary");
 
     public static final int WIDTH = 176;
     public static final int HEIGHT = 142;
@@ -83,7 +86,7 @@ public final class MultiblockStructureJeiCategory
     }
 
     public static List<StructureRecipe> buildRecipes() {
-        List<StructureRecipe> out = new ArrayList<>(2);
+        List<StructureRecipe> out = new ArrayList<>(3);
         StructureRecipe astral = buildAstralRecipe();
         if (astral != null) {
             out.add(astral);
@@ -92,7 +95,35 @@ public final class MultiblockStructureJeiCategory
         if (prism != null) {
             out.add(prism);
         }
+        StructureRecipe armillary = buildArmillaryRecipe();
+        if (armillary != null) {
+            out.add(armillary);
+        }
         return List.copyOf(out);
+    }
+
+    public static StructureRecipe buildArmillaryRecipe() {
+        BuilderPlan plan = BuilderPlan.armillary(Direction.NORTH);
+        if (plan == null) {
+            return null;
+        }
+        var mats = plan.materials();
+        int total = mats.stream().mapToInt(BuilderPlan.MaterialRequirement::count).sum();
+        ItemStack builder = ModItems.ARMILLARY_BUILDER.isBound()
+                ? new ItemStack(ModItems.ARMILLARY_BUILDER.get())
+                : ItemStack.EMPTY;
+        ItemStack core = ModBlocks.ARMILLARY_KEYSTONE_ITEM.isBound()
+                ? new ItemStack(ModBlocks.ARMILLARY_KEYSTONE_ITEM.get())
+                : ItemStack.EMPTY;
+        return new StructureRecipe(
+                ARMILLARY_ID,
+                false,
+                Component.translatable("jei.ae2_lunyi.multiblock.solar_armillary"),
+                "49 × 59 × 49",
+                total,
+                builder,
+                core,
+                mats);
     }
 
     public static StructureRecipe buildAstralRecipe() {
@@ -214,9 +245,10 @@ public final class MultiblockStructureJeiCategory
     @Override
     public void draw(StructureRecipe recipe, IRecipeSlotsView recipeSlotsView,
                      GuiGraphics graphics, double mouseX, double mouseY) {
-        int accent = recipe.prism() ? 0xFFD99BF6 : 0xFF67D8E8;
-        int accentDim = recipe.prism() ? 0x55D99BF6 : 0x5567D8E8;
-        int headerBg = recipe.prism() ? 0xFF171326 : 0xFF0E1B24;
+        boolean armillary = ARMILLARY_ID.equals(recipe.id());
+        int accent = armillary ? 0xFFE3A43B : (recipe.prism() ? 0xFFD99BF6 : 0xFF67D8E8);
+        int accentDim = armillary ? 0x55E3A43B : (recipe.prism() ? 0x55D99BF6 : 0x5567D8E8);
+        int headerBg = armillary ? 0xFF241A12 : (recipe.prism() ? 0xFF171326 : 0xFF0E1B24);
 
         graphics.fill(0, 0, WIDTH, HEIGHT, 0xFF0C121B);
         graphics.fill(0, 0, WIDTH, 1, accentDim);
@@ -241,7 +273,11 @@ public final class MultiblockStructureJeiCategory
         int vh = 56;
         graphics.fill(vx, vy, vx + vw, vy + vh, 0xFF080D14);
         drawOutline(graphics, vx, vy, vw, vh, accentDim);
-        renderPreview3D(graphics, recipe.prism(), vx, vy, vw, vh);
+        if (armillary) {
+            renderPreview3D(graphics, false, true, vx, vy, vw, vh);
+        } else {
+            renderPreview3D(graphics, recipe.prism(), false, vx, vy, vw, vh);
+        }
 
         // 右侧结构规格 + 核心 / 搭建器槽位
         int ix = 85;
@@ -273,7 +309,7 @@ public final class MultiblockStructureJeiCategory
         }
     }
 
-    private static void renderPreview3D(GuiGraphics graphics, boolean prism, int vx, int vy, int vw, int vh) {
+    private static void renderPreview3D(GuiGraphics graphics, boolean prism, boolean armillary, int vx, int vy, int vw, int vh) {
         Minecraft mc = Minecraft.getInstance();
         long gameTime = mc != null && mc.level != null ? mc.level.getGameTime() : Util.getMillis() / 50L;
         float partial = mc != null ? mc.getTimer().getGameTimeDeltaPartialTick(true) : 0.0F;
@@ -290,7 +326,10 @@ public final class MultiblockStructureJeiCategory
             graphics.flush();
             graphics.enableScissor(sx1, sy1, sx2, sy2);
             Lighting.setupFor3DItems();
-            if (prism) {
+            if (armillary) {
+                ArmillaryRenderer.drawGuiArmillary(graphics.pose(), graphics.bufferSource(), gameTime, partial,
+                        cx, cy + 4.0F, 0.72F);
+            } else if (prism) {
                 PrismRenderer.drawGuiPrism(graphics.pose(), graphics.bufferSource(), gameTime, partial,
                         cx, cy + 4.0F, 0.36F);
             } else {

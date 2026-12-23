@@ -1000,6 +1000,248 @@ class CraftPlanner2Test {
     }
 
     @Test
+    void certusQuartzDiamondCycleWorksFromAllEntryPointsAndSeedCombinations() {
+        // User's exact scenario:
+        // 1 Certus + 1000 Water -> 1 Charged
+        // 1 Charged -> 1 Dust
+        // 16 Dust + 16 Charged + 500 Water -> 64 Certus
+        AEKey certus = key("certus_quartz");
+        AEKey charged = key("charged_certus_quartz");
+        AEKey dust = key("certus_quartz_dust");
+        AEKey water = key("water");
+        recipe(charged, 1, in(certus, 1), in(water, 1000));
+        recipe(dust, 1, in(charged, 1));
+        recipe(certus, 64, in(dust, 16), in(charged, 16), in(water, 500));
+
+        // 0 seed: must NOT report cyclic dependency error; must report accurate 32-seed shortage.
+        CraftPlanner2.BigStockView noSeedStock = k -> k.equals(water) ? null : BigInteger.ZERO;
+        CraftPlan zeroSeed = CraftPlanner2.plan(new GenericStack(charged, 16), 16, noSeedStock,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertFalse(zeroSeed.success());
+        assertTrue(zeroSeed.errors().isEmpty(), "Diamond amplifying cycle must not produce cyclic errors");
+        assertTrue(zeroSeed.hasCycleOrRecursion());
+        assertEquals(List.of(new CraftPlan.Missing(charged, 32L, 0L)), zeroSeed.missing());
+
+        // 31 Certus is 1 short of bootstrapping 16 Dust + 16 Charged
+        CraftPlanner2.BigStockView shortSeed = k -> {
+            if (k.equals(water)) return null;
+            if (k.equals(certus)) return BigInteger.valueOf(31L);
+            return BigInteger.ZERO;
+        };
+        CraftPlan plan31 = CraftPlanner2.plan(new GenericStack(charged, 16), 16, shortSeed,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertFalse(plan31.success());
+        assertTrue(plan31.errors().isEmpty());
+
+        // 1000 Dust alone CANNOT bootstrap (Certus still needs 16 Charged!)
+        CraftPlanner2.BigStockView dustOnly = k -> {
+            if (k.equals(water)) return null;
+            if (k.equals(dust)) return BigInteger.valueOf(1000L);
+            return BigInteger.ZERO;
+        };
+        CraftPlan planDustOnly = CraftPlanner2.plan(new GenericStack(charged, 16), 16, dustOnly,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertFalse(planDustOnly.success());
+        assertTrue(planDustOnly.errors().isEmpty());
+
+        // Ordering Charged (16 and 1000) from EVERY valid seed combination:
+        // (a) 32 Certus, (b) 32 Charged, (c) 16 Dust + 16 Charged, (d) 16 Dust + 16 Certus, (e) 10 Dust + 10 Charged + 12 Certus
+        List<Map<AEKey, Long>> validSeeds = List.of(
+                Map.of(certus, 32L),
+                Map.of(charged, 32L),
+                Map.of(dust, 16L, charged, 16L),
+                Map.of(dust, 16L, certus, 16L),
+                Map.of(dust, 10L, charged, 10L, certus, 12L),
+                Map.of(certus, 1000L) // abundant stock must not over-borrow
+        );
+        for (Map<AEKey, Long> seedMap : validSeeds) {
+            CraftPlanner2.BigStockView sv = k -> k.equals(water) ? null : BigInteger.valueOf(seedMap.getOrDefault(k, 0L));
+            for (long orderAmt : new long[]{16L, 1000L}) {
+                CraftPlan p = CraftPlanner2.plan(new GenericStack(charged, orderAmt), orderAmt, sv,
+                        PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+                assertTrue(p.success(), "Order " + orderAmt + " Charged must succeed with seed " + seedMap);
+                assertTrue(p.errors().isEmpty());
+                assertTrue(p.hasCycleOrRecursion());
+                long totalSeedBorrowed = n(p.baseNeeds(), certus) + n(p.baseNeeds(), charged) + n(p.baseNeeds(), dust);
+                assertEquals(32L, totalSeedBorrowed, "Exactly 32 total seed should be borrowed for " + seedMap);
+                // Conservation of mass: total crystals delivered - total borrowed == net crystals produced (32 * certusCrafts)
+                long cCrafts = n(p.craftCounts(), certus);
+                long totalOut = n(p.deliveries(), certus) + n(p.deliveries(), charged) + n(p.deliveries(), dust);
+                assertEquals(totalSeedBorrowed + 32L * cCrafts, totalOut);
+                assertTrue(n(p.deliveries(), charged) >= orderAmt);
+            }
+        }
+
+        // Order Certus directly and order Dust directly (all 3 entry points!)
+        CraftPlanner2.BigStockView certusSeed = k -> {
+            if (k.equals(water)) return null;
+            if (k.equals(certus)) return BigInteger.valueOf(32L);
+            return BigInteger.ZERO;
+        };
+        CraftPlan orderCertus = CraftPlanner2.plan(new GenericStack(certus, 1000), 1000, certusSeed,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(orderCertus.success());
+        assertEquals(32L, n(orderCertus.craftCounts(), certus)); // 32 * 32 = 1024 >= 1000
+        assertEquals(32L, n(orderCertus.baseNeeds(), certus));
+        assertEquals(1056L, n(orderCertus.deliveries(), certus)); // 1024 net + 32 returned seed
+
+        CraftPlan orderDust = CraftPlanner2.plan(new GenericStack(dust, 100), 100, certusSeed,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(orderDust.success());
+        assertTrue(n(orderDust.deliveries(), dust) >= 100L);
+        assertEquals(32L, n(orderDust.baseNeeds(), certus));
+
+        // Zero stock with fallback non-cyclic seed recipe: 1 certus_ore -> 4 certus (needs 8 ore = 32 certus)
+        AEKey ore = key("certus_ore");
+        recipe(certus, 4, in(ore, 1));
+        CraftPlanner2.BigStockView oreOnly = k -> {
+            if (k.equals(water)) return null;
+            if (k.equals(ore)) return BigInteger.valueOf(100L);
+            return BigInteger.ZERO;
+        };
+        CraftPlan seeded = CraftPlanner2.plan(new GenericStack(charged, 1000), 1000, oreOnly,
+                PatternIndex.ofCandidates(table), null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(seeded.success());
+        assertEquals(8L, n(seeded.baseNeeds(), ore));
+    }
+
+    @Test
+    void similarComplexAmplifyingCyclesAreRecognizedAndNonAmplifyingAreRejected() {
+        // 1. Figure-8 Certus variant (Dust crushed from Certus instead of Charged)
+        AEKey certus = key("certus");
+        AEKey charged = key("charged");
+        AEKey dust = key("dust");
+        AEKey water = key("water");
+        recipe(charged, 1, in(certus, 1), in(water, 1000));
+        recipe(dust, 1, in(certus, 1));
+        recipe(certus, 64, in(dust, 16), in(charged, 16), in(water, 500));
+        stock.put(certus, 32L);
+        stock.put(water, 10_000_000L);
+
+        CraftPlan fig8 = plan(charged, 200);
+        assertTrue(fig8.success());
+        assertTrue(fig8.hasCycleOrRecursion());
+        assertEquals(32L, n(fig8.baseNeeds(), certus));
+
+        // 2. Combined self-loop + multi-step cycle: 1 A + 1 B -> 4 A; 1 A -> 1 B
+        table.clear();
+        stock.clear();
+        AEKey a = key("a");
+        AEKey b = key("b");
+        recipe(a, 4, in(a, 1), in(b, 1));
+        recipe(b, 1, in(a, 1));
+        stock.put(a, 2L);
+
+        CraftPlan selfPlusMulti = plan(a, 100);
+        assertTrue(selfPlusMulti.success());
+        assertEquals(50L, n(selfPlusMulti.craftCounts(), a));
+        assertEquals(50L, n(selfPlusMulti.craftCounts(), b));
+        assertEquals(Map.of(a, 2L), selfPlusMulti.baseNeeds());
+        assertEquals(Map.of(a, 102L), selfPlusMulti.deliveries());
+
+        // 3. Chained dependent SCCs: Fluix cycle depends on Certus diamond cycle + multi-member consumer
+        table.clear();
+        stock.clear();
+        AEKey fluix = key("fluix");
+        AEKey fluixDust = key("fluix_dust");
+        AEKey processor = key("processor");
+        recipe(charged, 1, in(certus, 1), in(water, 1000));
+        recipe(dust, 1, in(charged, 1));
+        recipe(certus, 64, in(dust, 16), in(charged, 16), in(water, 500));
+        recipe(fluix, 2, in(fluixDust, 1), in(charged, 1), in(water, 500));
+        recipe(fluixDust, 1, in(fluix, 1));
+        recipe(processor, 1, in(fluix, 10), in(charged, 5), in(certus, 5), in(dust, 5));
+        stock.put(certus, 32L);
+        stock.put(fluix, 1L);
+        stock.put(water, 100_000_000L);
+
+        CraftPlan chained = plan(processor, 10);
+        assertTrue(chained.success());
+        assertEquals(10L, n(chained.craftCounts(), processor));
+        // 1 fluix in stock satisfies 1 of 100 needed AND bootstraps the remaining 99 fluix crafts!
+        assertEquals(99L, n(chained.craftCounts(), fluix));
+        assertEquals(99L, n(chained.craftCounts(), fluixDust));
+        assertEquals(32L, n(chained.baseNeeds(), certus));
+        assertEquals(1L, n(chained.baseNeeds(), fluix));
+
+        // 4. Pathological barely-amplifying ratio (999 B -> 1000 A, 1000 A -> 1000 B): O(1) affine jump
+        table.clear();
+        stock.clear();
+        recipe(a, 1000, in(b, 999));
+        recipe(b, 1000, in(a, 1000));
+        stock.put(a, 1000L);
+
+        CraftPlan tight = plan(a, 1);
+        assertTrue(tight.success());
+        assertEquals(1000L, n(tight.craftCounts(), a));
+        assertEquals(999L, n(tight.craftCounts(), b));
+        assertEquals(Map.of(a, 1000L), tight.baseNeeds());
+        assertEquals(Map.of(a, 2000L), tight.deliveries());
+
+        // 5. Byproduct-assisted cycle: 1 B -> 2 A + 1 C, 1 A + 1 C -> 1 B, 1 A -> 1 C
+        table.clear();
+        stock.clear();
+        AEKey c = key("c");
+        recipeWithByproducts(a, 2, List.of(new GenericStack(c, 1)), in(b, 1));
+        recipe(b, 1, in(a, 1), in(c, 1));
+        recipe(c, 1, in(a, 1));
+        stock.put(b, 1L);
+
+        CraftPlan byp = plan(a, 10);
+        assertTrue(byp.success());
+        assertEquals(10L, n(byp.craftCounts(), a));
+        assertEquals(10L, n(byp.craftCounts(), b));
+        assertEquals(0L, n(byp.craftCounts(), c));
+        assertEquals(Map.of(b, 1L), byp.baseNeeds());
+        assertEquals(Map.of(a, 10L, b, 1L), byp.deliveries());
+
+        // 6. Shared multi-output processing cycle: (1 A -> 1 B + 1 C) and (1 B + 1 C -> 2 A)
+        table.clear();
+        stock.clear();
+        IPatternDetails splitPat = mock(IPatternDetails.class);
+        IPatternDetails.IInput splitIn = mock(IPatternDetails.IInput.class);
+        when(splitIn.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(a, 1)});
+        when(splitIn.getMultiplier()).thenReturn(1L);
+        when(splitPat.getInputs()).thenReturn(new IPatternDetails.IInput[]{splitIn});
+        List<GenericStack> splitOuts = List.of(new GenericStack(b, 1), new GenericStack(c, 1));
+        when(splitPat.getOutputs()).thenReturn(splitOuts);
+        when(splitPat.getPrimaryOutput()).thenReturn(splitOuts.getFirst());
+
+        IPatternDetails mergePat = mock(IPatternDetails.class);
+        IPatternDetails.IInput mInB = mock(IPatternDetails.IInput.class);
+        when(mInB.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(b, 1)});
+        when(mInB.getMultiplier()).thenReturn(1L);
+        IPatternDetails.IInput mInC = mock(IPatternDetails.IInput.class);
+        when(mInC.getPossibleInputs()).thenReturn(new GenericStack[]{new GenericStack(c, 1)});
+        when(mInC.getMultiplier()).thenReturn(1L);
+        when(mergePat.getInputs()).thenReturn(new IPatternDetails.IInput[]{mInB, mInC});
+        List<GenericStack> mergeOuts = List.of(new GenericStack(a, 2));
+        when(mergePat.getOutputs()).thenReturn(mergeOuts);
+        when(mergePat.getPrimaryOutput()).thenReturn(mergeOuts.getFirst());
+
+        PatternIndex sharedIdx = PatternIndex.ofPatterns(List.of(splitPat, mergePat));
+        CraftPlan shared = CraftPlanner2.plan(new GenericStack(a, 20), 20,
+                k -> k.equals(a) ? 1L : 0L, sharedIdx, null, CraftPlanner2.DEFAULT_NODE_LIMIT);
+        assertTrue(shared.success());
+        assertEquals(BigInteger.valueOf(20L), shared.patternCrafts().get(splitPat));
+        assertEquals(BigInteger.valueOf(20L), shared.patternCrafts().get(mergePat));
+        assertEquals(Map.of(a, 1L), shared.baseNeeds());
+        assertEquals(Map.of(a, 21L), shared.deliveries());
+
+        // 7. Non-amplifying break-even diamond cycle (16 Dust + 16 Charged -> 32 Certus) MUST be rejected!
+        table.clear();
+        stock.clear();
+        recipe(charged, 1, in(certus, 1));
+        recipe(dust, 1, in(charged, 1));
+        recipe(certus, 32, in(dust, 16), in(charged, 16));
+        stock.put(certus, 1000L);
+
+        CraftPlan breakEven = plan(charged, 16);
+        assertFalse(breakEven.success());
+        assertFalse(breakEven.errors().isEmpty(), "Break-even diamond cycle must be rejected as cyclic dependency");
+    }
+
+    @Test
     void plannerHasNoDefaultNodeOrDepthCap() {
         // 1,000-node deep chain (far above previous 512 node limit and 16 depth limit)
         int length = 1000;

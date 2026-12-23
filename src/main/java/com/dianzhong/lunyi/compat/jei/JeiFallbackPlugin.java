@@ -70,6 +70,16 @@ public final class JeiFallbackPlugin implements IModPlugin {
                         new net.minecraft.world.item.ItemStack(com.dianzhong.lunyi.registry.ModItems.MULTIBLOCK_BUILDER.get()),
                         MultiblockStructureJeiCategory.TYPE);
             }
+            if (com.dianzhong.lunyi.registry.ModItems.ARMILLARY_BUILDER.isBound()) {
+                registration.addRecipeCatalyst(
+                        new net.minecraft.world.item.ItemStack(com.dianzhong.lunyi.registry.ModItems.ARMILLARY_BUILDER.get()),
+                        MultiblockStructureJeiCategory.TYPE);
+            }
+            if (com.dianzhong.lunyi.registry.ModBlocks.ARMILLARY_KEYSTONE_ITEM.isBound()) {
+                registration.addRecipeCatalyst(
+                        new net.minecraft.world.item.ItemStack(com.dianzhong.lunyi.registry.ModBlocks.ARMILLARY_KEYSTONE_ITEM.get()),
+                        MultiblockStructureJeiCategory.TYPE);
+            }
             if (com.dianzhong.lunyi.registry.ModBlocks.PRISM_CORE_ITEM.isBound()) {
                 var prismCore = new net.minecraft.world.item.ItemStack(
                         com.dianzhong.lunyi.registry.ModBlocks.PRISM_CORE_ITEM.get());
@@ -160,6 +170,51 @@ public final class JeiFallbackPlugin implements IModPlugin {
             com.dianzhong.lunyi.ae2lunyi.LOGGER.warn(
                     "JEI: failed to register the wheelchair terminal recipe transfer handler", t);
         }
+    }
+
+    @Override
+    public void registerGuiHandlers(mezz.jei.api.registration.IGuiHandlerRegistration registration) {
+        if (!com.dianzhong.lunyi.compat.ae2.Ae2Compat.isAvailable()) {
+            return;
+        }
+        try {
+            registerPlannerGuiExclusion(registration);
+        } catch (Throwable t) {
+            com.dianzhong.lunyi.ae2lunyi.LOGGER.warn("JEI: failed to register Lunyi planner GUI handlers", t);
+        }
+    }
+
+    private static void registerPlannerGuiExclusion(mezz.jei.api.registration.IGuiHandlerRegistration registration) {
+        registration.addGuiScreenHandler(
+                com.dianzhong.lunyi.client.planner.LunyiAmountScreen.class,
+                screen -> {
+                    var b = screen.getPanelBounds();
+                    if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) return null;
+                    return new mezz.jei.api.gui.handlers.IGuiProperties() {
+                        @Override public Class<? extends net.minecraft.client.gui.screens.Screen> screenClass() { return com.dianzhong.lunyi.client.planner.LunyiAmountScreen.class; }
+                        @Override public int guiLeft() { return Math.max(0, screen.getPanelBounds().getX()); }
+                        @Override public int guiTop() { return Math.max(0, screen.getPanelBounds().getY()); }
+                        @Override public int guiXSize() { return Math.max(1, screen.getPanelBounds().getWidth()); }
+                        @Override public int guiYSize() { return Math.max(1, screen.getPanelBounds().getHeight()); }
+                        @Override public int screenWidth() { return screen.width; }
+                        @Override public int screenHeight() { return screen.height; }
+                    };
+                });
+        registration.addGuiScreenHandler(
+                com.dianzhong.lunyi.client.planner.LunyiPlannerScreen.class,
+                screen -> {
+                    var b = screen.getPanelBounds();
+                    if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) return null;
+                    return new mezz.jei.api.gui.handlers.IGuiProperties() {
+                        @Override public Class<? extends net.minecraft.client.gui.screens.Screen> screenClass() { return com.dianzhong.lunyi.client.planner.LunyiPlannerScreen.class; }
+                        @Override public int guiLeft() { return Math.max(0, screen.getPanelBounds().getX()); }
+                        @Override public int guiTop() { return Math.max(0, screen.getPanelBounds().getY()); }
+                        @Override public int guiXSize() { return Math.max(1, screen.getPanelBounds().getWidth()); }
+                        @Override public int guiYSize() { return Math.max(1, screen.getPanelBounds().getHeight()); }
+                        @Override public int screenWidth() { return screen.width; }
+                        @Override public int screenHeight() { return screen.height; }
+                    };
+                });
     }
 
     @Override

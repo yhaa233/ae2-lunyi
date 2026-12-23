@@ -57,8 +57,31 @@ public final class Ae2Compat {
             event.registrar("1").optional()
                     .playToClient(GalaxyBigAmountSyncPayload.TYPE, GalaxyBigAmountSyncPayload.STREAM_CODEC,
                             (payload, context) -> context.enqueueWork(() -> GalaxyBigAmountClientCache.apply(payload)));
+            LunyiPlannerNetwork.register(event);
         } catch (Throwable t) {
             logOnce("register big amount sync payload", t);
+        }
+    }
+
+    public static void clearPlannerSessions() {
+        if (!isAvailable()) {
+            return;
+        }
+        try {
+            LunyiPlannerSessionManager.clearAll();
+        } catch (Throwable t) {
+            logOnce("clear planner sessions", t);
+        }
+    }
+
+    public static void clearPlannerPlayer(java.util.UUID playerId) {
+        if (!isAvailable() || playerId == null) {
+            return;
+        }
+        try {
+            LunyiPlannerSessionManager.clearPlayer(playerId);
+        } catch (Throwable t) {
+            logOnce("clear planner player state", t);
         }
     }
 

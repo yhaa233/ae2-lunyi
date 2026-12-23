@@ -1,9 +1,12 @@
 package com.dianzhong.lunyi.item;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.block.ArmillaryKeystoneBlock;
+import com.dianzhong.lunyi.block.ArmillaryPartBlock;
 import com.dianzhong.lunyi.block.AstralProjectorBlock;
 import com.dianzhong.lunyi.block.AstralPartBlock;
 import com.dianzhong.lunyi.block.PrismCoreBlock;
+import com.dianzhong.lunyi.block.WheelchairCpuBlock;
 import com.dianzhong.lunyi.network.ScepterPreviewPayload.GhostBlock;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.io.IOException;
@@ -68,7 +71,8 @@ public record BuilderPlan(List<GhostBlock> blocks, List<GhostBlock> previous) {
         if (key == null) return 3;
         if (ae2lunyi.MODID.equals(key.getNamespace())) {
             String path = key.getPath();
-            if ("astral_projector".equals(path) || "prism_core".equals(path) || "holographic_core".equals(path)) {
+            if ("astral_projector".equals(path) || "prism_core".equals(path)
+                    || "holographic_core".equals(path) || "armillary_keystone".equals(path)) {
                 return 0;
             }
             return 1;
@@ -86,9 +90,19 @@ public record BuilderPlan(List<GhostBlock> blocks, List<GhostBlock> previous) {
                 load("/data/" + ae2lunyi.MODID + "/structure/prism_ascent.nbt", PRISM_FRONT);
     }
 
+    private static class Armillary {
+        static final Map<Direction, BuilderPlan> PLANS =
+                load("/data/" + ae2lunyi.MODID + "/structure/solar_armillary.nbt");
+    }
+
     @Nullable
     public static BuilderPlan prism(Direction facing) {
         return Prism.PLANS.get(facing);
+    }
+
+    @Nullable
+    public static BuilderPlan armillary(Direction facing) {
+        return Armillary.PLANS.get(facing);
     }
 
     // Only a completely intact old globe can be upgraded. Never clear an arbitrary bounding box.
@@ -151,7 +165,16 @@ public record BuilderPlan(List<GhostBlock> blocks, List<GhostBlock> previous) {
     public static boolean same(BlockState current, BlockState expected) {
         if (current.getBlock() instanceof PrismCoreBlock)
             return current.setValue(PrismCoreBlock.PHASE, 0) == expected;
-        return current == expected || AstralPartBlock.original(current) == expected || (current.getBlock() instanceof AstralProjectorBlock
+        if (current.getBlock() instanceof ArmillaryKeystoneBlock)
+            return current.setValue(ArmillaryKeystoneBlock.ACTIVE, false) == expected;
+        if (current.getBlock() instanceof WheelchairCpuBlock && expected.getBlock() instanceof WheelchairCpuBlock)
+            return true;
+        if (current.is(Blocks.COPPER_BULB) && expected.is(Blocks.COPPER_BULB))
+            return true;
+        return current == expected
+                || AstralPartBlock.original(current) == expected
+                || ArmillaryPartBlock.original(current) == expected
+                || (current.getBlock() instanceof AstralProjectorBlock
                 && current.setValue(AstralProjectorBlock.ACTIVE, false) == expected);
     }
 

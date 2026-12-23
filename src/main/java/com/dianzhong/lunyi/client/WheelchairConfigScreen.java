@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  * 前七项是本机设置，后面各项对应服务端的公共配置，只在单人游戏里允许修改。
  */
 public final class WheelchairConfigScreen extends Screen {
-    private static final int CLIENT_ROW_COUNT = 9;
+    private static final int CLIENT_ROW_COUNT = 11;
     private static final int VEIN_MINE_SIZE_ROW_INDEX = 8;
     private static final int CPU_THREADS_ROW_INDEX = CLIENT_ROW_COUNT;
     private static final int[] VEIN_MINE_SIZE_PRESETS = {
@@ -89,6 +89,9 @@ public final class WheelchairConfigScreen extends Screen {
                 () -> startCapture(7), true));
         rows.add(new Row(() -> Component.literal("连锁挖掘大小"),
                 this::veinMineSizeText, () -> { }, true));
+        rows.add(new Row(() -> Component.literal("轮椅规划器界面"),
+                () -> Component.literal(ClientSettings.useLunyiPlannerUi ? "暖白双页界面" : "原版 AE2 界面"),
+                this::togglePlannerUi, true));
 
         rows.add(new Row(() -> Component.literal("普通任务并发上限"),
                 this::cpuThreadsText, () -> { }, true));
@@ -106,6 +109,11 @@ public final class WheelchairConfigScreen extends Screen {
 
     private void toggleInventoryKeyBehavior() {
         ClientSettings.inventoryKeyOpensTerminal = !ClientSettings.inventoryKeyOpensTerminal;
+        ClientSettings.save();
+    }
+
+    private void togglePlannerUi() {
+        ClientSettings.useLunyiPlannerUi = !ClientSettings.useLunyiPlannerUi;
         ClientSettings.save();
     }
 

@@ -29,6 +29,12 @@
     "ae2_lunyi:brushed_steel_panel",
     "ae2_lunyi:orbital_vent",
     "ae2_lunyi:orbital_core",
-    "ae2_lunyi:orbital_casing"
+    "ae2_lunyi:orbital_casing",
+    "ae2_lunyi:armillary_keystone",
+    "ae2_lunyi:armillary_amber_vault",
+    "ae2_lunyi:armillary_gyro_drum",
+    "ae2_lunyi:armillary_corona_beacon",
+    "ae2_lunyi:armillary_solar_truss",
+    "ae2_lunyi:armillary_wing_plating"
   ]
 }

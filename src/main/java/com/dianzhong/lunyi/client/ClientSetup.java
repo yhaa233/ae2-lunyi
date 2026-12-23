@@ -110,6 +110,7 @@ public final class ClientSetup {
             event.registerBlockEntityRenderer(ModBlocks.ASTRAL_PROJECTOR_BE.get(), context -> new AstralGlobeRenderer());
             event.registerBlockEntityRenderer(ModBlocks.PRISM_CORE_BE.get(), context -> new PrismRenderer());
             event.registerBlockEntityRenderer(ModBlocks.PRISM_RIFT_BE.get(), context -> new PrismRenderer.ReturnRift());
+            event.registerBlockEntityRenderer(ModBlocks.ARMILLARY_KEYSTONE_BE.get(), context -> new ArmillaryRenderer());
             event.registerBlockEntityRenderer(ModBlocks.YHAA233_DOLL_BE.get(), context -> new Yhaa233DollRenderer());
         }
 
@@ -400,6 +401,7 @@ public final class ClientSetup {
             AstralGlobeRenderer.clear();
             com.dianzhong.lunyi.block.AstralResearchData.clearClientState();
             PrismRenderer.clear();
+            ArmillaryRenderer.clear();
             PrismSky.clear();
             ScepterStructureCache.clear();
             ScepterSpaceCache.clear();

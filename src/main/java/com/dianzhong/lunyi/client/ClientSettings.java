@@ -41,6 +41,34 @@ public final class ClientSettings {
     /** 连锁挖掘单次最大方块数（1 ~ 2048，默认 64）。 */
     public static int veinMineSize = 64;
 
+    // -----------------------------------------------------------------------
+    // 轮椅规划器 UI 尺寸与偏好设置
+    // -----------------------------------------------------------------------
+    /** 是否启用轮椅暖白双页面规划器界面。 */
+    public static boolean useLunyiPlannerUi = true;
+    /** 规划器窗口偏好宽度（逻辑像素）。 */
+    public static int plannerWidth = 520;
+    /** 规划器窗口偏好高度（逻辑像素）。 */
+    public static int plannerHeight = 320;
+    /** 合成树是否使用紧凑节点模式。 */
+    public static boolean plannerCompactTree = false;
+    /** 规划页默认子视图：tree / matrix / diag。 */
+    public static String plannerDefaultSubTab = "tree";
+    /** 执行中枢偏好：auto / astral / wheelchair / vanilla。 */
+    public static String plannerEnginePref = "auto";
+    /** 缺料策略：report / craft_less。 */
+    public static String plannerMissingStrategy = "report";
+    /** 原料安全保留线：none / fixed / percent / global。 */
+    public static String plannerReserveMode = "none";
+    /** 是否自动展开自递归/多步增殖闭环。 */
+    public static boolean plannerSolveCycles = true;
+    /** 就绪时是否直接下单跳过确认页。 */
+    public static boolean plannerAutoStart = false;
+    /** 全局保留原料表（物品注册 ID -> 保留数量）。 */
+    public static final java.util.Map<String, Long> plannerGlobalReserves = new java.util.LinkedHashMap<>();
+    /** 最近下单记录（物品注册 ID -> 最近 6 条表达式）。 */
+    public static final java.util.Map<String, java.util.List<String>> plannerRecentAmounts = new java.util.LinkedHashMap<>();
+
     public static final int DEFAULT_VEIN_MINE_SIZE = 64;
     public static final int MIN_VEIN_MINE_SIZE = 1;
     public static final int MAX_VEIN_MINE_SIZE = 2048;
@@ -124,6 +152,37 @@ public final class ClientSettings {
             if (object.has("scepterModeKey")) scepterModeKey = object.get("scepterModeKey").getAsInt();
             if (object.has("veinMineKey")) veinMineKey = object.get("veinMineKey").getAsInt();
             if (object.has("veinMineSize")) veinMineSize = clampVeinMineSize(object.get("veinMineSize").getAsInt());
+            if (object.has("useLunyiPlannerUi")) useLunyiPlannerUi = object.get("useLunyiPlannerUi").getAsBoolean();
+            if (object.has("plannerWidth")) plannerWidth = Math.max(320, Math.min(1600, object.get("plannerWidth").getAsInt()));
+            if (object.has("plannerHeight")) plannerHeight = Math.max(220, Math.min(1200, object.get("plannerHeight").getAsInt()));
+            if (object.has("plannerCompactTree")) plannerCompactTree = object.get("plannerCompactTree").getAsBoolean();
+            if (object.has("plannerDefaultSubTab")) plannerDefaultSubTab = object.get("plannerDefaultSubTab").getAsString();
+            if (object.has("plannerEnginePref")) plannerEnginePref = object.get("plannerEnginePref").getAsString();
+            if (object.has("plannerMissingStrategy")) plannerMissingStrategy = object.get("plannerMissingStrategy").getAsString();
+            if (object.has("plannerReserveMode")) plannerReserveMode = object.get("plannerReserveMode").getAsString();
+            if (object.has("plannerSolveCycles")) plannerSolveCycles = object.get("plannerSolveCycles").getAsBoolean();
+            if (object.has("plannerAutoStart")) plannerAutoStart = object.get("plannerAutoStart").getAsBoolean();
+            if (object.has("plannerGlobalReserves") && object.get("plannerGlobalReserves").isJsonObject()) {
+                plannerGlobalReserves.clear();
+                for (var entry : object.getAsJsonObject("plannerGlobalReserves").entrySet()) {
+                    try {
+                        long v = entry.getValue().getAsLong();
+                        if (v > 0L) plannerGlobalReserves.put(entry.getKey(), v);
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (object.has("plannerRecentAmounts") && object.get("plannerRecentAmounts").isJsonObject()) {
+                plannerRecentAmounts.clear();
+                for (var entry : object.getAsJsonObject("plannerRecentAmounts").entrySet()) {
+                    if (!entry.getValue().isJsonArray()) continue;
+                    var list = new java.util.ArrayList<String>();
+                    for (var el : entry.getValue().getAsJsonArray()) {
+                        String s = el.getAsString();
+                        if (s != null && !s.isBlank() && list.size() < 6) list.add(s);
+                    }
+                    if (!list.isEmpty()) plannerRecentAmounts.put(entry.getKey(), list);
+                }
+            }
             sanitizeKeys();
             applyToEntity();
         } catch (Throwable t) {
@@ -145,6 +204,26 @@ public final class ClientSettings {
             object.addProperty("scepterModeKey", scepterModeKey);
             object.addProperty("veinMineKey", veinMineKey);
             object.addProperty("veinMineSize", clampVeinMineSize(veinMineSize));
+            object.addProperty("useLunyiPlannerUi", useLunyiPlannerUi);
+            object.addProperty("plannerWidth", plannerWidth);
+            object.addProperty("plannerHeight", plannerHeight);
+            object.addProperty("plannerCompactTree", plannerCompactTree);
+            object.addProperty("plannerDefaultSubTab", plannerDefaultSubTab == null ? "tree" : plannerDefaultSubTab);
+            object.addProperty("plannerEnginePref", plannerEnginePref == null ? "auto" : plannerEnginePref);
+            object.addProperty("plannerMissingStrategy", plannerMissingStrategy == null ? "report" : plannerMissingStrategy);
+            object.addProperty("plannerReserveMode", plannerReserveMode == null ? "none" : plannerReserveMode);
+            object.addProperty("plannerSolveCycles", plannerSolveCycles);
+            object.addProperty("plannerAutoStart", plannerAutoStart);
+            JsonObject resObj = new JsonObject();
+            plannerGlobalReserves.forEach(resObj::addProperty);
+            object.add("plannerGlobalReserves", resObj);
+            JsonObject recObj = new JsonObject();
+            plannerRecentAmounts.forEach((k, list) -> {
+                var arr = new com.google.gson.JsonArray();
+                for (String s : list) arr.add(s);
+                recObj.add(k, arr);
+            });
+            object.add("plannerRecentAmounts", recObj);
             Files.createDirectories(PATH.getParent());
             Files.writeString(PATH, GSON.toJson(object));
             applyToEntity();
@@ -195,5 +274,33 @@ public final class ClientSettings {
     public static boolean canHandleKeys() {
         Minecraft minecraft = Minecraft.getInstance();
         return minecraft.screen == null && minecraft.player != null;
+    }
+
+    public static void recordRecentAmount(String itemId, String expr) {
+        if (itemId == null || itemId.isBlank() || expr == null || expr.isBlank()) return;
+        String clean = expr.trim();
+        var list = new java.util.ArrayList<>(plannerRecentAmounts.getOrDefault(itemId, java.util.List.of()));
+        list.remove(clean);
+        list.add(0, clean);
+        while (list.size() > 6) list.remove(list.size() - 1);
+        plannerRecentAmounts.put(itemId, list);
+        if (plannerRecentAmounts.size() > 128) {
+            var it = plannerRecentAmounts.keySet().iterator();
+            if (it.hasNext()) {
+                it.next();
+                it.remove();
+            }
+        }
+        save();
+    }
+
+    public static void toggleGlobalReserve(String itemId, long defaultAmount) {
+        if (itemId == null || itemId.isBlank()) return;
+        if (plannerGlobalReserves.containsKey(itemId)) {
+            plannerGlobalReserves.remove(itemId);
+        } else {
+            plannerGlobalReserves.put(itemId, Math.max(1L, defaultAmount));
+        }
+        save();
     }
 }

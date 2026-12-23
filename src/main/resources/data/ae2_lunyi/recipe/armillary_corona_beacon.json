@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "DED",
+    "CQL",
+    "HSH"
+  ],
+  "key": {
+    "D": { "item": "minecraft:diamond_block" },
+    "E": { "item": "ae2:engineering_processor" },
+    "C": { "item": "ae2:calculation_processor" },
+    "Q": { "item": "ae2:quantum_ring" },
+    "L": { "item": "ae2:logic_processor" },
+    "H": { "item": "minecraft:shroomlight" },
+    "S": { "item": "ae2:singularity" }
+  },
+  "result": { "id": "ae2_lunyi:armillary_corona_beacon", "count": 1 }
+}

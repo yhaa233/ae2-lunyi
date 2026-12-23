@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    { "item": "ae2_lunyi:armillary_keystone" },
+    { "item": "ae2_lunyi:wheelchair_cpu" },
+    { "item": "ae2_lunyi:armillary_solar_truss" }
+  ],
+  "result": { "id": "ae2_lunyi:armillary_builder", "count": 1 }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GQG",
+    "BFB",
+    "GCG"
+  ],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "Q": { "item": "ae2:quartz_fiber" },
+    "B": { "item": "minecraft:polished_blackstone" },
+    "F": { "item": "ae2:fluix_crystal" },
+    "C": { "item": "ae2:certus_quartz_crystal" }
+  },
+  "result": { "id": "ae2_lunyi:armillary_solar_truss", "count": 16 }
+}

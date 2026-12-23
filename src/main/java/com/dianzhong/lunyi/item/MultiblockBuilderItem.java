@@ -1,6 +1,7 @@
 package com.dianzhong.lunyi.item;
 
 import com.dianzhong.lunyi.ae2lunyi;
+import com.dianzhong.lunyi.block.ArmillaryKeystoneBlock;
 import com.dianzhong.lunyi.block.PrismCoreBlock;
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
 import com.dianzhong.lunyi.network.ScepterPreviewPayload.GhostBlock;
@@ -32,24 +33,47 @@ import org.jetbrains.annotations.Nullable;
 
 public final class MultiblockBuilderItem extends Item {
     private static final String MESSAGE = "message.ae2_lunyi.builder.";
-    private final boolean prism;
+
+    public enum Kind {
+        GLOBE,
+        PRISM,
+        ARMILLARY
+    }
+
+    private final Kind kind;
 
     public MultiblockBuilderItem() {
-        this(false);
+        this(Kind.GLOBE);
     }
 
     public MultiblockBuilderItem(boolean prism) {
+        this(prism ? Kind.PRISM : Kind.GLOBE);
+    }
+
+    public MultiblockBuilderItem(Kind kind) {
         super(new Properties().stacksTo(1).rarity(Rarity.EPIC));
-        this.prism = prism;
+        this.kind = kind == null ? Kind.GLOBE : kind;
+    }
+
+    public Kind kind() {
+        return kind;
     }
 
     public boolean isPrism() {
-        return prism;
+        return kind == Kind.PRISM;
+    }
+
+    public boolean isArmillary() {
+        return kind == Kind.ARMILLARY;
     }
 
     @Nullable
     public BuilderPlan plan(Direction facing) {
-        return prism ? BuilderPlan.prism(facing) : BuilderPlan.globe(facing);
+        return switch (kind) {
+            case PRISM -> BuilderPlan.prism(facing);
+            case ARMILLARY -> BuilderPlan.armillary(facing);
+            case GLOBE -> BuilderPlan.globe(facing);
+        };
     }
 
     @Override
@@ -58,13 +82,20 @@ public final class MultiblockBuilderItem extends Item {
         var point = GoldenScepterItem.getAeLinkPos(stack);
         if (point != null) lines.add(Component.literal("ME  "+point.dimension().location()+"  "+point.pos().toShortString())
                 .withStyle(ChatFormatting.AQUA));
-        if (prism) {
+        if (kind == Kind.PRISM) {
             if (!com.dianzhong.lunyi.block.AstralResearchData.isClientStargateUnlocked()) {
                 lines.add(Component.translatable("item.ae2_lunyi.prism_builder.research_locked").withStyle(ChatFormatting.RED));
             }
             lines.add(Component.translatable("item.ae2_lunyi.prism_builder.size").withStyle(ChatFormatting.AQUA));
             lines.add(Component.translatable("item.ae2_lunyi.prism_builder.use").withStyle(ChatFormatting.GRAY));
             lines.add(Component.translatable("message.ae2_lunyi.prism.link").withStyle(ChatFormatting.LIGHT_PURPLE));
+            lines.add(Component.translatable("item.ae2_lunyi.multiblock_builder.preview").withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        if (kind == Kind.ARMILLARY) {
+            lines.add(Component.translatable("item.ae2_lunyi.armillary_builder.size").withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("item.ae2_lunyi.armillary_builder.use").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable("item.ae2_lunyi.armillary_builder.showcase").withStyle(ChatFormatting.YELLOW));
             lines.add(Component.translatable("item.ae2_lunyi.multiblock_builder.preview").withStyle(ChatFormatting.GRAY));
             return;
         }
@@ -113,7 +144,7 @@ public final class MultiblockBuilderItem extends Item {
                 player.displayClientMessage(Component.translatable(MESSAGE+"linked"),true);
                 return InteractionResult.CONSUME;
             }
-            if (prism && level.getBlockEntity(clicked) instanceof PrismCoreBlock.Core core) {
+            if (isPrism() && level.getBlockEntity(clicked) instanceof PrismCoreBlock.Core core) {
                 var point = GoldenScepterItem.getAeLinkPos(tool);
                 if (point != null) core.bind(point.equals(core.wireless()) ? null : point);
                 player.displayClientMessage(Component.translatable("message.ae2_lunyi.prism."+
@@ -124,8 +155,9 @@ public final class MultiblockBuilderItem extends Item {
         BlockPos origin = entrance(player, clicked, context.getClickedFace());
         if (origin == null) return message(player, "ground");
         BuilderPlan plan = plan(player.getDirection());
-        if (plan == null) return message(player, prism ? "prism_missing" : "missing");
-        if (prism) {
+        if (plan == null) return message(player,
+                kind == Kind.PRISM ? "prism_missing" : kind == Kind.ARMILLARY ? "armillary_missing" : "missing");
+        if (isPrism()) {
             var core = origin.relative(player.getDirection(), BuilderPlan.PRISM_FRONT).above(16);
             if (level.hasChunk(core.getX() >> 4, core.getZ() >> 4)) {
                 var state = level.getBlockState(core);
@@ -133,12 +165,13 @@ public final class MultiblockBuilderItem extends Item {
                     return message(player, "prism_complete");
             }
         }
-        if (!prism) plan = plan.forSite(level, player, origin);
+        if (kind == Kind.GLOBE) plan = plan.forSite(level, player, origin);
         boolean upgrading = !plan.previous().isEmpty();
         var changes = new ArrayList<GhostBlock>();
         var conflict = plan.check(level, player, origin, changes);
         if (conflict != null) return message(player, conflict.reason(), conflict.pos().toShortString());
-        if (changes.isEmpty()) return message(player, prism ? "prism_complete" : "complete");
+        if (changes.isEmpty()) return message(player,
+                kind == Kind.PRISM ? "prism_complete" : kind == Kind.ARMILLARY ? "armillary_complete" : "complete");
         var wireless = GoldenScepterItem.getAeLinkPos(tool);
         final BuilderMaterials materials;
         if (player.isCreative()) {
@@ -178,6 +211,8 @@ public final class MultiblockBuilderItem extends Item {
         var checkPos = origin.offset(changes.getFirst().offset());
         var expected = level.getBlockState(checkPos);
         var lens = origin.relative(player.getDirection(),BuilderPlan.PRISM_FRONT).above(16);
+        var keystonePos = origin.relative(player.getDirection(), ArmillaryKeystoneBlock.FRONT_OFFSET)
+                .above(ArmillaryKeystoneBlock.KEYSTONE_Y);
         int count = changes.size();
         var server = level.getServer();
         server.tell(new TickTask(server.getTickCount(), () -> {
@@ -185,9 +220,13 @@ public final class MultiblockBuilderItem extends Item {
                 message(player, "protected", checkPos.toShortString());
                 return;
             }
-            if (prism && wireless != null && level.getBlockEntity(lens) instanceof PrismCoreBlock.Core core) core.bind(wireless);
+            if (isPrism() && wireless != null && level.getBlockEntity(lens) instanceof PrismCoreBlock.Core core) core.bind(wireless);
+            if (isArmillary()) ArmillaryKeystoneBlock.tryFormNow(level, keystonePos);
             level.playSound(null, origin, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 1F, 1.1F);
-            player.displayClientMessage(Component.translatable(MESSAGE + (prism ? "prism_placed" : upgrading ? "upgraded" : "placed"), count)
+            String placedKey = kind == Kind.PRISM ? "prism_placed"
+                    : kind == Kind.ARMILLARY ? "armillary_placed"
+                    : (upgrading ? "upgraded" : "placed");
+            player.displayClientMessage(Component.translatable(MESSAGE + placedKey, count)
                     .withStyle(ChatFormatting.AQUA), true);
         }));
         return InteractionResult.CONSUME;

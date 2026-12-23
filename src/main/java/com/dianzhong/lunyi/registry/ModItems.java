@@ -32,6 +32,8 @@ public final class ModItems {
             ITEMS.register("multiblock_builder", () -> new MultiblockBuilderItem());
     public static final DeferredItem<MultiblockBuilderItem> PRISM_BUILDER =
             ITEMS.register("prism_builder", () -> new MultiblockBuilderItem(true));
+    public static final DeferredItem<MultiblockBuilderItem> ARMILLARY_BUILDER =
+            ITEMS.register("armillary_builder", () -> new MultiblockBuilderItem(MultiblockBuilderItem.Kind.ARMILLARY));
     public static final DeferredItem<Item> SPACE_FRAGMENT = ITEMS.registerSimpleItem("space_fragment");
     public static final DeferredItem<MysteryCoreItem> MYSTERY_CORE = ITEMS.register("mystery_core", MysteryCoreItem::new);
     public static final DeferredItem<Item> VOID_PHASE_O =

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "CQC",
+    "SLS",
+    "CGC"
+  ],
+  "key": {
+    "C": { "item": "minecraft:cut_copper" },
+    "Q": { "item": "ae2:quartz_fiber" },
+    "S": { "item": "minecraft:smooth_quartz" },
+    "L": { "item": "ae2:logic_processor" },
+    "G": { "item": "ae2:fluix_glass_cable" }
+  },
+  "result": { "id": "ae2_lunyi:armillary_wing_plating", "count": 8 }
+}

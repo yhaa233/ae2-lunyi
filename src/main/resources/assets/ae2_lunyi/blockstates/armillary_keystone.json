@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "active=false": { "model": "ae2_lunyi:block/armillary_keystone" },
+    "active=true": { "model": "ae2_lunyi:block/armillary_part" }
+  }
+}

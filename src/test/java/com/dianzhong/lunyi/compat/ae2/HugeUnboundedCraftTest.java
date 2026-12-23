@@ -18,6 +18,7 @@ import appeng.api.storage.IStorageMounts;
 import appeng.api.storage.IStorageProvider;
 import appeng.api.storage.MEStorage;
 import appeng.api.storage.StorageCells;
+import appeng.api.storage.cells.StorageCell;
 import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
@@ -219,6 +220,42 @@ class HugeUnboundedCraftTest {
             assertEquals(target100k, cycPlan.patternCrafts().get(pStep2));
             assertEquals(target100k, cycPlan.baseNeeds().get(water));
             assertEquals(target100k.add(1L), cycPlan.deliveries().get(gold));
+
+            // 4. Multi-branch Certus-style diamond cycle at 1e100000, 1e100000000, and Avogadro's tower + CraftTreeSnapshot
+            var pCharge = simplePattern(Map.of(iron, 1L, water, 1000L), Map.of(gold, 1L));
+            var pCrush = simplePattern(Map.of(gold, 1L), Map.of(emerald, 1L));
+            var pGrow = simplePattern(Map.of(emerald, 16L, gold, 16L, water, 500L), Map.of(iron, 64L));
+            var diamondIdx = PatternIndex.ofPatterns(List.of(pCharge, pCrush, pGrow));
+            CraftPlanner2.HugeStockView diamondStock = key -> {
+                if (key.equals(water)) return null; // infinite water
+                if (key.equals(iron)) return HugeCount.of(32L); // 32 base Certus seed
+                return HugeCount.ZERO;
+            };
+            for (HugeCount targetAmt : new HugeCount[]{
+                    HugeCount.of(16L),
+                    HugeCount.powerOfTen(100_000L),
+                    HugeCount.powerOfTen(100_000_000L),
+                    HugeCount.avogadroTower()
+            }) {
+                var res = CraftPlanner2.planHugeWithTree(
+                        1L, new GenericStack(gold, Long.MAX_VALUE), targetAmt, targetAmt,
+                        diamondStock, diamondIdx, level, CraftPlanner2.DEFAULT_NODE_LIMIT,
+                        false, "星渊仪", List.of());
+                assertTrue(res.plan().success(), "Diamond cycle must succeed for " + targetAmt.formatShort());
+                assertTrue(res.plan().errors().isEmpty());
+                assertTrue(res.snapshot().readyToStart());
+                assertEquals(HugeCount.of(32L), res.plan().baseNeeds().get(iron));
+                assertTrue(res.plan().deliveries().get(gold).compareTo(targetAmt) >= 0);
+                // Tree snapshot must have ZERO ERROR nodes and recognize all 3 members as CYCLE
+                long errCount = res.snapshot().nodes().stream()
+                        .filter(n -> n.status() == com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus.ERROR)
+                        .count();
+                long cycCount = res.snapshot().nodes().stream()
+                        .filter(n -> n.status() == com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus.CYCLE)
+                        .count();
+                assertEquals(0L, errCount, "No node should be marked ERROR / 死循环样板");
+                assertEquals(3L, cycCount, "All 3 members of the diamond loop must be CYCLE");
+            }
         }
     }
 
@@ -335,6 +372,79 @@ class HugeUnboundedCraftTest {
             assertTrue(session.isInfiniteSupply(water), "VoidPhaseCell behind CompositeStorage must be infinite for fluids");
             assertNull(session.queryHugeStock(cobble));
             assertNull(session.queryHugeStock(water));
+        }
+    }
+
+    @Test
+    void asyncStockSnapshotReadsMainThreadGuardedCellsAndPlans64BatchCertusCycleOffThread() {
+        var certus = AEItemKey.of(Items.QUARTZ);
+        var charged = AEItemKey.of(Items.AMETHYST_SHARD);
+        var dust = AEItemKey.of(Items.SUGAR);
+        var water = AEFluidKey.of(Fluids.WATER);
+
+        // Exact 64-batch Reaction Chamber style Certus diamond loop:
+        // 64 Certus + 1000 Water -> 64 Charged
+        // 1 Charged -> 1 Dust
+        // 16 Dust + 16 Charged + 500 Water -> 64 Certus
+        var pCharge64 = simplePattern(Map.of(certus, 64L, water, 1000L), Map.of(charged, 64L));
+        var pCrush = simplePattern(Map.of(charged, 1L), Map.of(dust, 1L));
+        var pGrow = simplePattern(Map.of(dust, 16L, charged, 16L, water, 500L), Map.of(certus, 64L));
+        var index = PatternIndex.ofPatterns(List.of(pCharge64, pCrush, pGrow));
+
+        // Simulate a main-thread-guarded storage (just like InfiniteStorageCell / external storage buses):
+        // returns 64 on Server thread, returns 0 if queried off-thread!
+        boolean[] onServerThread = {true};
+        for (AEKey stockedSeed : new AEKey[]{certus, charged}) {
+            onServerThread[0] = true;
+            MEStorage guardedStorage = mock(MEStorage.class);
+            when(guardedStorage.extract(any(), anyLong(), eq(Actionable.SIMULATE), any())).thenAnswer(inv -> {
+                if (!onServerThread[0]) return 0L; // simulates server.isSameThread() == false!
+                AEKey k = inv.getArgument(0);
+                long req = inv.getArgument(1);
+                if (k.equals(stockedSeed)) return Math.min(req, 64L);
+                if (k.equals(water)) return req;
+                return 0L;
+            });
+
+            var grid = mock(IGrid.class);
+            var drive = mock(DriveBlockEntity.class);
+            var fakeWaterInf = new TestInfinityWaterCell(water);
+            when(drive.isPowered()).thenReturn(true);
+            when(drive.getCellCount()).thenReturn(1);
+            when(drive.getOriginalCellInventory(0)).thenReturn(fakeWaterInf);
+            when(grid.getMachines(any())).thenReturn(Set.of());
+            when(grid.getMachineClasses()).thenReturn(Set.of(DriveBlockEntity.class));
+            when(grid.getMachines(DriveBlockEntity.class)).thenReturn(Set.of(drive));
+            when(grid.getActiveMachines(DriveBlockEntity.class)).thenReturn(Set.of(drive));
+
+            // 1. Capture snapshot on server thread (same flow as LunyiPlannerSessionManager)
+            var session = MeInfiniteCellBridge.openSession(grid, guardedStorage, IActionSource.empty());
+            var probeKeys = index.collectReachableKeys(charged, 8192);
+            assertEquals(Set.of(charged, certus, dust, water), probeKeys);
+            CraftPlanner2.HugeStockView snap = session.snapshotHugeStock(probeKeys);
+
+            // 2. Switch to off-thread planner worker (where direct storage.extract would return 0!)
+            onServerThread[0] = false;
+            assertEquals(0L, guardedStorage.extract(stockedSeed, Long.MAX_VALUE, Actionable.SIMULATE, IActionSource.empty()));
+            assertEquals(HugeCount.of(64L), snap.countHuge(stockedSeed),
+                    "Pre-snapshotted stock must still read 64 off-thread for " + stockedSeed);
+
+            var level = mock(Level.class);
+            try (var validation = mockStatic(RecipeValidator.class)) {
+                validation.when(() -> RecipeValidator.check(eq(level), any())).thenReturn(RecipeValidator.Check.OK);
+
+                for (HugeCount orderAmt : new HugeCount[]{HugeCount.ONE, HugeCount.of(1000L), HugeCount.powerOfTen(100_000L)}) {
+                    var res = CraftPlanner2.planHugeWithTree(
+                            1L, new GenericStack(charged, Math.max(1L, orderAmt.clampToLong())),
+                            orderAmt, orderAmt, snap, index, level, CraftPlanner2.DEFAULT_NODE_LIMIT,
+                            false, "星渊仪 · 在线", List.of());
+                    assertTrue(res.plan().success(), "64-batch Certus cycle must succeed off-thread with 64 "
+                            + stockedSeed + " for order " + orderAmt.formatShort());
+                    assertTrue(res.snapshot().readyToStart());
+                    assertTrue(res.plan().missing().isEmpty());
+                    assertTrue(res.plan().errors().isEmpty());
+                }
+            }
         }
     }
 
@@ -495,5 +605,41 @@ class HugeUnboundedCraftTest {
         when(pattern.getOutputs()).thenReturn(outList);
         when(pattern.getPrimaryOutput()).thenReturn(outList.getFirst());
         return pattern;
+    }
+
+    private static final class TestInfinityWaterCell implements StorageCell {
+        private final AEKey key;
+
+        TestInfinityWaterCell(AEKey key) {
+            this.key = key;
+        }
+
+        @Override
+        public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
+            return key.equals(what) ? amount : 0L;
+        }
+
+        @Override
+        public void getAvailableStacks(appeng.api.stacks.KeyCounter out) {
+            out.add(key, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public appeng.api.storage.cells.CellState getStatus() {
+            return appeng.api.storage.cells.CellState.NOT_EMPTY;
+        }
+
+        @Override
+        public double getIdleDrain() {
+            return 0.0;
+        }
+
+        @Override
+        public void persist() {}
+
+        @Override
+        public net.minecraft.network.chat.Component getDescription() {
+            return net.minecraft.network.chat.Component.empty();
+        }
     }
 }

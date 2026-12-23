@@ -297,4 +297,53 @@ public final class PatternIndex {
     public boolean containsOutput(AEKey key) {
         return !forOutput(key).isEmpty();
     }
+
+    /**
+     * Collect all {@link AEKey}s reachable from {@code target} through indexed patterns
+     * (outputs, inputs, container remainders, and retained catalysts), bounded by {@code maxKeys}.
+     * Used on the server main thread to pre-snapshot stock before dispatching async planning.
+     */
+    public Set<AEKey> collectReachableKeys(@Nullable AEKey target, int maxKeys) {
+        if (target == null || maxKeys <= 0) {
+            return Set.of();
+        }
+        Set<AEKey> visited = new LinkedHashSet<>();
+        java.util.Deque<AEKey> queue = new java.util.ArrayDeque<>();
+        visited.add(target);
+        queue.add(target);
+
+        while (!queue.isEmpty() && visited.size() < maxKeys) {
+            AEKey cur = queue.poll();
+            for (Candidate cand : forOutput(cur)) {
+                IPatternDetails pat = cand.pattern();
+                if (pat == null) continue;
+                for (GenericStack out : pat.getOutputs()) {
+                    if (out != null && out.what() != null && visited.size() < maxKeys && visited.add(out.what())) {
+                        queue.add(out.what());
+                    }
+                }
+                for (var input : pat.getInputs()) {
+                    for (GenericStack opt : input.getPossibleInputs()) {
+                        if (opt == null || opt.what() == null) continue;
+                        if (visited.size() < maxKeys && visited.add(opt.what())) {
+                            queue.add(opt.what());
+                        }
+                        AEKey rem = input.getRemainingKey(opt.what());
+                        if (rem != null && visited.size() < maxKeys && visited.add(rem)) {
+                            queue.add(rem);
+                        }
+                    }
+                }
+                var retained = MmcrPatterns.retained(pat);
+                if (retained != null) {
+                    for (AEKey rk : retained.keySet()) {
+                        if (rk != null && visited.size() < maxKeys && visited.add(rk)) {
+                            queue.add(rk);
+                        }
+                    }
+                }
+            }
+        }
+        return visited;
+    }
 }

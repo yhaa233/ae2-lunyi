@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "CMC",
+    "PSP",
+    "IMI"
+  ],
+  "key": {
+    "C": { "item": "minecraft:copper_block" },
+    "M": { "item": "ae2:256k_crafting_storage" },
+    "P": { "item": "ae2:calculation_processor" },
+    "S": { "item": "ae2:spatial_cell_component_16" },
+    "I": { "item": "minecraft:blue_ice" }
+  },
+  "result": { "id": "ae2_lunyi:armillary_amber_vault", "count": 2 }
+}

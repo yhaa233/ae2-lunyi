@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GAG",
+    "EFE",
+    "MAM"
+  ],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "A": { "item": "ae2:crafting_accelerator" },
+    "E": { "item": "ae2:engineering_processor" },
+    "F": { "item": "ae2:fluix_pearl" },
+    "M": { "item": "minecraft:amethyst_block" }
+  },
+  "result": { "id": "ae2_lunyi:armillary_gyro_drum", "count": 2 }
+}
