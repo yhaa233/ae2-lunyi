@@ -241,4 +241,98 @@ class AstralCatalysisTest {
         assertFalse(decoded.crystals().get(1).outputToggleable());
         assertFalse(decoded.crystals().get(1).outputMatterBall());
     }
+
+    @Test
+    void ae2AddonMotherRocksDynamicallyMatchCrystalResourcesAndBlocks() {
+        // 1. 验证各类 AE2 及其附属母岩词干剥离
+        assertEquals("quartz", CrystalCatalysisBridge.extractMotherRockStem("flawless_budding_quartz"));
+        assertEquals("overload_crystal", CrystalCatalysisBridge.extractMotherRockStem("flawless_budding_overload_crystal"));
+        assertEquals("entro", CrystalCatalysisBridge.extractMotherRockStem("entro_budding_fully"));
+        assertEquals("lattra", CrystalCatalysisBridge.extractMotherRockStem("lattra_budding_fully"));
+        assertEquals("grette", CrystalCatalysisBridge.extractMotherRockStem("flawless_budding_grette"));
+        assertEquals("ember", CrystalCatalysisBridge.extractMotherRockStem("budding_ember_flawless"));
+        assertEquals("paradox", CrystalCatalysisBridge.extractMotherRockStem("almost_flawless_budding_paradox"));
+        assertEquals("time_crystal", CrystalCatalysisBridge.extractMotherRockStem("entropy_increased_flawless_time_crystal_mother_rock"));
+        assertEquals("spatial_crystal", CrystalCatalysisBridge.extractMotherRockStem("flawless_spatial_crystal_mother_rock"));
+        assertEquals("lux", CrystalCatalysisBridge.extractMotherRockStem("sparkling_lux_mother_rock"));
+        assertEquals("ender_quartz", CrystalCatalysisBridge.extractMotherRockStem("ender_quartz_mother_rock"));
+
+        // 2. 验证 AE2 附属命名空间识别与非 AE2 模组隔离
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("ae2"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("ae2ts"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("ae2_gvt"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("extendedae_plus"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("neoecoprototype"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("appliedas"));
+        assertTrue(CrystalCatalysisBridge.isAe2OrAddonNamespace("ae2_custom_addon"));
+        assertFalse(CrystalCatalysisBridge.isAe2OrAddonNamespace("minecraft"));
+        assertFalse(CrystalCatalysisBridge.isAe2OrAddonNamespace("justdynathings"));
+        assertFalse(CrystalCatalysisBridge.isAe2OrAddonNamespace("farmersdelight"));
+
+        // 3. 验证母岩 → 水晶 → 水晶块完整自动推导链（含未来任意新 AE2 附属）
+        var fakeItems = java.util.Set.of(
+                "ae2ts:time_crystal", "ae2ts:spatial_crystal", "ae2ts:lux_crystal",
+                "ae2_gvt:paradox_crystal", "extendedae_plus:lattra_crystal",
+                "neoecoprototype:grette_crystal", "ae2cs:purified_ender_quartz",
+                "ae2_future:starlight_crystal"
+        );
+        var fakeBlocks = java.util.Set.of(
+                "ae2ts:time_crystal_block", "ae2ts:spatial_crystal_block", "ae2ts:lux_crystal_block",
+                "ae2_gvt:paradox_block", "extendedae_plus:lattra_crystal_block",
+                "neoecoprototype:grette_crystal_block", "ae2cs:ender_quartz_block",
+                "ae2_future:starlight_crystal_block"
+        );
+        java.util.function.Predicate<String> crystalCheck = id -> fakeItems.contains(id)
+                && CrystalCatalysisBridge.isCrystalResourcePath(id.substring(id.indexOf(':') + 1));
+
+        java.util.List<String> discoveredCrystals = new java.util.ArrayList<>();
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2ts", "entropy_increased_flawless_time_crystal_mother_rock", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2ts", "flawless_spatial_crystal_mother_rock", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2ts", "sparkling_lux_mother_rock", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2_gvt", "almost_flawless_budding_paradox", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "extendedae_plus", "lattra_budding_fully", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "neoecoprototype", "flawless_budding_grette", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2cs", "ender_quartz_mother_rock", fakeItems::contains, crystalCheck));
+        discoveredCrystals.addAll(CrystalCatalysisBridge.resolveCrystalsForMotherRock(
+                "ae2_future", "flawless_budding_starlight", fakeItems::contains, crystalCheck));
+
+        java.util.Map<String, String> mappedBlocks = new java.util.LinkedHashMap<>();
+        CrystalCatalysisBridge.matchCrystalBlocksByNaming(discoveredCrystals, fakeBlocks::contains, mappedBlocks);
+
+        assertEquals("ae2ts:time_crystal", mappedBlocks.get("ae2ts:time_crystal_block"));
+        assertEquals("ae2ts:spatial_crystal", mappedBlocks.get("ae2ts:spatial_crystal_block"));
+        assertEquals("ae2ts:lux_crystal", mappedBlocks.get("ae2ts:lux_crystal_block"));
+        assertEquals("ae2_gvt:paradox_crystal", mappedBlocks.get("ae2_gvt:paradox_block"));
+        assertEquals("extendedae_plus:lattra_crystal", mappedBlocks.get("extendedae_plus:lattra_crystal_block"));
+        assertEquals("neoecoprototype:grette_crystal", mappedBlocks.get("neoecoprototype:grette_crystal_block"));
+        assertEquals("ae2cs:purified_ender_quartz", mappedBlocks.get("ae2cs:ender_quartz_block"));
+        assertEquals("ae2_future:starlight_crystal", mappedBlocks.get("ae2_future:starlight_crystal_block"));
+
+        // 4. 验证母岩本身、压缩块与装饰块不会被误收入催化仓
+        assertFalse(CrystalCatalysisBridge.isEligibleCrystalBlockId(
+                net.minecraft.resources.ResourceLocation.parse("ae2:flawless_budding_quartz")));
+        assertFalse(CrystalCatalysisBridge.isEligibleCrystalBlockId(
+                net.minecraft.resources.ResourceLocation.parse("ae2ts:entropy_increased_flawless_time_crystal_mother_rock")));
+        assertFalse(CrystalCatalysisBridge.isEligibleCrystalBlockId(
+                net.minecraft.resources.ResourceLocation.parse("ae2ts:polished_time_crystal_block")));
+        assertFalse(CrystalCatalysisBridge.isEligibleCrystalBlockId(
+                net.minecraft.resources.ResourceLocation.parse("allthecompressed:amethyst_block_1x")));
+        assertTrue(CrystalCatalysisBridge.isEligibleCrystalBlockId(
+                net.minecraft.resources.ResourceLocation.parse("ae2ts:time_crystal_block")));
+
+        // 5. 验证运行时基础注册表项仍保持完整兼容
+        assertEquals("minecraft:amethyst_shard",
+                CrystalCatalysisBridge.resolveCrystalId(null, "minecraft:amethyst_block"));
+        assertEquals("ae2:certus_quartz_crystal",
+                CrystalCatalysisBridge.resolveCrystalId(null, "ae2:quartz_block"));
+        assertEquals("ae2:fluix_crystal",
+                CrystalCatalysisBridge.resolveCrystalId(null, "ae2:fluix_block"));
+    }
 }

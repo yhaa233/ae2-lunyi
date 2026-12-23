@@ -52,6 +52,10 @@ public final class ClientSettings {
     public static int plannerHeight = 320;
     /** 合成树是否使用紧凑节点模式。 */
     public static boolean plannerCompactTree = false;
+    /** 是否为左右两侧 JEI 书签栏与物品列表自动留出安全边距。 */
+    public static boolean plannerJeiMargins = true;
+    /** 合成树布局模式：auto（大树自动放射） / radial（放射状） / topdown（自顶向下）。 */
+    public static String plannerTreeLayout = "auto";
     /** 规划页默认子视图：tree / matrix / diag。 */
     public static String plannerDefaultSubTab = "tree";
     /** 执行中枢偏好：auto / astral / wheelchair / vanilla。 */
@@ -156,6 +160,8 @@ public final class ClientSettings {
             if (object.has("plannerWidth")) plannerWidth = Math.max(320, Math.min(1600, object.get("plannerWidth").getAsInt()));
             if (object.has("plannerHeight")) plannerHeight = Math.max(220, Math.min(1200, object.get("plannerHeight").getAsInt()));
             if (object.has("plannerCompactTree")) plannerCompactTree = object.get("plannerCompactTree").getAsBoolean();
+            if (object.has("plannerJeiMargins")) plannerJeiMargins = object.get("plannerJeiMargins").getAsBoolean();
+            if (object.has("plannerTreeLayout")) plannerTreeLayout = object.get("plannerTreeLayout").getAsString();
             if (object.has("plannerDefaultSubTab")) plannerDefaultSubTab = object.get("plannerDefaultSubTab").getAsString();
             if (object.has("plannerEnginePref")) plannerEnginePref = object.get("plannerEnginePref").getAsString();
             if (object.has("plannerMissingStrategy")) plannerMissingStrategy = object.get("plannerMissingStrategy").getAsString();
@@ -208,6 +214,8 @@ public final class ClientSettings {
             object.addProperty("plannerWidth", plannerWidth);
             object.addProperty("plannerHeight", plannerHeight);
             object.addProperty("plannerCompactTree", plannerCompactTree);
+            object.addProperty("plannerJeiMargins", plannerJeiMargins);
+            object.addProperty("plannerTreeLayout", plannerTreeLayout == null ? "auto" : plannerTreeLayout);
             object.addProperty("plannerDefaultSubTab", plannerDefaultSubTab == null ? "tree" : plannerDefaultSubTab);
             object.addProperty("plannerEnginePref", plannerEnginePref == null ? "auto" : plannerEnginePref);
             object.addProperty("plannerMissingStrategy", plannerMissingStrategy == null ? "report" : plannerMissingStrategy);

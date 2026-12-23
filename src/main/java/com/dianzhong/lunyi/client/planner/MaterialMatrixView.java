@@ -1,10 +1,13 @@
 package com.dianzhong.lunyi.client.planner;
 
+import appeng.api.stacks.AEKey;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.TreeNode;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,7 +15,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 子视图 2：物料清单矩阵（支持按状态筛选、多模式排序、自适应 2/3/4 列网格）。
+ * 子视图 2：高对比物料清单矩阵（支持状态筛选、排序、卡片内直达 JEI 书签/配方、批量加当前筛选结果到书签）。
  */
 public final class MaterialMatrixView {
     private static final int BAR_H = 24;
@@ -26,9 +29,10 @@ public final class MaterialMatrixView {
     private int contentHeight = 0;
     private int selectedNodeId = -1;
 
-    private record Area(int x, int y, int w, int h, Runnable action, @org.jetbrains.annotations.Nullable TreeNode node) {}
+    private record Area(int x, int y, int w, int h, Runnable action, @Nullable TreeNode node, @Nullable String tooltip) {}
     private final List<Area> barAreas = new ArrayList<>();
     private final List<Area> cardAreas = new ArrayList<>();
+    private final List<Area> inlineBtnAreas = new ArrayList<>();
 
     public MaterialMatrixView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode, Consumer<String> onToast) {
         this.snapshot = snapshot;
@@ -48,48 +52,57 @@ public final class MaterialMatrixView {
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
         barAreas.clear();
         cardAreas.clear();
+        inlineBtnAreas.clear();
 
         // 顶部筛选栏
         g.fill(x, y, x + w, y + BAR_H, LunyiPlannerPalette.SUBBAR_BG);
-        g.fill(x, y + BAR_H - 1, x + w, y + BAR_H, LunyiPlannerPalette.BORDER_SOFT);
+        g.fill(x, y + BAR_H - 1, x + w, y + BAR_H, LunyiPlannerPalette.BORDER_MAIN);
 
-        // 右侧排序切换按钮 + 一键缺料加 JEI 书签
+        List<TreeNode> items = filteredNodes();
+
+        // 右侧：排序切换 + 当前筛选一键加书签
         String sortLabel = switch (sortMode) {
-            case "qty" -> "排序：数量降序";
-            case "order" -> "排序：层级顺序";
-            default -> "排序：异常优先";
+            case "qty" -> "按数量";
+            case "order" -> "按层级";
+            default -> "异常优先";
         };
-        int sw = font.width(sortLabel) + 12;
+        int sw = font.width(sortLabel) + 10;
         int sx = x + w - sw - 6;
         boolean sHover = LunyiPlannerPalette.inRect(mouseX, mouseY, sx, y + 4, sw, 16);
         LunyiPlannerPalette.drawSoftButton(g, font, sx, y + 4, sw, 16, sortLabel, sHover, false, true);
-        barAreas.add(new Area(sx, y + 4, sw, 16, this::cycleSortMode, null));
+        barAreas.add(new Area(sx, y + 4, sw, 16, this::cycleSortMode, null, "点击切换排序方式"));
 
         int rightLimit = sx - 4;
-        List<appeng.api.stacks.AEKey> missingKeys = collectMissingKeys();
-        if (PlannerJeiBridge.isAvailable() && !missingKeys.isEmpty()) {
-            String bmLbl = "★ 缺料加书签";
+        if (PlannerJeiBridge.isAvailable() && !items.isEmpty()) {
+            String bmLbl = "all".equals(filter) ? "★ 全加书签" : "★ 筛选加书签";
             int bmw = font.width(bmLbl) + 10;
-            int bmx = sx - bmw - 4;
-            if (bmx > x + 90) {
+            int bmx = rightLimit - bmw;
+            if (bmx > x + 92) {
                 boolean bmHov = LunyiPlannerPalette.inRect(mouseX, mouseY, bmx, y + 4, bmw, 16);
-                LunyiPlannerPalette.drawSoftButton(g, font, bmx, y + 4, bmw, 16, bmLbl, bmHov, false, true);
+                LunyiPlannerPalette.drawTintedButton(g, font, bmx, y + 4, bmw, 16, bmLbl, bmHov,
+                        LunyiPlannerPalette.BOOKMARK_GOLD_BG, 0xFFFDE68A, LunyiPlannerPalette.BOOKMARK_GOLD, 0xFF8C3F05);
+                List<AEKey> filteredKeys = new ArrayList<>(items.size());
+                for (TreeNode n : items) filteredKeys.add(n.key());
                 barAreas.add(new Area(bmx, y + 4, bmw, 16, () -> {
-                    int added = PlannerJeiBridge.bookmarkKeys(missingKeys);
-                    onToast.accept(added > 0
-                            ? "已将 " + added + " 项缺料加入 JEI 书签"
-                            : "当前 JEI 版本暂不支持自动写入书签");
-                }, null));
+                    var res = PlannerJeiBridge.bookmarkKeysDetailed(filteredKeys);
+                    if (res.newlyAdded() > 0) {
+                        onToast.accept("★ 已新增 " + res.newlyAdded() + " 项当前筛选物料到 JEI 书签");
+                    } else if (res.alreadyPresent() > 0) {
+                        onToast.accept("当前筛选的 " + res.alreadyPresent() + " 项物料均已在 JEI 书签");
+                    } else {
+                        onToast.accept("当前 JEI 版本暂不支持自动写入书签");
+                    }
+                }, null, "将当前筛选显示的 " + items.size() + " 项物料一键加入 JEI 书签"));
                 rightLimit = bmx - 4;
             }
         }
 
         String[][] filters = {
                 {"all", "全部"},
-                {"missing", "缺失/异常"},
-                {"craft", "需合成"},
-                {"stock", "消耗库存"},
-                {"infinite", "无限供应"},
+                {"missing", "缺料"},
+                {"craft", "合成"},
+                {"stock", "库存"},
+                {"infinite", "无限"},
                 {"byproduct", "余量"}
         };
         int fx = x + 6;
@@ -100,7 +113,7 @@ public final class MaterialMatrixView {
             boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, y + 4, bw, 16);
             LunyiPlannerPalette.drawSoftButton(g, font, fx, y + 4, bw, 16, f[1], hover, active, true);
             String fid = f[0];
-            barAreas.add(new Area(fx, y + 4, bw, 16, () -> { filter = fid; scrollY = 0; }, null));
+            barAreas.add(new Area(fx, y + 4, bw, 16, () -> { filter = fid; scrollY = 0; }, null, null));
             fx += bw + 3;
         }
 
@@ -109,7 +122,6 @@ public final class MaterialMatrixView {
         int vpH = Math.max(20, h - BAR_H);
         g.fill(x, vpY, x + w, vpY + vpH, LunyiPlannerPalette.CANVAS_BG);
 
-        List<TreeNode> items = filteredNodes();
         g.enableScissor(x, vpY, x + w, vpY + vpH);
         if (items.isEmpty()) {
             String empty = "当前筛选条件下没有匹配的物料";
@@ -119,12 +131,13 @@ public final class MaterialMatrixView {
         } else {
             int cols = w >= 540 ? 4 : (w >= 370 ? 3 : (w >= 230 ? 2 : 1));
             int gap = 6;
-            int pad = 8;
+            int pad = 7;
             int cardW = (w - pad * 2 - 6 - gap * (cols - 1)) / cols;
-            int cardH = 44;
+            int cardH = 46;
             int rows = (items.size() + cols - 1) / cols;
             contentHeight = rows * (cardH + gap) + pad * 2;
             scrollY = Math.clamp(scrollY, 0, Math.max(0, contentHeight - vpH));
+            boolean jeiOk = PlannerJeiBridge.isAvailable();
 
             for (int i = 0; i < items.size(); i++) {
                 TreeNode n = items.get(i);
@@ -139,39 +152,92 @@ public final class MaterialMatrixView {
                 boolean inVp = mouseY >= vpY && mouseY < vpY + vpH && mouseX >= x && mouseX < x + w;
                 boolean hover = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, cx, cy, cardW, cardH);
                 int bd = (sel || hover) ? LunyiPlannerPalette.BORDER_FOCUS : st.border();
-                LunyiPlannerPalette.drawCard(g, cx, cy, cardW, cardH, st.cardBg(), bd);
+                LunyiPlannerPalette.drawElevatedCard(g, cx, cy, cardW, cardH, 6, st.cardBg(), bd);
+                // 左侧 3px 状态强调色条
+                g.fill(cx + 1, cy + 4, cx + 4, cy + cardH - 4, st.accent());
 
-                LunyiPlannerPalette.drawCard(g, cx + 5, cy + 12, 20, 20, 0xFFFFFFFF, 0xFFEDE0CF);
-                LunyiPlannerPalette.drawKeyIcon(g, n.key(), cx + 7, cy + 14, 16);
+                LunyiPlannerPalette.drawCard(g, cx + 6, cy + 12, 20, 20, 0xFFFFFCF7, 0xFFD9C3A8);
+                LunyiPlannerPalette.drawKeyIcon(g, n.key(), cx + 8, cy + 14, 16);
 
                 int tx = cx + 29;
+                int actionRight = cx + cardW - 4;
+                if (jeiOk) {
+                    // 卡片右上角：★ 书签按钮 + R 配方按钮
+                    boolean bookmarked = PlannerJeiBridge.isBookmarked(n.key());
+                    int starX = actionRight - 13;
+                    int starY = cy + 4;
+                    boolean starHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, starX, starY, 13, 12);
+                    LunyiPlannerPalette.drawRoundedCard(g, starX, starY, 13, 12, 3,
+                            bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : (starHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0),
+                            bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : (starHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN));
+                    g.drawString(font, bookmarked ? "★" : "☆", starX + 3, starY + 2,
+                            bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_MUTED, false);
+                    inlineBtnAreas.add(new Area(starX, starY, 13, 12, () -> toggleBookmark(n.key()), n,
+                            bookmarked ? "点击从 JEI 书签移出" : "点击加入 JEI 书签 (A)"));
+                    actionRight = starX - 2;
+
+                    if (cardW >= 145) {
+                        int recX = actionRight - 13;
+                        int recY = cy + 4;
+                        boolean recHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, recX, recY, 13, 12);
+                        LunyiPlannerPalette.drawRoundedCard(g, recX, recY, 13, 12, 3,
+                                recHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0,
+                                recHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN);
+                        g.drawString(font, "R", recX + 4, recY + 2, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                        inlineBtnAreas.add(new Area(recX, recY, 13, 12, () -> showRecipe(n.key()), n,
+                                "查看 JEI 合成配方 (R)"));
+                        actionRight = recX - 2;
+                    }
+                }
+
+                int titleW = Math.max(20, actionRight - tx - 2);
+                g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.key().getDisplayName().getString(), titleW),
+                        tx, cy + 5, LunyiPlannerPalette.TEXT_PRIMARY, false);
+
                 int tw = cardW - 34;
                 String badge = n.status().displayName();
                 int bw = font.width(badge) + 6;
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.key().getDisplayName().getString(), Math.max(20, tw - bw - 4)),
-                        tx, cy + 5, LunyiPlannerPalette.TEXT_PRIMARY, false);
-                g.fill(cx + cardW - bw - 5, cy + 4, cx + cardW - 5, cy + 14, st.badgeBg());
-                g.drawString(font, badge, cx + cardW - bw - 2, cy + 5, st.text(), false);
+                g.fill(tx, cy + 17, tx + bw, cy + 26, st.badgeBg());
+                g.drawString(font, badge, tx + 3, cy + 18, st.text(), false);
 
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.providerLabel() + " · " + n.patternSummary(), tw),
-                        tx, cy + 17, LunyiPlannerPalette.TEXT_MUTED, false);
+                String prov = n.providerLabel();
+                if (tw - bw - 6 > 24) {
+                    g.drawString(font, LunyiPlannerPalette.ellipsize(font, prov, tw - bw - 6),
+                            tx + bw + 4, cy + 18, LunyiPlannerPalette.TEXT_MUTED, false);
+                }
 
                 String needStr = "需 " + QuantityExprParser.formatCompact(n.totalNeed());
                 String actStr = n.missingAmount().signum() > 0 ? ("缺 " + QuantityExprParser.formatCompact(n.missingAmount()))
                         : n.status() == NodeStatus.INFINITE ? "∞ 直供"
                         : n.toCraft().signum() > 0 ? ("造 " + QuantityExprParser.formatCompact(n.toCraft()))
                         : ("取 " + QuantityExprParser.formatCompact(n.fromStock()));
-                g.drawString(font, needStr, tx, cy + 31, LunyiPlannerPalette.TEXT_SECONDARY, false);
-                g.drawString(font, actStr, cx + cardW - font.width(actStr) - 5, cy + 31, st.text(), false);
+                g.drawString(font, needStr, tx, cy + 32, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                g.drawString(font, actStr, cx + cardW - font.width(actStr) - 5, cy + 32, st.text(), false);
 
                 cardAreas.add(new Area(cx, cy, cardW, cardH, () -> {
                     selectedNodeId = n.nodeId();
                     onSelectNode.accept(n);
-                }, n));
+                }, n, null));
             }
         }
         g.disableScissor();
         LunyiPlannerPalette.drawScrollbar(g, x + w - 6, vpY + 4, vpH - 8, contentHeight, vpH, scrollY);
+    }
+
+    private void toggleBookmark(AEKey key) {
+        String disp = key.getDisplayName().getString();
+        var res = PlannerJeiBridge.toggleBookmark(key);
+        switch (res) {
+            case ADDED -> onToast.accept("★ 已加入 JEI 书签：「" + disp + "」");
+            case REMOVED -> onToast.accept("☆ 已从 JEI 书签移出：「" + disp + "」");
+            case UNSUPPORTED -> onToast.accept("当前 JEI 版本暂不支持自动修改书签");
+        }
+    }
+
+    private void showRecipe(AEKey key) {
+        if (!PlannerJeiBridge.showRecipes(key)) {
+            onToast.accept("未在 JEI 中找到「" + key.getDisplayName().getString() + "」的合成配方");
+        }
     }
 
     private List<TreeNode> filteredNodes() {
@@ -215,17 +281,7 @@ public final class MaterialMatrixView {
         };
     }
 
-    private List<appeng.api.stacks.AEKey> collectMissingKeys() {
-        List<appeng.api.stacks.AEKey> keys = new ArrayList<>();
-        for (TreeNode n : snapshot.nodes()) {
-            if (n.status() == NodeStatus.MISSING || n.status() == NodeStatus.ERROR) {
-                keys.add(n.key());
-            }
-        }
-        return keys;
-    }
-
-    public @org.jetbrains.annotations.Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
+    public @Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
         int vpY = y + BAR_H;
         int vpH = Math.max(20, h - BAR_H);
         if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) return null;
@@ -237,19 +293,74 @@ public final class MaterialMatrixView {
         return null;
     }
 
-    public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
-        if (button != 0) return false;
-        for (Area a : barAreas) {
-            if (LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
-                a.action().run();
-                return true;
+    public @Nullable PlannerJeiBridge.HoveredKeyBounds hoveredKeyBounds(int mx, int my, int x, int y, int w, int h) {
+        int vpY = y + BAR_H;
+        int vpH = Math.max(20, h - BAR_H);
+        if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) return null;
+        for (Area a : cardAreas) {
+            if (a.node() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                return new PlannerJeiBridge.HoveredKeyBounds(a.node().key(), a.x(), a.y(), a.w(), a.h());
             }
         }
-        if (my >= y + BAR_H && my <= y + h) {
-            for (Area a : cardAreas) {
+        return null;
+    }
+
+    public @Nullable String hoveredTooltip(int mx, int my) {
+        for (Area a : barAreas) {
+            if (a.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                return a.tooltip();
+            }
+        }
+        for (Area a : inlineBtnAreas) {
+            if (a.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                return a.tooltip();
+            }
+        }
+        return null;
+    }
+
+    public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
+        if (button == 0) {
+            for (Area a : barAreas) {
                 if (LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
                     a.action().run();
                     return true;
+                }
+            }
+        }
+        if (my >= y + BAR_H && my <= y + h) {
+            if (button == 0) {
+                for (Area a : inlineBtnAreas) {
+                    if (LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                        a.action().run();
+                        return true;
+                    }
+                }
+                for (Area a : cardAreas) {
+                    if (LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                        a.action().run();
+                        return true;
+                    }
+                }
+            } else if (button == 1 && PlannerJeiBridge.isAvailable()) {
+                for (Area a : cardAreas) {
+                    if (a.node() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                        if (Screen.hasShiftDown()) {
+                            if (!PlannerJeiBridge.showUses(a.node().key())) {
+                                onToast.accept("未在 JEI 中找到「" + a.node().key().getDisplayName().getString() + "」的用途");
+                            }
+                        } else {
+                            showRecipe(a.node().key());
+                        }
+                        return true;
+                    }
+                }
+            } else if (button == 2 && PlannerJeiBridge.isAvailable()) {
+                for (Area a : cardAreas) {
+                    if (a.node() != null && LunyiPlannerPalette.inRect(mx, my, a.x(), a.y(), a.w(), a.h())) {
+                        toggleBookmark(a.node().key());
+                        return true;
+                    }
                 }
             }
         }

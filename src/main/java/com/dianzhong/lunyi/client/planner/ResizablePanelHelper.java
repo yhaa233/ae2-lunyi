@@ -7,10 +7,9 @@ import net.minecraft.client.gui.GuiGraphics;
 /**
  * 窗口可调节长度与宽度辅助器：
  * <ul>
- *   <li>底边长度把手（10px 高）：上下拖拽实时改变窗口高度；</li>
- *   <li>右边宽度把手（6px 宽）与右下角斜向把手（14×14px）：支持自由调节宽度；</li>
- *   <li>4 档一键尺寸预设（紧凑 / 标准 / 加长 / 全景）；</li>
- *   <li>自动根据屏幕分辨率与 GUI Scale 裁剪边界，松开鼠标自动保存到 {@link ClientSettings}。</li>
+ *   <li>开启 JEI 留边模式（默认开启）时，自动在屏幕左右两侧为 JEI 书签栏与物品/配方列表留出安全边距；</li>
+ *   <li>支持底边、右边与右下角自由拖拽调整尺寸，并自动保存到 {@link ClientSettings}；</li>
+ *   <li>支持一键切换「JEI 留边」与「宽屏模式」。</li>
  * </ul>
  */
 public final class ResizablePanelHelper {
@@ -34,43 +33,81 @@ public final class ResizablePanelHelper {
 
     public ResizablePanelHelper() {}
 
+    /** 计算在指定屏幕逻辑宽度下，需要为 JEI 左右侧边栏保留的单侧安全边距（像素）。 */
+    public static int computeSideGutter(int screenW, boolean jeiAvailable, boolean reserveJeiMargins) {
+        if (!jeiAvailable || !reserveJeiMargins) {
+            return 8;
+        }
+        if (screenW >= 920) return 156; // 7~8 列 JEI 书签/物品栏
+        if (screenW >= 760) return 132; // 6 列
+        if (screenW >= 580) return 108; // 5 列（1920x1080 GUI Scale 3 = 640px 时中间保留 424px）
+        if (screenW >= 460) return 82;  // 4 列（GUI Scale 4 = 480px 时中间保留 316px）
+        if (screenW >= 380) return 64;  // 3 列
+        return 10;
+    }
+
+    public int currentSideGutter() {
+        return computeSideGutter(screenW, PlannerJeiBridge.isAvailable(), ClientSettings.plannerJeiMargins);
+    }
+
     public void init(int screenW, int screenH) {
         this.screenW = Math.max(240, screenW);
         this.screenH = Math.max(180, screenH);
-        int savedW = ClientSettings.plannerWidth > 0 ? ClientSettings.plannerWidth : (int) (screenW * 0.84F);
-        int savedH = ClientSettings.plannerHeight > 0 ? ClientSettings.plannerHeight : (int) (screenH * 0.78F);
+        int gutter = currentSideGutter();
+        int defaultW = Math.max(300, this.screenW - gutter * 2);
+        int defaultH = Math.round(this.screenH * 0.88F);
+        int savedW = ClientSettings.plannerWidth > 0 ? ClientSettings.plannerWidth : defaultW;
+        int savedH = ClientSettings.plannerHeight > 0 ? ClientSettings.plannerHeight : defaultH;
+        // 若开启 JEI 留边，优先采用不遮挡 JEI 左右栏的最大舒适宽度
+        if (PlannerJeiBridge.isAvailable() && ClientSettings.plannerJeiMargins) {
+            savedW = Math.min(savedW, defaultW);
+        }
         applySize(savedW, savedH, false);
     }
 
+    /** 切换「JEI 留边 ↔ 宽屏展开」模式并立即重算窗口边界。 */
+    public void toggleJeiMargins() {
+        ClientSettings.plannerJeiMargins = !ClientSettings.plannerJeiMargins;
+        ClientSettings.save();
+        int gutter = currentSideGutter();
+        int desiredW = ClientSettings.plannerJeiMargins
+                ? Math.max(300, screenW - gutter * 2)
+                : Math.round(screenW * 0.90F);
+        applySize(desiredW, panelHeight, false);
+    }
+
     public void applyPreset(String preset) {
+        int gutter = currentSideGutter();
+        int availW = Math.max(240, screenW - gutter * 2);
         int w;
         int h;
         switch (preset) {
             case "compact" -> {
-                w = Math.round(screenW * 0.72F);
-                h = Math.round(screenH * 0.64F);
+                w = Math.min(availW, Math.round(screenW * 0.64F));
+                h = Math.round(screenH * 0.70F);
             }
             case "tall" -> {
-                w = Math.round(screenW * 0.84F);
-                h = Math.round(screenH * 0.88F);
+                w = availW;
+                h = Math.round(screenH * 0.90F);
             }
             case "wide" -> {
                 w = Math.round(screenW * 0.94F);
                 h = Math.round(screenH * 0.92F);
             }
-            default -> { // standard
-                w = Math.round(screenW * 0.82F);
-                h = Math.round(screenH * 0.76F);
+            default -> {
+                w = availW;
+                h = Math.round(screenH * 0.84F);
             }
         }
         applySize(w, h, true);
     }
 
     public void applySize(int desiredW, int desiredH, boolean save) {
-        int maxW = Math.max(220, screenW - 16);
+        int gutter = currentSideGutter();
+        int maxW = Math.max(220, screenW - gutter * 2);
         int maxH = Math.max(170, screenH - 14);
-        int minW = Math.min(340, maxW);
-        int minH = Math.min(230, maxH);
+        int minW = Math.min(300, maxW);
+        int minH = Math.min(220, maxH);
         this.panelWidth = Math.clamp(desiredW, minW, maxW);
         this.panelHeight = Math.clamp(desiredH, minH, maxH);
         this.panelLeft = (screenW - panelWidth) / 2;
@@ -123,7 +160,6 @@ public final class ResizablePanelHelper {
         int nextW = panelWidth;
         int nextH = panelHeight;
         if (draggingRight) {
-            // 居中窗口拖拽右边时按 2x 增量保持鼠标跟手
             nextW = dragStartW + (int) Math.round((mx - dragStartX) * 2.0D);
         }
         if (draggingBottom) {
@@ -148,40 +184,36 @@ public final class ResizablePanelHelper {
         boolean hoverBottom = LunyiPlannerPalette.inRect(mouseX, mouseY, panelLeft, hy, panelWidth, BOTTOM_HANDLE_H + 2);
         boolean hoverRight = LunyiPlannerPalette.inRect(mouseX, mouseY, right() - RIGHT_HANDLE_W, panelTop, RIGHT_HANDLE_W + 2, panelHeight - BOTTOM_HANDLE_H);
 
-        int barTop = (hoverBottom || draggingBottom) ? 0xFFFDEBD0 : 0xFFF8F0E5;
-        int barBot = (hoverBottom || draggingBottom) ? 0xFFF7D8AE : 0xFFF2E6D6;
+        int barTop = (hoverBottom || draggingBottom) ? 0xFFFDEBD0 : 0xFFF5ECE0;
+        int barBot = (hoverBottom || draggingBottom) ? 0xFFF7D8AE : 0xFFEDE1D0;
         g.fillGradient(panelLeft + 1, hy, right() - 1, bottom() - 1, barTop, barBot);
         g.fill(panelLeft + 1, hy, right() - 1, hy + 1, LunyiPlannerPalette.BORDER_SOFT);
 
-        // 中央拖拽短横杠 + 提示文字
         int cx = panelLeft + panelWidth / 2;
         String tip = isResizing()
                 ? (panelWidth + " × " + panelHeight)
                 : (panelWidth >= 420 ? "上下拖动调节窗口长度" : "拖动调节高度");
         int tw = font.width(tip);
         int pillW = Math.min(28, Math.max(12, (panelWidth - tw - 40) / 4));
-        int barColor = (hoverBottom || draggingBottom) ? 0xFFC8823A : 0xFFD5C0A7;
+        int barColor = (hoverBottom || draggingBottom) ? 0xFFC8823A : 0xFFBFA68A;
         g.fill(cx - tw / 2 - pillW - 6, hy + 4, cx - tw / 2 - 6, hy + 6, barColor);
         g.drawString(font, tip, cx - tw / 2, hy + 1,
-                (hoverBottom || draggingBottom) ? LunyiPlannerPalette.ACTIVE_PILL_TEXT : LunyiPlannerPalette.TEXT_MUTED, false);
+                (hoverBottom || draggingBottom) ? LunyiPlannerPalette.ACTIVE_SOFT_TEXT : LunyiPlannerPalette.TEXT_MUTED, false);
         g.fill(cx + tw / 2 + 6, hy + 4, cx + tw / 2 + 6 + pillW, hy + 6, barColor);
 
-        // 右侧拖拽微高亮
         if (hoverRight || draggingRight) {
-            g.fill(right() - 3, panelTop + 2, right() - 1, hy - 1, 0x55E08A2E);
+            g.fill(right() - 3, panelTop + 2, right() - 1, hy - 1, 0x66E08A2E);
         }
-
-        // 右下角斜纹抓手
         drawCornerGrip(g, mouseX, mouseY);
     }
 
-    /** 仅绘制简洁的右下角斜纹抓手与拖拽尺寸胶囊，适配圆角底栏。 */
+    /** 绘制右下角斜纹抓手。 */
     public void drawCornerGrip(GuiGraphics g, int mouseX, int mouseY) {
         boolean hoverCorner = LunyiPlannerPalette.inRect(mouseX, mouseY,
                 right() - CORNER_SIZE, bottom() - CORNER_SIZE, CORNER_SIZE + 2, CORNER_SIZE + 2);
         int rx = right() - 5;
         int ry = bottom() - 5;
-        int cCol = (hoverCorner || isResizing()) ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFC8B298;
+        int cCol = (hoverCorner || isResizing()) ? LunyiPlannerPalette.BORDER_FOCUS : 0xFF9F8466;
         g.fill(rx - 5, ry, rx + 1, ry + 1, cCol);
         g.fill(rx - 3, ry - 2, rx + 1, ry - 1, cCol);
         g.fill(rx - 1, ry - 4, rx + 1, ry - 3, cCol);

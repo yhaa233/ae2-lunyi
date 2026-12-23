@@ -184,36 +184,76 @@ public final class JeiFallbackPlugin implements IModPlugin {
         }
     }
 
+    private record PlannerGuiProperties(
+            Class<? extends net.minecraft.client.gui.screens.Screen> screenClass,
+            int guiLeft,
+            int guiTop,
+            int guiXSize,
+            int guiYSize,
+            int screenWidth,
+            int screenHeight
+    ) implements mezz.jei.api.gui.handlers.IGuiProperties {}
+
     private static void registerPlannerGuiExclusion(mezz.jei.api.registration.IGuiHandlerRegistration registration) {
         registration.addGuiScreenHandler(
                 com.dianzhong.lunyi.client.planner.LunyiAmountScreen.class,
-                screen -> {
-                    var b = screen.getPanelBounds();
-                    if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) return null;
-                    return new mezz.jei.api.gui.handlers.IGuiProperties() {
-                        @Override public Class<? extends net.minecraft.client.gui.screens.Screen> screenClass() { return com.dianzhong.lunyi.client.planner.LunyiAmountScreen.class; }
-                        @Override public int guiLeft() { return Math.max(0, screen.getPanelBounds().getX()); }
-                        @Override public int guiTop() { return Math.max(0, screen.getPanelBounds().getY()); }
-                        @Override public int guiXSize() { return Math.max(1, screen.getPanelBounds().getWidth()); }
-                        @Override public int guiYSize() { return Math.max(1, screen.getPanelBounds().getHeight()); }
-                        @Override public int screenWidth() { return screen.width; }
-                        @Override public int screenHeight() { return screen.height; }
-                    };
+                new mezz.jei.api.gui.handlers.IScreenHandler<com.dianzhong.lunyi.client.planner.LunyiAmountScreen>() {
+                    @Override
+                    public @org.jetbrains.annotations.Nullable mezz.jei.api.gui.handlers.IGuiProperties apply(
+                            com.dianzhong.lunyi.client.planner.LunyiAmountScreen screen) {
+                        var b = screen.getPanelBounds();
+                        if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) {
+                            return null;
+                        }
+                        return new PlannerGuiProperties(
+                                com.dianzhong.lunyi.client.planner.LunyiAmountScreen.class,
+                                Math.max(0, b.getX()),
+                                Math.max(0, b.getY()),
+                                Math.max(1, b.getWidth()),
+                                Math.max(1, b.getHeight()),
+                                screen.width,
+                                screen.height);
+                    }
+
+                    @Override
+                    public java.util.Optional<? extends mezz.jei.api.runtime.IClickableIngredient<?>> getClickableIngredientUnderMouse(
+                            mezz.jei.api.gui.builder.IClickableIngredientFactory builder,
+                            com.dianzhong.lunyi.client.planner.LunyiAmountScreen screen,
+                            double mouseX,
+                            double mouseY) {
+                        return com.dianzhong.lunyi.client.planner.PlannerJeiBridge.createClickableIngredient(
+                                builder, screen.getHoveredKeyForJei(mouseX, mouseY));
+                    }
                 });
         registration.addGuiScreenHandler(
                 com.dianzhong.lunyi.client.planner.LunyiPlannerScreen.class,
-                screen -> {
-                    var b = screen.getPanelBounds();
-                    if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) return null;
-                    return new mezz.jei.api.gui.handlers.IGuiProperties() {
-                        @Override public Class<? extends net.minecraft.client.gui.screens.Screen> screenClass() { return com.dianzhong.lunyi.client.planner.LunyiPlannerScreen.class; }
-                        @Override public int guiLeft() { return Math.max(0, screen.getPanelBounds().getX()); }
-                        @Override public int guiTop() { return Math.max(0, screen.getPanelBounds().getY()); }
-                        @Override public int guiXSize() { return Math.max(1, screen.getPanelBounds().getWidth()); }
-                        @Override public int guiYSize() { return Math.max(1, screen.getPanelBounds().getHeight()); }
-                        @Override public int screenWidth() { return screen.width; }
-                        @Override public int screenHeight() { return screen.height; }
-                    };
+                new mezz.jei.api.gui.handlers.IScreenHandler<com.dianzhong.lunyi.client.planner.LunyiPlannerScreen>() {
+                    @Override
+                    public @org.jetbrains.annotations.Nullable mezz.jei.api.gui.handlers.IGuiProperties apply(
+                            com.dianzhong.lunyi.client.planner.LunyiPlannerScreen screen) {
+                        var b = screen.getPanelBounds();
+                        if (b.getWidth() <= 0 || b.getHeight() <= 0 || screen.width <= 0 || screen.height <= 0) {
+                            return null;
+                        }
+                        return new PlannerGuiProperties(
+                                com.dianzhong.lunyi.client.planner.LunyiPlannerScreen.class,
+                                Math.max(0, b.getX()),
+                                Math.max(0, b.getY()),
+                                Math.max(1, b.getWidth()),
+                                Math.max(1, b.getHeight()),
+                                screen.width,
+                                screen.height);
+                    }
+
+                    @Override
+                    public java.util.Optional<? extends mezz.jei.api.runtime.IClickableIngredient<?>> getClickableIngredientUnderMouse(
+                            mezz.jei.api.gui.builder.IClickableIngredientFactory builder,
+                            com.dianzhong.lunyi.client.planner.LunyiPlannerScreen screen,
+                            double mouseX,
+                            double mouseY) {
+                        return com.dianzhong.lunyi.client.planner.PlannerJeiBridge.createClickableIngredient(
+                                builder, screen.getHoveredKeyForJei(mouseX, mouseY));
+                    }
                 });
     }
 

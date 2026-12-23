@@ -1,5 +1,6 @@
 package com.dianzhong.lunyi.client.planner;
 
+import appeng.api.stacks.AEKey;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.ByproductEntry;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.CycleSummary;
@@ -8,6 +9,8 @@ import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.TreeNode;
 import com.dianzhong.lunyi.compat.ae2.planner.PlannerDiagnostics;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,23 +18,26 @@ import java.util.function.Consumer;
 
 /**
  * 子视图 3：循环增殖求解、样板校验与缺料排查、副产物与余量回流面板。
- * 所有提示均采用普通玩家易懂的中文说明。
+ * 每条缺料/异常行均提供一键 JEI 书签（★/☆）、直查 JEI 配方与在合成树中定位按钮。
  */
 public final class LoopsDiagnosticsView {
     private CraftTreeSnapshot snapshot;
     private final Consumer<TreeNode> onSelectNode;
+    private final Consumer<TreeNode> onLocateNode;
     private final Consumer<String> onToast;
     private int scrollY = 0;
     private int contentHeight = 0;
 
     private record RowClick(int x, int y, int w, int h, TreeNode node) {}
-    private record ActionBtn(int x, int y, int w, int h, Runnable action) {}
+    private record ActionBtn(int x, int y, int w, int h, Runnable action, @Nullable String tooltip) {}
     private final List<RowClick> rowClicks = new ArrayList<>();
     private final List<ActionBtn> actionBtns = new ArrayList<>();
 
-    public LoopsDiagnosticsView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode, Consumer<String> onToast) {
+    public LoopsDiagnosticsView(CraftTreeSnapshot snapshot, Consumer<TreeNode> onSelectNode,
+                                Consumer<TreeNode> onLocateNode, Consumer<String> onToast) {
         this.snapshot = snapshot;
         this.onSelectNode = onSelectNode;
+        this.onLocateNode = onLocateNode;
         this.onToast = onToast;
     }
 
@@ -56,75 +62,36 @@ public final class LoopsDiagnosticsView {
         int pad = 8;
         int innerW = w - pad * 2 - 6;
         int curY = y + pad - scrollY;
+        boolean inVp = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+        boolean jeiOk = PlannerJeiBridge.isAvailable();
 
         // 卡片 1：样板校验与缺料排查
         int issueCount = errors.size() + missing.size();
-        int card1H = issueCount == 0 ? 48 : (28 + issueCount * 30 + 6);
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, innerW, card1H, LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, issueCount > 0 ? 0xFFEA580C : 0xFF2F9E67);
-        g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8, issueCount > 0 ? 0xFFC2410C : 0xFF1D7A4E, false);
-        String issueBadge = issueCount > 0 ? (issueCount + " 项需要处理") : "全部正常";
-        int badgeX = x + pad + innerW - font.width(issueBadge) - 16;
+        int card1H = issueCount == 0 ? 48 : (28 + issueCount * 32 + 6);
+        LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card1H, 6,
+                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, issueCount > 0 ? 0xFFD92D20 : 0xFF228B57);
+        g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8, issueCount > 0 ? 0xFFA61B1B : 0xFF145E39, false);
+        String issueBadge = issueCount > 0 ? (issueCount + " 项") : "全部正常";
+        int badgeW = font.width(issueBadge) + 10;
+        int badgeX = x + pad + innerW - badgeW - 8;
         LunyiPlannerPalette.drawPill(g, font, badgeX, curY + 6,
-                issueBadge, issueCount > 0 ? 0xFFFEE2E2 : 0xFFDCFCE7,
-                issueCount > 0 ? 0xFFF8C2BE : 0xFFBFEBD3, issueCount > 0 ? 0xFFC0392B : 0xFF1D7A4E);
-        if (issueCount > 0 && PlannerJeiBridge.isAvailable()) {
-            String bmLbl = "★ 缺料加书签";
-            int bmw = font.width(bmLbl) + 10;
-            int bmx = badgeX - bmw - 6;
-            if (bmx > x + pad + 115) {
-                boolean bmHov = mouseY >= y && mouseY < y + h
-                        && LunyiPlannerPalette.inRect(mouseX, mouseY, bmx, curY + 5, bmw, 15);
-                LunyiPlannerPalette.drawSoftButton(g, font, bmx, curY + 5, bmw, 15, bmLbl, bmHov, false, true);
-                List<appeng.api.stacks.AEKey> allIssues = new ArrayList<>(issueCount);
-                for (TreeNode err : errors) allIssues.add(err.key());
-                for (TreeNode miss : missing) allIssues.add(miss.key());
-                actionBtns.add(new ActionBtn(bmx, curY + 5, bmw, 15, () -> {
-                    int added = PlannerJeiBridge.bookmarkKeys(allIssues);
-                    onToast.accept(added > 0
-                            ? "已将 " + added + " 项缺料加入 JEI 书签"
-                            : "当前 JEI 版本暂不支持自动写入书签");
-                }));
-            }
-        }
+                issueBadge, issueCount > 0 ? 0xFFFCD8D8 : 0xFFD5F5E3,
+                issueCount > 0 ? 0xFFDC3D3D : 0xFF399E6B, issueCount > 0 ? 0xFFA61B1B : 0xFF145E39);
 
-        int ry = curY + 24;
+        int ry = curY + 25;
         if (issueCount == 0) {
-            LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 18, 0xFFF2FBF6, 0xFFBFEBD3);
+            LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 18, 0xFFF4FCF7, 0xFF399E6B);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, "所有样板均已通过核验，且所需材料或无限元件全部充足。", innerW - 28),
-                    x + pad + 14, ry + 5, 0xFF1D7A4E, false);
+                    x + pad + 14, ry + 5, 0xFF145E39, false);
         } else {
-            boolean inVp = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
             for (TreeNode err : errors) {
-                boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
-                LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 26,
-                        0xFFFFF5F0, hov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFFBC4A8);
-                String name = err.key().getDisplayName().getString();
-                String tag = PlannerDiagnostics.validationBadge(err.validationCode());
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, name, innerW - 96), x + pad + 14, ry + 4, 0xFFC2410C, false);
-                g.drawString(font, tag, x + pad + innerW - 14 - font.width(tag), ry + 4, 0xFFC2410C, false);
-                String reason = err.diagnosticNote().isBlank()
-                        ? PlannerDiagnostics.humanizeReason(err.validationCode()) : err.diagnosticNote();
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, reason, innerW - 28),
-                        x + pad + 14, ry + 15, LunyiPlannerPalette.TEXT_SECONDARY, false);
-                rowClicks.add(new RowClick(x + pad + 8, ry, innerW - 16, 26, err));
-                ry += 30;
+                renderIssueRow(g, font, x + pad + 8, ry, innerW - 16, err, true, inVp, jeiOk, mouseX, mouseY);
+                ry += 32;
             }
             for (TreeNode miss : missing) {
-                boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, x + pad + 8, ry, innerW - 16, 26);
-                LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 26,
-                        0xFFFEF2F2, hov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFF8C2BE);
-                String name = miss.key().getDisplayName().getString();
-                String shortTxt = "缺少 " + QuantityExprParser.formatCompact(miss.missingAmount());
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, name, innerW - font.width(shortTxt) - 36),
-                        x + pad + 14, ry + 4, 0xFFC0392B, false);
-                g.drawString(font, shortTxt, x + pad + innerW - 14 - font.width(shortTxt), ry + 4, 0xFFC0392B, false);
-                String detail = "总共需要 " + QuantityExprParser.formatFull(miss.totalNeed())
-                        + "，当前可用 " + QuantityExprParser.formatFull(miss.fromStock());
-                g.drawString(font, LunyiPlannerPalette.ellipsize(font, detail, innerW - 28),
-                        x + pad + 14, ry + 15, LunyiPlannerPalette.TEXT_SECONDARY, false);
-                rowClicks.add(new RowClick(x + pad + 8, ry, innerW - 16, 26, miss));
-                ry += 30;
+                renderIssueRow(g, font, x + pad + 8, ry, innerW - 16, miss, false, inVp, jeiOk, mouseX, mouseY);
+                ry += 32;
             }
         }
         curY += card1H + 8;
@@ -132,12 +99,13 @@ public final class LoopsDiagnosticsView {
         // 卡片 2：循环与增殖配方求解
         List<CycleSummary> cycles = snapshot.cycles();
         int card2H = cycles.isEmpty() ? 44 : (28 + cycles.size() * 36 + 6);
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, innerW, card2H, LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, 0xFFA64B7A);
-        g.drawString(font, "自增殖与循环配方求解", x + pad + 17, curY + 8, 0xFF8B3A62, false);
+        LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card2H, 6,
+                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+        g.fill(x + pad + 8, curY + 10, x + pad + 13, curY + 15, 0xFF9E2B6B);
+        g.drawString(font, "自增殖与循环配方求解", x + pad + 17, curY + 8, 0xFF781F50, false);
         String cycBadge = cycles.size() + " 组";
-        LunyiPlannerPalette.drawPill(g, font, x + pad + innerW - font.width(cycBadge) - 16, curY + 6,
-                cycBadge, 0xFFFCE7F3, 0xFFEBCBE0, 0xFF8B3A62);
+        LunyiPlannerPalette.drawPill(g, font, x + pad + innerW - font.width(cycBadge) - 18, curY + 6,
+                cycBadge, 0xFFF9D8EA, 0xFFA83E78, 0xFF781F50);
 
         int cy = curY + 24;
         if (cycles.isEmpty()) {
@@ -145,11 +113,11 @@ public final class LoopsDiagnosticsView {
                     LunyiPlannerPalette.TEXT_MUTED, false);
         } else {
             for (CycleSummary c : cycles) {
-                LunyiPlannerPalette.drawCard(g, x + pad + 8, cy, innerW - 16, 32, 0xFFFDF6FA, 0xFFEBCBE0);
+                LunyiPlannerPalette.drawCard(g, x + pad + 8, cy, innerW - 16, 32, 0xFFFDF3F8, 0xFFA83E78);
                 String rounds = "执行 " + QuantityExprParser.formatCompact(c.totalRounds()) + " 轮";
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, c.formulaText(), innerW - font.width(rounds) - 34),
-                        x + pad + 14, cy + 5, 0xFF8B3A62, false);
-                g.drawString(font, rounds, x + pad + innerW - 14 - font.width(rounds), cy + 5, 0xFF8B3A62, false);
+                        x + pad + 14, cy + 5, 0xFF781F50, false);
+                g.drawString(font, rounds, x + pad + innerW - 14 - font.width(rounds), cy + 5, 0xFF781F50, false);
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, c.seedSourceNote(), innerW - 28),
                         x + pad + 14, cy + 18, LunyiPlannerPalette.TEXT_SECONDARY, false);
                 cy += 36;
@@ -161,10 +129,13 @@ public final class LoopsDiagnosticsView {
         List<ByproductEntry> bps = snapshot.byproducts();
         int rowsBp = bps.isEmpty() ? 1 : (bps.size() + 1) / 2;
         int card3H = 28 + rowsBp * 22 + 8;
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, innerW, card3H, LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+        LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card3H, 6,
+                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
         g.drawString(font, "副产物与多余成品回流", x + pad + 10, curY + 8, LunyiPlannerPalette.TEXT_PRIMARY, false);
-        String bpHint = "合成完毕后自动返还 ME 网络";
-        g.drawString(font, bpHint, x + pad + innerW - font.width(bpHint) - 10, curY + 8, LunyiPlannerPalette.TEXT_MUTED, false);
+        String bpHint = "合成后自动返还 ME";
+        if (innerW > 200) {
+            g.drawString(font, bpHint, x + pad + innerW - font.width(bpHint) - 10, curY + 8, LunyiPlannerPalette.TEXT_MUTED, false);
+        }
 
         int by = curY + 24;
         if (bps.isEmpty()) {
@@ -180,12 +151,12 @@ public final class LoopsDiagnosticsView {
                 int bRowY = by + row * 22;
                 LunyiPlannerPalette.drawCard(g, bx, bRowY, colW, 18,
                         bp.isBatchRemainder() ? 0xFFFAF4EB : 0xFFFFF7E8,
-                        bp.isBatchRemainder() ? 0xFFE7D8C5 : 0xFFF0D4A8);
+                        bp.isBatchRemainder() ? 0xFFD4BEA4 : 0xFFD68D33);
                 String prefix = bp.isBatchRemainder() ? "余量：" : "副产：";
                 String label = prefix + bp.key().getDisplayName().getString()
                         + " +" + QuantityExprParser.formatCompact(bp.amount());
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, label, colW - 10),
-                        bx + 5, bRowY + 5, bp.isBatchRemainder() ? LunyiPlannerPalette.TEXT_PRIMARY : 0xFF9A4A0B, false);
+                        bx + 5, bRowY + 5, bp.isBatchRemainder() ? LunyiPlannerPalette.TEXT_PRIMARY : 0xFF964206, false);
             }
         }
         curY += card3H + pad;
@@ -195,7 +166,86 @@ public final class LoopsDiagnosticsView {
         LunyiPlannerPalette.drawScrollbar(g, x + w - 6, y + 4, h - 8, contentHeight, h, scrollY);
     }
 
-    public @org.jetbrains.annotations.Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
+    private void renderIssueRow(GuiGraphics g, Font font, int rx, int ry, int rw, TreeNode node,
+                                boolean isError, boolean inVp, boolean jeiOk, int mouseX, int mouseY) {
+        boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, rx, ry, rw, 28);
+        int bg = isError ? 0xFFFFF5EE : 0xFFFFF5F5;
+        int bd = hov ? LunyiPlannerPalette.BORDER_FOCUS : (isError ? 0xFFDC4D12 : 0xFFDC3D3D);
+        int accent = isError ? 0xFFE0480D : 0xFFD92D20;
+        int txtCol = isError ? 0xFF9C2E06 : 0xFFA61B1B;
+
+        LunyiPlannerPalette.drawCard(g, rx, ry, rw, 28, bg, bd);
+        g.fill(rx + 1, ry + 3, rx + 4, ry + 25, accent);
+
+        // 物品图标
+        LunyiPlannerPalette.drawKeyIcon(g, node.key(), rx + 7, ry + 6, 16);
+
+        // 右侧快捷操作按钮：★ 书签 / 配方 / 定位
+        int rightX = rx + rw - 4;
+        int locW = 28;
+        int locX = rightX - locW;
+        boolean locHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, locX, ry + 6, locW, 16);
+        LunyiPlannerPalette.drawSoftButton(g, font, locX, ry + 6, locW, 16, "定位", locHov, false, true);
+        actionBtns.add(new ActionBtn(locX, ry + 6, locW, 16, () -> onLocateNode.accept(node), "在合成树中居中定位该节点"));
+        rightX = locX - 3;
+
+        if (jeiOk) {
+            int recW = 28;
+            int recX = rightX - recW;
+            boolean recHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, recX, ry + 6, recW, 16);
+            LunyiPlannerPalette.drawSoftButton(g, font, recX, ry + 6, recW, 16, "配方", recHov, false, true);
+            actionBtns.add(new ActionBtn(recX, ry + 6, recW, 16, () -> {
+                if (!PlannerJeiBridge.showRecipes(node.key())) {
+                    onToast.accept("未在 JEI 中找到「" + node.key().getDisplayName().getString() + "」的合成配方");
+                }
+            }, "查看 JEI 合成配方 (R)"));
+            rightX = recX - 3;
+
+            boolean bookmarked = PlannerJeiBridge.isBookmarked(node.key());
+            int bmW = 18;
+            int bmX = rightX - bmW;
+            boolean bmHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, bmX, ry + 6, bmW, 16);
+            LunyiPlannerPalette.drawTintedButton(g, font, bmX, ry + 6, bmW, 16, bookmarked ? "★" : "☆", bmHov,
+                    bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : 0xFFFFFFFF,
+                    0xFFFDE68A,
+                    bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : LunyiPlannerPalette.BORDER_MAIN,
+                    bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_SECONDARY);
+            actionBtns.add(new ActionBtn(bmX, ry + 6, bmW, 16, () -> toggleBookmark(node.key()),
+                    bookmarked ? "点击从 JEI 书签移出" : "点击加入 JEI 书签 (A)"));
+            rightX = bmX - 5;
+        }
+
+        int textX = rx + 26;
+        int textMaxW = Math.max(30, rightX - textX);
+        String name = node.key().getDisplayName().getString();
+        String badge = isError
+                ? PlannerDiagnostics.validationBadge(node.validationCode())
+                : ("缺 " + QuantityExprParser.formatCompact(node.missingAmount()));
+        int bw = font.width(badge);
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, name, Math.max(20, textMaxW - bw - 6)),
+                textX, ry + 4, txtCol, false);
+        g.drawString(font, badge, rightX - bw, ry + 4, txtCol, false);
+
+        String sub = isError
+                ? (node.diagnosticNote().isBlank() ? PlannerDiagnostics.humanizeReason(node.validationCode()) : node.diagnosticNote())
+                : ("共需 " + QuantityExprParser.formatFull(node.totalNeed()) + "，现有 " + QuantityExprParser.formatFull(node.fromStock()));
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, sub, textMaxW),
+                textX, ry + 16, LunyiPlannerPalette.TEXT_SECONDARY, false);
+
+        rowClicks.add(new RowClick(rx, ry, rw, 28, node));
+    }
+
+    private void toggleBookmark(AEKey key) {
+        String disp = key.getDisplayName().getString();
+        var res = PlannerJeiBridge.toggleBookmark(key);
+        switch (res) {
+            case ADDED -> onToast.accept("★ 已加入 JEI 书签：「" + disp + "」");
+            case REMOVED -> onToast.accept("☆ 已从 JEI 书签移出：「" + disp + "」");
+            case UNSUPPORTED -> onToast.accept("当前 JEI 版本暂不支持自动修改书签");
+        }
+    }
+
+    public @Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
         if (!LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return null;
         for (RowClick rc : rowClicks) {
             if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
@@ -205,18 +255,59 @@ public final class LoopsDiagnosticsView {
         return null;
     }
 
-    public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
-        if (button != 0 || !LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return false;
-        for (ActionBtn ab : actionBtns) {
-            if (LunyiPlannerPalette.inRect(mx, my, ab.x(), ab.y(), ab.w(), ab.h())) {
-                ab.action().run();
-                return true;
-            }
-        }
+    public @Nullable PlannerJeiBridge.HoveredKeyBounds hoveredKeyBounds(int mx, int my, int x, int y, int w, int h) {
+        if (!LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return null;
         for (RowClick rc : rowClicks) {
             if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
-                onSelectNode.accept(rc.node());
-                return true;
+                return new PlannerJeiBridge.HoveredKeyBounds(rc.node().key(), rc.x(), rc.y(), rc.w(), rc.h());
+            }
+        }
+        return null;
+    }
+
+    public @Nullable String hoveredTooltip(int mx, int my) {
+        for (ActionBtn ab : actionBtns) {
+            if (ab.tooltip() != null && LunyiPlannerPalette.inRect(mx, my, ab.x(), ab.y(), ab.w(), ab.h())) {
+                return ab.tooltip();
+            }
+        }
+        return null;
+    }
+
+    public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
+        if (!LunyiPlannerPalette.inRect(mx, my, x, y, w, h)) return false;
+        if (button == 0) {
+            for (ActionBtn ab : actionBtns) {
+                if (LunyiPlannerPalette.inRect(mx, my, ab.x(), ab.y(), ab.w(), ab.h())) {
+                    ab.action().run();
+                    return true;
+                }
+            }
+            for (RowClick rc : rowClicks) {
+                if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
+                    onSelectNode.accept(rc.node());
+                    return true;
+                }
+            }
+        } else if (button == 1 && PlannerJeiBridge.isAvailable()) {
+            for (RowClick rc : rowClicks) {
+                if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
+                    if (Screen.hasShiftDown()) {
+                        if (!PlannerJeiBridge.showUses(rc.node().key())) {
+                            onToast.accept("未在 JEI 中找到「" + rc.node().key().getDisplayName().getString() + "」的用途");
+                        }
+                    } else if (!PlannerJeiBridge.showRecipes(rc.node().key())) {
+                        onToast.accept("未在 JEI 中找到「" + rc.node().key().getDisplayName().getString() + "」的合成配方");
+                    }
+                    return true;
+                }
+            }
+        } else if (button == 2 && PlannerJeiBridge.isAvailable()) {
+            for (RowClick rc : rowClicks) {
+                if (LunyiPlannerPalette.inRect(mx, my, rc.x(), rc.y(), rc.w(), rc.h())) {
+                    toggleBookmark(rc.node().key());
+                    return true;
+                }
             }
         }
         return false;
