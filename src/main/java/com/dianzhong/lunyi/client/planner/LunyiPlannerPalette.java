@@ -40,7 +40,7 @@ public final class LunyiPlannerPalette {
     public static final int CANVAS_BG         = 0xFFEDE3D6;
     public static final int CANVAS_DOT        = 0xFFC4AE93;
     public static final int CANVAS_GRID_LINE  = 0x168A6E4E;
-    public static final int RING_GUIDE        = 0x3A8A6A4A;
+    public static final int RING_GUIDE        = 0x528A6A4A;
     public static final int CARD_BG           = 0xFFFFFFFF;
     public static final int CARD_SOFT_BG      = 0xFFFFFCF7;
     public static final int WELL_BG           = 0xFFEDE2D3;
@@ -140,15 +140,31 @@ public final class LunyiPlannerPalette {
         vc.addVertex(pose, x, y, 0.0F).setColor(r, g, b, a);
     }
 
+    /**
+     * 校验屏幕空间（Y 轴向下）四边形有向面积是否满足 {@link RenderType#gui()} 正面绕序（<= 0，与 {@code GuiGraphics.fill} 一致）。
+     */
+    static float signedQuadArea2(float x0, float y0, float x1, float y1,
+                                 float x2, float y2, float x3, float y3) {
+        return (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+                + (x2 - x0) * (y3 - y0) - (y2 - y0) * (x3 - x0);
+    }
+
     private static void emitQuad(VertexConsumer vc, Matrix4f pose,
                                  float x0, float y0, int c0,
                                  float x1, float y1, int c1,
                                  float x2, float y2, int c2,
                                  float x3, float y3, int c3) {
-        putVertex(vc, pose, x0, y0, c0);
-        putVertex(vc, pose, x1, y1, c1);
-        putVertex(vc, pose, x2, y2, c2);
-        putVertex(vc, pose, x3, y3, c3);
+        if (signedQuadArea2(x0, y0, x1, y1, x2, y2, x3, y3) > 0.0F) {
+            putVertex(vc, pose, x0, y0, c0);
+            putVertex(vc, pose, x3, y3, c3);
+            putVertex(vc, pose, x2, y2, c2);
+            putVertex(vc, pose, x1, y1, c1);
+        } else {
+            putVertex(vc, pose, x0, y0, c0);
+            putVertex(vc, pose, x1, y1, c1);
+            putVertex(vc, pose, x2, y2, c2);
+            putVertex(vc, pose, x3, y3, c3);
+        }
     }
 
     /** 绘制任意浮点坐标纯色矩形（亚像素精度）。 */
@@ -379,12 +395,12 @@ public final class LunyiPlannerPalette {
             float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
             float x0 = cx + c0 * radius, y0 = cy + s0 * radius;
             float x1 = cx + c1 * radius, y1 = cy + s1 * radius;
-            // 用退化四边形拼圆盘扇面
-            emitQuad(vc, pose, cx, cy, argb, x0, y0, argb, x1, y1, argb, cx, cy, argb);
+            // 正面绕序（Y 轴向下时逆时针）扇面 + 抗锯齿外环
+            emitQuad(vc, pose, cx, cy, argb, x1, y1, argb, x0, y0, argb, cx, cy, argb);
             if (aa > 0.05F) {
                 float ox0 = cx + c0 * (radius + aa), oy0 = cy + s0 * (radius + aa);
                 float ox1 = cx + c1 * (radius + aa), oy1 = cy + s1 * (radius + aa);
-                emitQuad(vc, pose, x0, y0, argb, ox0, oy0, zeroCol, ox1, oy1, zeroCol, x1, y1, argb);
+                emitQuad(vc, pose, x1, y1, argb, ox1, oy1, zeroCol, ox0, oy0, zeroCol, x0, y0, argb);
             }
         }
     }
@@ -699,8 +715,8 @@ public final class LunyiPlannerPalette {
     public static void drawRingOutline(GuiGraphics g, float cx, float cy, float radius, int argb) {
         if (radius < 12.0F || (argb >>> 24) == 0) return;
         float px = physicalPixel();
-        float halfW = Math.max(0.32F, px * 0.65F);
-        float aa = Math.min(0.6F, px * 0.85F);
+        float halfW = Math.max(0.45F, px * 0.90F);
+        float aa = Math.min(0.65F, px * 0.95F);
         int segments = Math.clamp((int) (radius * 0.9F), 64, 180);
         VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
         Matrix4f pose = g.pose().last().pose();
@@ -852,7 +868,7 @@ public final class LunyiPlannerPalette {
         Matrix4f pose = g.pose().last().pose();
         float phys = physicalPixel();
         float aa = Math.max(0.45F, phys * 1.05F);
-        float halfW = Math.max(0.35F, thickness * 0.44F);
+        float halfW = Math.max(0.55F, thickness * 0.52F);
 
         // 虚线动画路径先铺一层柔和底轨，视觉连贯不中断
         if (dashed) {
@@ -895,11 +911,11 @@ public final class LunyiPlannerPalette {
             float baseY = y2 - uy * arrowLen;
             emitQuad(vc, pose,
                     tipX, tipY, argb,
-                    baseX + vx * arrowHalf, baseY + vy * arrowHalf, argb,
+                    baseX - vx * arrowHalf, baseY - vy * arrowHalf, argb,
                     baseX + ux * (arrowLen * 0.28F), baseY + uy * (arrowLen * 0.28F), argb,
-                    baseX - vx * arrowHalf, baseY - vy * arrowHalf, argb);
+                    baseX + vx * arrowHalf, baseY + vy * arrowHalf, argb);
         }
-        fillCircle(g, x1, y1, Math.max(1.35F, thickness * 0.85F), argb);
+        fillCircle(g, x1, y1, Math.max(1.5F, thickness * 0.9F), argb);
     }
 
     private static void emitRibbonPolyline(VertexConsumer vc, Matrix4f pose,
@@ -922,16 +938,16 @@ public final class LunyiPlannerPalette {
         float rx0 = x0 - nx0 * halfW, ry0 = y0 - ny0 * halfW;
         float lx1 = x1 + nx1 * halfW, ly1 = y1 + ny1 * halfW;
         float rx1 = x1 - nx1 * halfW, ry1 = y1 - ny1 * halfW;
-        // 实心主线芯
-        emitQuad(vc, pose, lx0, ly0, argb, rx0, ry0, argb, rx1, ry1, argb, lx1, ly1, argb);
+        // 实心主线芯（正面绕序：lx0 -> lx1 -> rx1 -> rx0）
+        emitQuad(vc, pose, lx0, ly0, argb, lx1, ly1, argb, rx1, ry1, argb, rx0, ry0, argb);
         // 两侧 1 物理像素抗锯齿羽化带
         float outerW = halfW + aa;
         float olx0 = x0 + nx0 * outerW, oly0 = y0 + ny0 * outerW;
         float orx0 = x0 - nx0 * outerW, ory0 = y0 - ny0 * outerW;
         float olx1 = x1 + nx1 * outerW, oly1 = y1 + ny1 * outerW;
         float orx1 = x1 - nx1 * outerW, ory1 = y1 - ny1 * outerW;
-        emitQuad(vc, pose, olx0, oly0, zero, lx0, ly0, argb, lx1, ly1, argb, olx1, oly1, zero);
-        emitQuad(vc, pose, rx0, ry0, argb, orx0, ory0, zero, orx1, ory1, zero, rx1, ry1, argb);
+        emitQuad(vc, pose, olx0, oly0, zero, olx1, oly1, zero, lx1, ly1, argb, lx0, ly0, argb);
+        emitQuad(vc, pose, rx0, ry0, argb, rx1, ry1, argb, orx1, ory1, zero, orx0, ory0, zero);
     }
 
     /** 绘制单段抗锯齿矢量线段。 */

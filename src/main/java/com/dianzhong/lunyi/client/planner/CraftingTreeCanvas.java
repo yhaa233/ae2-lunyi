@@ -449,14 +449,7 @@ public final class CraftingTreeCanvas {
             }
         }
 
-        // 仅含单个或多个纯叶子节点（例如「仅缺料」/「隐藏全部可合成」只剩缺失材料卡片）时，采用整齐多列网格排布
-        boolean allLeafForest = rootLayouts.size() > 1 && rootLayouts.stream().allMatch(r -> r.children.isEmpty());
-        if (allLeafForest) {
-            this.effectiveRadial = false;
-            buildLeafGridLayout(rootLayouts, nodeW, nodeH, gapX, 16.0F);
-            return;
-        }
-
+        // 先测算自顶向下子树总宽
         float totalTopDownW = 0.0F;
         for (int i = 0; i < rootLayouts.size(); i++) {
             LayoutNode rl = rootLayouts.get(i);
@@ -464,23 +457,30 @@ public final class CraftingTreeCanvas {
             totalTopDownW += rl.subW + (i > 0 ? gapX * 1.5F : 0.0F);
         }
 
+        boolean allLeafForest = rootLayouts.size() > 1 && rootLayouts.stream().allMatch(r -> r.children.isEmpty());
         int maxBreadth = 1;
         for (int c : depthCounts.values()) maxBreadth = Math.max(maxBreadth, c);
         String pref = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
-        boolean canRadial = rootLayouts.size() == 1 && allLogicalNodes.size() > 1;
+        boolean canRadial = allLogicalNodes.size() > 1;
         boolean shouldUseRadial = canRadial && switch (pref) {
             case LAYOUT_RADIAL -> true;
             case LAYOUT_TOPDOWN -> false;
-            default -> allLogicalNodes.size() >= RADIAL_AUTO_NODE_THRESHOLD
+            default -> !allLeafForest && (allLogicalNodes.size() >= RADIAL_AUTO_NODE_THRESHOLD
                     || maxBreadth >= RADIAL_AUTO_BREADTH_THRESHOLD
-                    || totalTopDownW > RADIAL_AUTO_WIDTH_THRESHOLD;
+                    || totalTopDownW > RADIAL_AUTO_WIDTH_THRESHOLD);
         };
         this.effectiveRadial = shouldUseRadial;
 
         if (shouldUseRadial) {
             float rNodeW = compact ? 112.0F : 130.0F;
             float rNodeH = compact ? 42.0F : 48.0F;
-            buildRadialLayout(rootLayouts.get(0), rNodeW, rNodeH);
+            if (rootLayouts.size() == 1) {
+                buildRadialLayout(rootLayouts.get(0), rNodeW, rNodeH);
+            } else {
+                buildRadialForestLayout(rootLayouts, rNodeW, rNodeH);
+            }
+        } else if (allLeafForest) {
+            buildLeafGridLayout(rootLayouts, nodeW, nodeH, gapX, 16.0F);
         } else {
             buildTopDownForestLayout(rootLayouts, nodeW, nodeH, gapX, gapY);
         }
@@ -658,6 +658,85 @@ public final class CraftingTreeCanvas {
         maxBoundsY = maxY;
     }
 
+    /** 多根森林 / 仅缺料多叶子在「中心放射状」模式下的无重叠星环布局：所有根节点沿第 1 环均匀 360° 分布，子树逐环向外辐射。 */
+    private void buildRadialForestLayout(List<LayoutNode> roots, float nodeW, float nodeH) {
+        LayoutNode virtualCenter = new LayoutNode(null, -1, false, roots.size());
+        virtualCenter.depth = 0;
+        for (LayoutNode r : roots) {
+            shiftDepth(r, 1);
+            virtualCenter.children.add(r);
+        }
+        computeAngularWeights(virtualCenter);
+        virtualCenter.startAngle = -Math.PI * 0.5D;
+        virtualCenter.endAngle = Math.PI * 1.5D;
+        virtualCenter.midAngle = -Math.PI * 0.5D;
+        assignSectorAngles(virtualCenter);
+
+        Map<Integer, List<LayoutNode>> byDepth = new TreeMap<>();
+        for (LayoutNode r : roots) {
+            collectByDepth(r, byDepth);
+        }
+        int maxDepth = byDepth.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
+        float[] radii = solveCollisionFreeRingRadii(byDepth, maxDepth, nodeW, nodeH);
+        for (int d = 1; d <= maxDepth; d++) {
+            radialRings.add(radii[d]);
+        }
+
+        for (int d = 1; d <= maxDepth; d++) {
+            float r = radii[d];
+            for (LayoutNode ln : byDepth.getOrDefault(d, List.of())) {
+                ln.cx = (float) (Math.cos(ln.midAngle) * r);
+                ln.cy = (float) (Math.sin(ln.midAngle) * r);
+            }
+        }
+
+        rootCenterX = 0.0F;
+        rootCenterY = 0.0F;
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+
+        for (List<LayoutNode> levelNodes : byDepth.values()) {
+            for (LayoutNode ln : levelNodes) {
+                float x = ln.cx - nodeW * 0.5F;
+                float y = ln.cy - nodeH * 0.5F;
+                placedNodes.add(new PlacedNode(
+                        ln.data, ln.instKey, ln.secondaryRef, x, y, nodeW, nodeH,
+                        ln.secondaryRef ? 0 : ln.rawChildCount,
+                        collapsedNodeIds.contains(ln.data.nodeId()),
+                        ln.depth - 1));
+                minX = Math.min(minX, x - 24.0F);
+                minY = Math.min(minY, y - 24.0F);
+                maxX = Math.max(maxX, x + nodeW + 24.0F);
+                maxY = Math.max(maxY, y + nodeH + 28.0F);
+
+                for (LayoutNode c : ln.children) {
+                    float[] fromPt = rectBorderAnchor(ln.cx, ln.cy, nodeW, nodeH, c.cx - ln.cx, c.cy - ln.cy);
+                    float[] toPt = rectBorderAnchor(c.cx, c.cy, nodeW, nodeH, ln.cx - c.cx, ln.cy - c.cy);
+                    placedEdges.add(new PlacedEdge(
+                            ln.data.nodeId(),
+                            fromPt[0], fromPt[1], toPt[0], toPt[1],
+                            c.data,
+                            c.data.status() == NodeStatus.CYCLE,
+                            c.data.status() == NodeStatus.CATALYST
+                    ));
+                }
+            }
+        }
+        minBoundsX = Float.isFinite(minX) ? minX : -nodeW;
+        minBoundsY = Float.isFinite(minY) ? minY : -nodeH;
+        maxBoundsX = Float.isFinite(maxX) ? maxX : nodeW;
+        maxBoundsY = Float.isFinite(maxY) ? maxY : nodeH;
+    }
+
+    private static void shiftDepth(LayoutNode n, int delta) {
+        n.depth += delta;
+        for (LayoutNode c : n.children) {
+            shiftDepth(c, delta);
+        }
+    }
+
     private static double computeAngularWeights(LayoutNode n) {
         if (n.children.isEmpty()) {
             n.angularWeight = 1.0D;
@@ -674,6 +753,19 @@ public final class CraftingTreeCanvas {
     private static void assignSectorAngles(LayoutNode parent) {
         if (parent.children.isEmpty()) return;
         double span = parent.endAngle - parent.startAngle;
+
+        // 单分支链在放射模式下沿同心轨螺旋展开，避免全部笔直向下排成一列而与自顶向下树状雷同
+        if (parent.children.size() == 1) {
+            LayoutNode only = parent.children.get(0);
+            double nextMid = parent.depth == 0 ? (-Math.PI / 6.0D) : (parent.midAngle + 0.42D);
+            double childSpan = parent.depth == 0 ? Math.PI : Math.min(span, Math.PI * 0.85D);
+            only.midAngle = nextMid;
+            only.startAngle = nextMid - childSpan * 0.5D;
+            only.endAngle = nextMid + childSpan * 0.5D;
+            assignSectorAngles(only);
+            return;
+        }
+
         double totalWeight = 0.0D;
         for (LayoutNode c : parent.children) totalWeight += c.angularWeight;
         if (totalWeight <= 0.0D) totalWeight = parent.children.size();

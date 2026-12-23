@@ -96,6 +96,46 @@ class PlannerUiAndRadialLayoutTest {
     }
 
     @Test
+    void vectorQuadSignedAreaMatchesGuiFrontFacingWinding() {
+        // 与 GuiGraphics.fill(minX,minY -> minX,maxY -> maxX,maxY -> maxX,minY) 一致：屏幕 Y 向下时正面面积为负
+        assertTrue(LunyiPlannerPalette.signedQuadArea2(0, 0, 0, 10, 20, 10, 20, 0) < 0.0F);
+        // 向下连线的主线芯 (lx0,ly0)->(lx1,ly1)->(rx1,ry1)->(rx0,ry0) 必须为正面
+        assertTrue(LunyiPlannerPalette.signedQuadArea2(-1, 0, -1, 10, 1, 10, 1, 0) < 0.0F);
+        // 反向绕序会被 signedQuadArea2 > 0 识别并自动翻转
+        assertTrue(LunyiPlannerPalette.signedQuadArea2(-1, 0, 1, 0, 1, 10, -1, 10) > 0.0F);
+    }
+
+    @Test
+    void radialLayoutSpiralsSingleBranchChainDistinctlyFromTopDown() {
+        // 模拟默认「隐藏非缺料线」下的单条缺料链：0 -> 1 -> 2 -> 3
+        Map<Integer, List<Integer>> chain = new LinkedHashMap<>();
+        chain.put(0, List.of(1));
+        chain.put(1, List.of(2));
+        chain.put(2, List.of(3));
+
+        var sol = CraftingTreeCanvas.computeRadialLayoutForTest(0, chain, 130.0F, 48.0F);
+        assertEquals(4, sol.boxes().size());
+        assertEquals(3, sol.ringRadii().size());
+        // 不应退化为 x 全部为 0 的竖直一列（与树状雷同）
+        boolean hasHorizontalOffset = sol.boxes().stream()
+                .filter(b -> b.depth() > 0)
+                .anyMatch(b -> Math.abs(b.x() + b.w() * 0.5F) > 40.0F);
+        assertTrue(hasHorizontalOffset, "单条缺料链在放射模式下应沿同心轨道展开，而非垂直堆叠");
+
+        // 零重叠校验
+        var boxes = sol.boxes();
+        for (int i = 0; i < boxes.size(); i++) {
+            var a = boxes.get(i);
+            for (int j = i + 1; j < boxes.size(); j++) {
+                var b = boxes.get(j);
+                boolean overlapX = a.x() < b.x() + b.w() && a.x() + a.w() > b.x();
+                boolean overlapY = a.y() < b.y() + b.h() && a.y() + a.h() > b.y();
+                assertFalse(overlapX && overlapY, "单链放射布局不应重叠: " + a + " vs " + b);
+            }
+        }
+    }
+
+    @Test
     void radialLayoutCentersFinalItemRadiatesAllFourQuadrantsAndHasZeroOverlap() {
         // 构造一个 4 层、43 节点的复杂终局合成树（模拟大型 AE2 / 科技合成）
         Map<Integer, List<Integer>> tree = new LinkedHashMap<>();
