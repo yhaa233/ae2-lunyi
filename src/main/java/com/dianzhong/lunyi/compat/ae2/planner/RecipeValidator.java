@@ -1055,24 +1055,46 @@ public final class RecipeValidator {
         }
         richMethods.sort(java.util.Comparator.comparing(Method::getName));
         Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<String> populatedProps = new HashSet<>();
+        boolean foundPrimaryItemMethod = false;
         for (Method method : richMethods) {
+            String prop = canonicalInputProperty(method.getName());
+            if (populatedProps.contains(prop)) {
+                continue;
+            }
             try {
                 Object val = method.invoke(recipe);
-                if (val == null || !seen.add(val)) {
+                if (val == null || seen.contains(val)) {
                     continue;
                 }
+                int before = out.size();
                 collectCountedSlots(val, out, 0);
+                // 仅在真正产出槽位后才记入 seen，避免惰性初始化的空列表（如 Avaritia InfinityCatalystCraftRecipe）
+                // 阻塞后续 getIngredients() 读取同一实例。
+                if (out.size() > before) {
+                    seen.add(val);
+                    populatedProps.add(prop);
+                    String low = method.getName().toLowerCase(java.util.Locale.ROOT);
+                    boolean isCatalystOnly = low.equals("getcatalyst") || low.equals("catalyst");
+                    if (!isCatalystOnly && hasAnyItemSlot(out.subList(before, out.size()))) {
+                        foundPrimaryItemMethod = true;
+                    }
+                }
             } catch (Throwable ignored) {
                 // overload not usable
             }
         }
-        if (!hasAnyItemSlot(out)) {
+        if (!foundPrimaryItemMethod) {
             try {
                 Method getIngredients = recipe.getClass().getMethod("getIngredients");
                 if (getIngredients.getParameterCount() == 0) {
                     Object raw = getIngredients.invoke(recipe);
-                    if (raw != null && seen.add(raw)) {
+                    if (raw != null && !seen.contains(raw)) {
+                        int before = out.size();
                         collectCountedSlots(raw, out, 0);
+                        if (out.size() > before) {
+                            seen.add(raw);
+                        }
                     }
                 }
             } catch (Throwable ignored) {
@@ -1080,6 +1102,14 @@ public final class RecipeValidator {
             }
         }
         return out;
+    }
+
+    private static String canonicalInputProperty(String methodName) {
+        String low = methodName.toLowerCase(java.util.Locale.ROOT);
+        if (low.startsWith("get") && low.length() > 3) {
+            return low.substring(3);
+        }
+        return low;
     }
 
     private static boolean isRichInputMethod(Method method) {
@@ -1312,16 +1342,50 @@ public final class RecipeValidator {
 
     private static List<ItemStack> recipeInputs(Object recipe) {
         List<ItemStack> out = new ArrayList<>();
+        List<Method> richMethods = new ArrayList<>();
         for (Method method : recipe.getClass().getMethods()) {
-            String name = method.getName();
-            boolean looksLikeInput = name.equals("getIngredients") || name.equals("getCatalyst")
-                    || name.equals("catalyst")
-                    || name.toLowerCase(java.util.Locale.ROOT).contains("input");
-            if (!looksLikeInput || method.getParameterCount() != 0) {
+            if (method.getParameterCount() != 0 || !isRichInputMethod(method)) {
+                continue;
+            }
+            richMethods.add(method);
+        }
+        richMethods.sort(java.util.Comparator.comparing(Method::getName));
+        Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<String> populatedProps = new HashSet<>();
+        boolean foundPrimary = false;
+        for (Method method : richMethods) {
+            String prop = canonicalInputProperty(method.getName());
+            if (populatedProps.contains(prop)) {
                 continue;
             }
             try {
-                collectStacks(method.invoke(recipe), out);
+                Object val = method.invoke(recipe);
+                if (val == null || seen.contains(val)) {
+                    continue;
+                }
+                int before = out.size();
+                collectStacks(val, out);
+                if (out.size() > before) {
+                    seen.add(val);
+                    populatedProps.add(prop);
+                    String low = method.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (!low.equals("getcatalyst") && !low.equals("catalyst")) {
+                        foundPrimary = true;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // overload not usable
+            }
+        }
+        if (!foundPrimary) {
+            try {
+                Method getIngredients = recipe.getClass().getMethod("getIngredients");
+                if (getIngredients.getParameterCount() == 0) {
+                    Object raw = getIngredients.invoke(recipe);
+                    if (raw != null && !seen.contains(raw)) {
+                        collectStacks(raw, out);
+                    }
+                }
             } catch (Throwable ignored) {
                 // overload not usable
             }
@@ -1392,16 +1456,50 @@ public final class RecipeValidator {
 
     private static List<String> recipeInputIds(Object recipe) {
         List<String> out = new ArrayList<>();
+        List<Method> richMethods = new ArrayList<>();
         for (Method method : recipe.getClass().getMethods()) {
-            String name = method.getName();
-            boolean looksLikeInput = name.equals("getIngredients") || name.equals("getCatalyst")
-                    || name.equals("catalyst")
-                    || name.toLowerCase(java.util.Locale.ROOT).contains("input");
-            if (!looksLikeInput || method.getParameterCount() != 0) {
+            if (method.getParameterCount() != 0 || !isRichInputMethod(method)) {
+                continue;
+            }
+            richMethods.add(method);
+        }
+        richMethods.sort(java.util.Comparator.comparing(Method::getName));
+        Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<String> populatedProps = new HashSet<>();
+        boolean foundPrimary = false;
+        for (Method method : richMethods) {
+            String prop = canonicalInputProperty(method.getName());
+            if (populatedProps.contains(prop)) {
                 continue;
             }
             try {
-                collectIds(method.invoke(recipe), out);
+                Object val = method.invoke(recipe);
+                if (val == null || seen.contains(val)) {
+                    continue;
+                }
+                int before = out.size();
+                collectIds(val, out);
+                if (out.size() > before) {
+                    seen.add(val);
+                    populatedProps.add(prop);
+                    String low = method.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (!low.equals("getcatalyst") && !low.equals("catalyst")) {
+                        foundPrimary = true;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // overload not usable
+            }
+        }
+        if (!foundPrimary) {
+            try {
+                Method getIngredients = recipe.getClass().getMethod("getIngredients");
+                if (getIngredients.getParameterCount() == 0) {
+                    Object raw = getIngredients.invoke(recipe);
+                    if (raw != null && !seen.contains(raw)) {
+                        collectIds(raw, out);
+                    }
+                }
             } catch (Throwable ignored) {
                 // overload not usable
             }

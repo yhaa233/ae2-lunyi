@@ -271,6 +271,112 @@ class CompressorAndCountedPatternValidatorTest {
         assertEquals(RecipeValidator.Check.OK, RecipeValidator.check(level, valid));
     }
 
+    /** 模拟 Re-Avaritia ShapelessTableCraftingRecipe -> InfinityCatalystCraftRecipe 惰性填充模式。 */
+    public static class FakeShapelessTableRecipe implements Recipe<RecipeInput> {
+        public final NonNullList<Ingredient> inputs;
+        public final ItemStack result;
+
+        FakeShapelessTableRecipe(NonNullList<Ingredient> inputs, ItemStack result) {
+            this.inputs = inputs;
+            this.result = result;
+        }
+
+        public NonNullList<Ingredient> getInputs() {
+            return this.inputs;
+        }
+
+        @Override
+        public NonNullList<Ingredient> getIngredients() {
+            return this.inputs;
+        }
+
+        @Override
+        public boolean matches(RecipeInput inv, Level level) {
+            return false;
+        }
+
+        @Override
+        public ItemStack assemble(RecipeInput inv, HolderLookup.Provider registries) {
+            return result.copy();
+        }
+
+        @Override
+        public boolean canCraftInDimensions(int w, int h) {
+            return true;
+        }
+
+        @Override
+        public ItemStack getResultItem(HolderLookup.Provider registries) {
+            return result;
+        }
+
+        @Override
+        public RecipeSerializer<?> getSerializer() {
+            return null;
+        }
+
+        @Override
+        public RecipeType<?> getType() {
+            return null;
+        }
+    }
+
+    public static final class FakeLazyInfinityCatalystRecipe extends FakeShapelessTableRecipe {
+        private final NonNullList<Ingredient> originalInputs;
+        private boolean loaded;
+
+        FakeLazyInfinityCatalystRecipe(NonNullList<Ingredient> originalInputs, ItemStack result) {
+            super(NonNullList.create(), result);
+            this.originalInputs = originalInputs;
+        }
+
+        @Override
+        public NonNullList<Ingredient> getIngredients() {
+            if (!loaded) {
+                super.getIngredients().clear();
+                super.getIngredients().addAll(originalInputs);
+                loaded = true;
+            }
+            return super.getIngredients();
+        }
+    }
+
+    @Test
+    void acceptsSingleSetOfMaterialsForLazyInfinityCatalystAndShapelessTableRecipes() {
+        NonNullList<Ingredient> orig = NonNullList.of(
+                Ingredient.EMPTY,
+                Ingredient.of(Items.DIAMOND),
+                Ingredient.of(Items.NETHERITE_INGOT),
+                Ingredient.of(Items.NETHER_STAR),
+                Ingredient.of(Items.DRAGON_EGG));
+        FakeLazyInfinityCatalystRecipe lazyRecipe = new FakeLazyInfinityCatalystRecipe(
+                orig, new ItemStack(Items.BEACON, 1));
+        RecipeHolder<?> holder = new RecipeHolder<>(
+                ResourceLocation.fromNamespaceAndPath("avaritia", "infinity_catalyst_eternal"), lazyRecipe);
+        Level level = mockLevelWithRecipes(List.of(holder));
+
+        // 1 份材料必须直接通过（冷态首次校验）
+        IPatternDetails oneEach = processingPattern(
+                List.of(new GenericStack(AEItemKey.of(Items.DIAMOND), 1),
+                        new GenericStack(AEItemKey.of(Items.NETHERITE_INGOT), 1),
+                        new GenericStack(AEItemKey.of(Items.NETHER_STAR), 1),
+                        new GenericStack(AEItemKey.of(Items.DRAGON_EGG), 1)),
+                List.of(new GenericStack(AEItemKey.of(Items.BEACON), 1)));
+        assertEquals(RecipeValidator.Check.OK, RecipeValidator.check(level, oneEach));
+
+        // 热态再次校验同样通过
+        RecipeValidator.clearCache();
+        assertEquals(RecipeValidator.Check.OK, RecipeValidator.check(level, oneEach));
+
+        // 缺少任一材料必须拦截
+        IPatternDetails missingOne = processingPattern(
+                List.of(new GenericStack(AEItemKey.of(Items.DIAMOND), 1),
+                        new GenericStack(AEItemKey.of(Items.NETHERITE_INGOT), 1),
+                        new GenericStack(AEItemKey.of(Items.NETHER_STAR), 1)),
+                List.of(new GenericStack(AEItemKey.of(Items.BEACON), 1)));
+        assertEquals(RecipeValidator.Check.STALE, RecipeValidator.check(level, missingOne));
+    }
+
     @Test
     void slotMatchDeductsConsumedAmountsAcrossDuplicateSlots() {
         List<String> fourCoalSlots = List.of(
