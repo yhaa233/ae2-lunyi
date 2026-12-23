@@ -66,13 +66,17 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
     }
 
     /**
-     * 把玩家背包里所有合格的编码样板搬进核心样板仓，并在动作栏提示数量。
+     * 把玩家背包里所有合格的编码样板搬进核心样板仓（自动拦截已存在的重复样板），并在动作栏提示数量。
      * Shift+右键（服务端判定）与 Alt+右键（客户端发包）都会走这里。
      *
      * @return 实际搬运的数量
      */
     public static int uploadAllPatterns(Player player, WheelchairCpuBlockEntity core) {
         int moved = 0;
+        int duplicate = 0;
+        var level = player.level();
+        var backing = core.getPatterns();
+        var existingSigs = com.dianzhong.lunyi.compat.ae2.Ae2Compat.collectPatternSignatures(level, backing);
         var inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack stack = inv.getItem(i);
@@ -84,18 +88,33 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
                     && !com.dianzhong.lunyi.compat.ae2.Ae2Compat.isCraftingPattern(stack)) {
                 continue;
             }
-            int count = stack.getCount();
-            for (int k = 0; k < count; k++) {
-                core.getPatterns().add(stack.copyWithCount(1));
-                moved++;
+            String sig = com.dianzhong.lunyi.compat.ae2.Ae2Compat.patternSignature(level, stack);
+            boolean isDup = (sig != null && existingSigs.contains(sig))
+                    || (sig == null && com.dianzhong.lunyi.compat.ae2.Ae2Compat.containsDuplicatePattern(level, backing, stack, -1));
+            if (isDup) {
+                duplicate += stack.getCount();
+                continue;
+            }
+            backing.add(stack.copyWithCount(1));
+            if (sig != null) {
+                existingSigs.add(sig);
+            }
+            moved++;
+            if (stack.getCount() > 1) {
+                duplicate += stack.getCount() - 1;
             }
             // 只复制：不动背包里的原件，避免看起来像"样板被清空变回空白样板"
         }
         if (moved > 0) {
             core.patternsChanged();
         }
-        player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                "message.ae2_lunyi.uploaded", moved), true);
+        if (duplicate > 0) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "message.ae2_lunyi.uploaded_with_dup", moved, duplicate), true);
+        } else {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "message.ae2_lunyi.uploaded", moved), true);
+        }
         return moved;
     }
 
@@ -149,9 +168,12 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
                     player.getName().getString(), player.isSecondaryUseActive(), heldNow,
                     com.dianzhong.lunyi.compat.ae2.Ae2Compat.isEncodedPattern(heldNow));
         }
-            // Shift + 右键：把背包里的编码样板一键塞进这个核心的样板仓
+            // Shift + 右键：把背包里的编码样板一键塞进这个核心的样板仓（自动拦截重复样板）
             if (player.isSecondaryUseActive()) {
                 int moved = 0;
+                int duplicate = 0;
+                var backing = be.getPatterns();
+                var existingSigs = com.dianzhong.lunyi.compat.ae2.Ae2Compat.collectPatternSignatures(level, backing);
                 var inv = player.getInventory();
                 for (int i = 0; i < inv.getContainerSize(); i++) {
                     ItemStack stack = inv.getItem(i);
@@ -165,20 +187,38 @@ public class WheelchairCpuBlock extends AbstractCraftingUnitBlock<WheelchairCpuB
                             && !com.dianzhong.lunyi.compat.ae2.Ae2Compat.isCraftingPattern(stack)) {
                         continue;
                     }
-                    int count = stack.getCount();
-                    for (int k = 0; k < count; k++) {
-                        be.getPatterns().add(stack.copyWithCount(1));
-                        moved++;
+                    String sig = com.dianzhong.lunyi.compat.ae2.Ae2Compat.patternSignature(level, stack);
+                    boolean isDup = (sig != null && existingSigs.contains(sig))
+                            || (sig == null && com.dianzhong.lunyi.compat.ae2.Ae2Compat.containsDuplicatePattern(level, backing, stack, -1));
+                    if (isDup) {
+                        duplicate += stack.getCount();
+                        continue;
+                    }
+                    backing.add(stack.copyWithCount(1));
+                    if (sig != null) {
+                        existingSigs.add(sig);
+                    }
+                    moved++;
+                    if (stack.getCount() > 1) {
+                        duplicate += stack.getCount() - 1;
                     }
                     if (!player.getAbilities().instabuild) {
-                        inv.setItem(i, ItemStack.EMPTY);
+                        stack.shrink(1);
+                        if (stack.isEmpty()) {
+                            inv.setItem(i, ItemStack.EMPTY);
+                        }
                     }
                 }
                 if (moved > 0) {
                     be.patternsChanged();
                 }
-                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                        "message.ae2_lunyi.uploaded", moved), true);
+                if (duplicate > 0) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "message.ae2_lunyi.uploaded_with_dup", moved, duplicate), true);
+                } else {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "message.ae2_lunyi.uploaded", moved), true);
+                }
                 return InteractionResult.sidedSuccess(false);
             }
             player.openMenu(new net.minecraft.world.SimpleMenuProvider(

@@ -33,7 +33,7 @@ public final class WheelchairProvider implements ICraftingProvider, IActionHost,
         this.wheelchair = wheelchair;
         terminalInventory = new PatternListInventory(wheelchair.getPatterns(), () -> {
             if (node != null) ICraftingProvider.requestUpdate(node);
-        });
+        }, wheelchair::level);
     }
 
     @Override public IGrid getGrid() {

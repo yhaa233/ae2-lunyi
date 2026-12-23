@@ -28,7 +28,8 @@ public final class AstralPatternContainer implements PatternContainer, IActionHo
 
     AstralPatternContainer(AstralProjectorBlock.Projector projector) {
         this.projector = projector;
-        this.terminalInventory = new PatternListInventory(projector.getPatterns(), projector::patternsChanged);
+        this.terminalInventory = new PatternListInventory(
+                projector.getPatterns(), projector::patternsChanged, projector::getLevel);
     }
 
     AstralProjectorBlock.Projector projector() {

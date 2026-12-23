@@ -43,16 +43,7 @@ final class AstralPatternMigrator {
         }
 
         List<ItemStack> dest = projector.getPatterns();
-        Set<String> existingSignatures = new HashSet<>();
-        for (ItemStack existing : dest) {
-            if (existing.isEmpty()) {
-                continue;
-            }
-            IPatternDetails decoded = PatternDetailsHelper.decodePattern(existing, level);
-            if (decoded != null) {
-                existingSignatures.add(signatureOf(decoded));
-            }
-        }
+        Set<String> existingSignatures = collectSignatures(level, dest);
 
         int scannedContainers = 0;
         int migrated = 0;
@@ -102,6 +93,62 @@ final class AstralPatternMigrator {
             projector.patternsChanged();
         }
         return new Ae2Compat.MigrationResult(true, migrated, skippedDuplicate, skippedInvalid, scannedContainers);
+    }
+
+    /** 解析样板的规范化去重指纹（不执行配方严格校验，仅解码结构指纹）；无法解码返回 null。 */
+    @Nullable
+    static String patternSignature(@Nullable Level level, ItemStack stack) {
+        if (level == null || stack == null || stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) {
+            return null;
+        }
+        IPatternDetails details = PatternDetailsHelper.decodePattern(stack, level);
+        return details == null ? null : signatureOf(details);
+    }
+
+    /** 收集样板列表中全部可解码样板的去重指纹集合。 */
+    static Set<String> collectSignatures(@Nullable Level level, List<ItemStack> existingPatterns) {
+        Set<String> sigs = new HashSet<>();
+        if (level == null || existingPatterns == null) {
+            return sigs;
+        }
+        for (ItemStack existing : existingPatterns) {
+            String sig = patternSignature(level, existing);
+            if (sig != null) {
+                sigs.add(sig);
+            }
+        }
+        return sigs;
+    }
+
+    /**
+     * 判断候选样板是否已存在于目标样板列表中（优先按 AE2 解码后的规范化配方指纹比对，
+     * 无法解码时回退到物品与组件完全一致比对）；{@code ignoreSlot >= 0} 时跳过该槽位自身。
+     */
+    static boolean containsDuplicatePattern(@Nullable Level level, List<ItemStack> existingPatterns,
+                                            ItemStack candidate, int ignoreSlot) {
+        if (existingPatterns == null || candidate == null || candidate.isEmpty()) {
+            return false;
+        }
+        String candidateSig = patternSignature(level, candidate);
+        for (int i = 0; i < existingPatterns.size(); i++) {
+            if (i == ignoreSlot) {
+                continue;
+            }
+            ItemStack existing = existingPatterns.get(i);
+            if (existing == null || existing.isEmpty()) {
+                continue;
+            }
+            if (candidateSig != null) {
+                String existingSig = patternSignature(level, existing);
+                if (candidateSig.equals(existingSig)) {
+                    return true;
+                }
+            }
+            if (ItemStack.isSameItemSameComponents(existing, candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 校验一张样板是否允许进入星渊仪样板仓，并返回其去重指纹；不合格返回 null。 */

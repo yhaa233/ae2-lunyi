@@ -239,7 +239,8 @@ public class WheelchairCpuBlockEntity extends CraftingBlockEntity
     @Override
     public appeng.api.inventories.InternalInventory getTerminalPatternInventory() {
         if (this.terminalInventory == null) {
-            this.terminalInventory = new com.dianzhong.lunyi.compat.ae2.PatternListInventory(this.patterns, this::patternsChanged);
+            this.terminalInventory = new com.dianzhong.lunyi.compat.ae2.PatternListInventory(
+                    this.patterns, this::patternsChanged, this::getLevel);
         }
         return this.terminalInventory;
     }

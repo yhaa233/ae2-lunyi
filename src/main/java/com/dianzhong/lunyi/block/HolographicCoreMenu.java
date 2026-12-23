@@ -189,6 +189,8 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
     private final NeuralInputContainer neuralInputContainer;
     private final MobInputContainer mobInputContainer;
     private String searchQuery = "";
+    private int cachedSearchPatternVersion = -1;
+    private final List<com.dianzhong.lunyi.client.PinyinSearch.Target> cachedSearchTargets = new ArrayList<>();
     private int lastSyncedPatternVersion = -1;
     private int lastSyncedFlowerRevision = -1;
     private int lastSyncedBeehiveRevision = -1;
@@ -746,13 +748,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
             return;
         }
         List<ItemStack> dest = this.serverProjector.getPatterns();
-        Set<String> seen = new HashSet<>();
-        for (ItemStack existing : dest) {
-            String fp = Ae2Compat.validateAstralPattern(player.level(), existing);
-            if (fp != null) {
-                seen.add(fp);
-            }
-        }
+        Set<String> seen = Ae2Compat.collectPatternSignatures(player.level(), dest);
         int imported = 0;
         int duplicate = 0;
         int invalid = 0;
@@ -767,14 +763,20 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                 invalid++;
                 continue;
             }
-            if (!seen.add(fp)) {
-                duplicate++;
+            if (!seen.add(fp) || Ae2Compat.containsDuplicatePattern(player.level(), dest, stack, -1)) {
+                duplicate += stack.getCount();
                 continue;
             }
             dest.add(stack.copyWithCount(1));
             imported++;
+            if (stack.getCount() > 1) {
+                duplicate += stack.getCount() - 1;
+            }
             if (!player.getAbilities().instabuild) {
-                inv.setItem(i, ItemStack.EMPTY);
+                stack.shrink(1);
+                if (stack.isEmpty()) {
+                    inv.setItem(i, ItemStack.EMPTY);
+                }
             }
         }
         if (imported > 0) {
@@ -2168,11 +2170,26 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
         backing.removeIf(ItemStack::isEmpty);
 
         List<Integer> matchedIndices = new ArrayList<>();
-        boolean filtering = !this.searchQuery.isEmpty();
+        String[] searchTerms = com.dianzhong.lunyi.client.PinyinSearch.splitTerms(this.searchQuery);
+        boolean filtering = searchTerms.length > 0;
         var level = this.serverCore.getLevel();
-        for (int i = 0; i < backing.size(); i++) {
-            ItemStack stack = backing.get(i);
-            if (!filtering || Ae2Compat.patternSearchText(level, stack).contains(this.searchQuery)) {
+        if (filtering) {
+            int version = this.serverProjector.getPatternVersion();
+            if (this.cachedSearchPatternVersion != version || this.cachedSearchTargets.size() != backing.size()) {
+                this.cachedSearchTargets.clear();
+                for (ItemStack stack : backing) {
+                    this.cachedSearchTargets.add(
+                            com.dianzhong.lunyi.client.PinyinSearch.compile(Ae2Compat.patternSearchText(level, stack)));
+                }
+                this.cachedSearchPatternVersion = version;
+            }
+            for (int i = 0; i < backing.size(); i++) {
+                if (com.dianzhong.lunyi.client.PinyinSearch.matchesAll(this.cachedSearchTargets.get(i), searchTerms)) {
+                    matchedIndices.add(i);
+                }
+            }
+        } else {
+            for (int i = 0; i < backing.size(); i++) {
                 matchedIndices.add(i);
             }
         }
@@ -2504,6 +2521,13 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     if (this.serverProjector == null || this.serverCore == null) {
                         return ItemStack.EMPTY;
                     }
+                    if (Ae2Compat.containsDuplicatePattern(
+                            player.level(), this.serverProjector.getPatterns(), stack, -1)) {
+                        player.displayClientMessage(Component.translatable("message.ae2_lunyi.pattern_duplicate")
+                                .withStyle(ChatFormatting.YELLOW), true);
+                        this.broadcastChanges();
+                        return ItemStack.EMPTY;
+                    }
                     ItemStack single = stack.copyWithCount(1);
                     this.serverProjector.getPatterns().add(single);
                     stack.shrink(1);
@@ -2512,9 +2536,6 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
                     this.lastSyncedPatternVersion = this.serverProjector.getPatternVersion();
                     this.reloadVaultPage();
                     this.broadcastChanges();
-                } else {
-                    stack.shrink(1);
-                    slot.setChanged();
                 }
             }
             return ItemStack.EMPTY;
@@ -2785,7 +2806,18 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
         @Override
         public boolean canPlaceItem(int slot, ItemStack stack) {
-            return isPatternVaultActive() && Ae2Compat.isEncodedPattern(stack);
+            if (!isPatternVaultActive() || !Ae2Compat.isEncodedPattern(stack)) {
+                return false;
+            }
+            if (serverProjector != null && serverCore != null && serverCore.getLevel() != null
+                    && !serverCore.getLevel().isClientSide()) {
+                int ignoreIdx = (slot >= 0 && slot < this.backingIndices.length) ? this.backingIndices[slot] : -1;
+                if (Ae2Compat.containsDuplicatePattern(
+                        serverCore.getLevel(), serverProjector.getPatterns(), stack, ignoreIdx)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         @Override
@@ -2954,7 +2986,7 @@ public final class HolographicCoreMenu extends AbstractContainerMenu {
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return isPatternVaultActive() && Ae2Compat.isEncodedPattern(stack);
+            return this.container.canPlaceItem(this.getContainerSlot(), stack);
         }
 
         @Override

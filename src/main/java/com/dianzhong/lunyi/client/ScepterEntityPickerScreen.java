@@ -270,16 +270,6 @@ public final class ScepterEntityPickerScreen extends Screen {
         playClick();
     }
 
-    private void duplicateEditingEntity() {
-        SummonEntry cur = currentEditing();
-        if (cur == null || selectedEntries.size() >= GoldenScepterItem.MAX_MULTI_SELECT) return;
-        selectedEntries.add(new SummonEntry(cur.entityId(), ""));
-        editingIndex = selectedEntries.size() - 1;
-        clampRightScroll();
-        syncNbtBoxFromEditing();
-        playClick();
-    }
-
     private void importFromOtherHand() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
@@ -544,9 +534,7 @@ public final class ScepterEntityPickerScreen extends Screen {
             int rightEdge = left + PANEL_W - 11;
             drawSmallButton(graphics, rightEdge - 46, secY, 46, 14,
                     Component.translatable("gui.ae2_lunyi.scepter.nbt_clear"), mouseX, mouseY);
-            drawSmallButton(graphics, rightEdge - 108, secY, 58, 14,
-                    Component.translatable("gui.ae2_lunyi.scepter.nbt_add_variant"), mouseX, mouseY);
-            drawSmallGoldChip(graphics, rightEdge - 196, secY, 84, 14,
+            drawSmallGoldChip(graphics, rightEdge - 134, secY, 84, 14,
                     Component.translatable("gui.ae2_lunyi.scepter.nbt_choose_preset"),
                     true, mouseX, mouseY);
         }
@@ -736,7 +724,7 @@ public final class ScepterEntityPickerScreen extends Screen {
             return true;
         }
 
-        // NBT 配置区按钮（选择 NBT 预设 / +再加一只 / 清空 NBT）
+        // NBT 配置区按钮（选择 NBT 预设 / 清空 NBT）
         SummonEntry editing = currentEditing();
         int secY = nbtSectionTop();
         int rightEdge = left + PANEL_W - 11;
@@ -747,11 +735,7 @@ public final class ScepterEntityPickerScreen extends Screen {
                 playClick();
                 return true;
             }
-            if (mouseX >= rightEdge - 108 && mouseX < rightEdge - 50) {
-                duplicateEditingEntity();
-                return true;
-            }
-            if (mouseX >= rightEdge - 196 && mouseX < rightEdge - 112) {
+            if (mouseX >= rightEdge - 134 && mouseX < rightEdge - 50) {
                 openPresetOverlay();
                 return true;
             }

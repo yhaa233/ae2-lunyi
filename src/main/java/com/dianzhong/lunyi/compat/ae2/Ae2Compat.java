@@ -519,6 +519,62 @@ public final class Ae2Compat {
         }
     }
 
+    /** 解析编码样板的规范化去重指纹（不依赖配方严格校验）；不可用或无法解码返回 null。 */
+    @org.jetbrains.annotations.Nullable
+    public static String patternSignature(@org.jetbrains.annotations.Nullable net.minecraft.world.level.Level level,
+                                          ItemStack stack) {
+        if (!isAvailable() || level == null || stack == null || stack.isEmpty()) {
+            return null;
+        }
+        try {
+            return AstralPatternMigrator.patternSignature(level, stack);
+        } catch (Throwable t) {
+            logOnce("compute pattern signature", t);
+            return null;
+        }
+    }
+
+    /** 收集样板列表中所有已存在样板的规范化指纹集合。 */
+    public static java.util.Set<String> collectPatternSignatures(
+            @org.jetbrains.annotations.Nullable net.minecraft.world.level.Level level,
+            java.util.List<ItemStack> existingPatterns) {
+        if (!isAvailable() || level == null || existingPatterns == null) {
+            return new java.util.HashSet<>();
+        }
+        try {
+            return AstralPatternMigrator.collectSignatures(level, existingPatterns);
+        } catch (Throwable t) {
+            logOnce("collect pattern signatures", t);
+            return new java.util.HashSet<>();
+        }
+    }
+
+    /** 判断候选样板是否已存在于目标样板列表中（支持配方指纹与物品组件回退校验）。 */
+    public static boolean containsDuplicatePattern(
+            @org.jetbrains.annotations.Nullable net.minecraft.world.level.Level level,
+            java.util.List<ItemStack> existingPatterns,
+            ItemStack candidate,
+            int ignoreSlot) {
+        if (existingPatterns == null || candidate == null || candidate.isEmpty()) {
+            return false;
+        }
+        if (isAvailable()) {
+            try {
+                return AstralPatternMigrator.containsDuplicatePattern(level, existingPatterns, candidate, ignoreSlot);
+            } catch (Throwable t) {
+                logOnce("check duplicate pattern", t);
+            }
+        }
+        for (int i = 0; i < existingPatterns.size(); i++) {
+            if (i == ignoreSlot) continue;
+            ItemStack existing = existingPatterns.get(i);
+            if (existing != null && !existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 校验样板是否通过严格/多方块配方验证并返回去重指纹（不通过返回 null）。 */
     @org.jetbrains.annotations.Nullable
     public static String validateAstralPattern(net.minecraft.world.level.Level level, ItemStack stack) {

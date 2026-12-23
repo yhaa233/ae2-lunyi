@@ -4,26 +4,41 @@ import appeng.api.config.FuzzyMode;
 import appeng.api.inventories.InternalInventory;
 
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
- * 把轮椅/核心内部的样板列表包装成 AE2 的 {@link InternalInventory}，
- * 让「样板管理终端」能读到这些样板。
+ * 把轮椅/核心/星渊仪内部的样板列表包装成 AE2 的 {@link InternalInventory}，
+ * 让「样板管理终端」能读到这些样板，并在上传时拦截已存在的重复样板。
  * <p>
- * 只支持读取与追加：终端里不提供抽走样板的操作（样板仍由轮椅自己的界面管理）。
+ * 只支持读取与追加：终端里不提供抽走样板的操作（样板仍由各自界面管理）。
  */
 public final class PatternListInventory implements InternalInventory {
     private final List<ItemStack> patterns;
 
     private final Runnable onChange;
 
+    @Nullable
+    private final Supplier<Level> levelSupplier;
+
     public PatternListInventory(List<ItemStack> patterns, Runnable onChange) {
+        this(patterns, onChange, null);
+    }
+
+    public PatternListInventory(List<ItemStack> patterns, Runnable onChange, @Nullable Supplier<Level> levelSupplier) {
         this.patterns = patterns;
         this.onChange = onChange;
+        this.levelSupplier = levelSupplier;
+    }
+
+    @Nullable
+    private Level resolveLevel() {
+        return this.levelSupplier == null ? null : this.levelSupplier.get();
     }
 
     private void changed() {
@@ -44,6 +59,14 @@ public final class PatternListInventory implements InternalInventory {
             return ItemStack.EMPTY;
         }
         return this.patterns.get(slot);
+    }
+
+    @Override
+    public boolean isItemValid(int slot, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        return !AstralPatternMigrator.containsDuplicatePattern(resolveLevel(), this.patterns, stack, slot);
     }
 
     @Override
@@ -85,9 +108,15 @@ public final class PatternListInventory implements InternalInventory {
         if (stack.isEmpty()) {
             return ItemStack.EMPTY;
         }
+        if (AstralPatternMigrator.containsDuplicatePattern(resolveLevel(), this.patterns, stack, -1)) {
+            return stack;
+        }
         if (!simulate) {
-            this.patterns.add(stack.copy());
+            this.patterns.add(stack.copyWithCount(1));
             this.changed();
+        }
+        if (stack.getCount() > 1) {
+            return stack.copyWithCount(stack.getCount() - 1);
         }
         return ItemStack.EMPTY;
     }

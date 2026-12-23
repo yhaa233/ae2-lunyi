@@ -65,6 +65,20 @@ class AstralPatternContainerTest {
         assertEquals(versionBefore + 2, projector.getPatternVersion());
         assertEquals(3, inv.size());
 
+        // 重复上传已存在的样板必须被拦截（insertItem 与 addItems 均拒绝且不改变仓内列表）
+        assertFalse(inv.isItemValid(2, new ItemStack(Items.PAPER)));
+        assertFalse(inv.insertItem(2, new ItemStack(Items.PAPER), false).isEmpty());
+        assertFalse(inv.addItems(new ItemStack(Items.BOOK), false).isEmpty());
+        assertEquals(2, projector.getPatterns().size());
+        assertEquals(versionBefore + 2, projector.getPatternVersion());
+
+        // 堆叠上传 3 张新样板时只收录 1 张，剩余 2 张作为重复拦截退回
+        ItemStack stacked = new ItemStack(Items.EMERALD, 3);
+        ItemStack remainder = inv.addItems(stacked, false);
+        assertEquals(2, remainder.getCount());
+        assertEquals(3, projector.getPatterns().size());
+        assertEquals(1, projector.getPatterns().get(2).getCount());
+
         // 未成型或已移除时不再在终端显示
         projector.setBlockState(inactiveState);
         assertFalse(container.isVisibleInTerminal());
@@ -182,5 +196,59 @@ class AstralPatternContainerTest {
         Class<?> trackerClass = Class.forName("appeng.menu.implementations.PatternAccessTermMenu$ContainerTracker");
         assertTrue(com.dianzhong.lunyi.mixin.PatternAccessTrackerAccess.class.isAssignableFrom(trackerClass),
                 "PatternAccessTrackerAccess must apply to PatternAccessTermMenu$ContainerTracker");
+    }
+
+    @Test
+    void astralPatternVaultSupportsPinyinSearchAndDuplicateCheck() {
+        var projPos = new BlockPos(10, 70, 10);
+        var corePos = new BlockPos(3, 66, 10);
+        var projector = ModBlocks.ASTRAL_PROJECTOR.get().newBlockEntity(
+                projPos, ModBlocks.ASTRAL_PROJECTOR.get().defaultBlockState().setValue(AstralProjectorBlock.ACTIVE, true));
+        var core = ModBlocks.HOLOGRAPHIC_CORE.get().newBlockEntity(
+                corePos, ModBlocks.HOLOGRAPHIC_CORE.get().defaultBlockState().setValue(HolographicCoreBlock.INTEGRATED, true));
+
+        var level = mock(Level.class);
+        when(level.isClientSide()).thenReturn(false);
+        when(level.getBlockEntity(any())).thenReturn(projector);
+        projector.setLevel(level);
+        core.setLevel(level);
+        var coreSpy = spy(core);
+        doReturn(projector).when(coreSpy).findProjector();
+
+        ItemStack diamond = new ItemStack(Items.DIAMOND_BLOCK);
+        diamond.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("钻石块"));
+        ItemStack redstone = new ItemStack(Items.REDSTONE_BLOCK);
+        redstone.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("红石块"));
+        ItemStack iron = new ItemStack(Items.IRON_INGOT);
+        iron.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("铁锭"));
+
+        projector.getPatterns().add(diamond);
+        projector.getPatterns().add(redstone);
+        projector.getPatterns().add(iron);
+        projector.patternsChanged();
+
+        var inv = new net.minecraft.world.entity.player.Inventory(mock(net.minecraft.world.entity.player.Player.class));
+        var menu = new com.dianzhong.lunyi.block.HolographicCoreMenu(1, inv, coreSpy);
+
+        menu.setSearchQuery("zsk");
+        assertEquals(1, menu.filteredPatterns());
+        menu.setSearchQuery("zuanshi");
+        assertEquals(1, menu.filteredPatterns());
+        menu.setSearchQuery("hsk");
+        assertEquals(1, menu.filteredPatterns());
+        menu.setSearchQuery("k");
+        assertEquals(2, menu.filteredPatterns());
+        menu.setSearchQuery("td");
+        assertEquals(1, menu.filteredPatterns());
+        menu.setSearchQuery("");
+        assertEquals(3, menu.filteredPatterns());
+
+        // 重复样板检测
+        assertTrue(Ae2Compat.containsDuplicatePattern(level, projector.getPatterns(), diamond.copy(), -1));
+        assertFalse(Ae2Compat.containsDuplicatePattern(level, projector.getPatterns(), diamond.copy(), 0));
+        assertFalse(Ae2Compat.containsDuplicatePattern(level, projector.getPatterns(), new ItemStack(Items.GOLD_INGOT), -1));
     }
 }

@@ -63,7 +63,7 @@ public class PatternStoreMenu extends AbstractContainerMenu {
         super(ModMenus.PATTERN_STORE.get(), id);
 
         this.externalChanged = onChanged;
-        this.view = new PageView(list, page, this::viewChanged);
+        this.view = new PageView(list, page, this::viewChanged, playerInventory.player.level());
         this.view.loadPage();
         this.data.set(0, Math.max(0, page));
         this.data.set(1, this.view.totalCount());
@@ -71,7 +71,18 @@ public class PatternStoreMenu extends AbstractContainerMenu {
 
         for (int row = 0; row < ROWS; row++) {
             for (int col = 0; col < COLS; col++) {
-                this.addSlot(new Slot(this.view, col + row * COLS, SLOT_X + col * 18, SLOT_Y + row * 18));
+                int slotIdx = col + row * COLS;
+                this.addSlot(new Slot(this.view, slotIdx, SLOT_X + col * 18, SLOT_Y + row * 18) {
+                    @Override
+                    public boolean mayPlace(ItemStack stack) {
+                        return view.canPlaceItem(slotIdx, stack);
+                    }
+
+                    @Override
+                    public int getMaxStackSize() {
+                        return 1;
+                    }
+                });
             }
         }
         for (int row = 0; row < 3; row++) {
@@ -133,8 +144,13 @@ public class PatternStoreMenu extends AbstractContainerMenu {
             this.view.savePage();
             this.data.set(0, page + 1);
         } else if (id == 2) {
-            // 从玩家背包导入全部编码样板（避开右键被别的模组拦截的问题）
+            // 从玩家背包导入全部编码样板（避开右键被别的模组拦截的问题，并拦截重复样板）
+            this.view.savePage();
             int imported = 0;
+            int duplicate = 0;
+            var level = player.level();
+            var backing = this.view.getBackingList();
+            var existingSigs = Ae2Compat.collectPatternSignatures(level, backing);
             var inv = player.getInventory();
             for (int slot = 0; slot < inv.getContainerSize(); slot++) {
                 ItemStack stack = inv.getItem(slot);
@@ -146,11 +162,27 @@ public class PatternStoreMenu extends AbstractContainerMenu {
                         && !Ae2Compat.isCraftingPattern(stack)) {
                     continue;
                 }
-                this.view.getBackingList().add(stack.copyWithCount(1));
+                String sig = Ae2Compat.patternSignature(level, stack);
+                boolean isDup = (sig != null && existingSigs.contains(sig))
+                        || (sig == null && Ae2Compat.containsDuplicatePattern(level, backing, stack, -1));
+                if (isDup) {
+                    duplicate += stack.getCount();
+                    continue;
+                }
+                backing.add(stack.copyWithCount(1));
+                if (sig != null) {
+                    existingSigs.add(sig);
+                }
                 imported++;
-                // 上传后从背包移除（创造模式保留）
+                if (stack.getCount() > 1) {
+                    duplicate += stack.getCount() - 1;
+                }
+                // 上传后从背包移除 1 张（创造模式保留）
                 if (!player.getAbilities().instabuild) {
-                    inv.setItem(slot, ItemStack.EMPTY);
+                    stack.shrink(1);
+                    if (stack.isEmpty()) {
+                        inv.setItem(slot, ItemStack.EMPTY);
+                    }
                 }
             }
             if (imported > 0) {
@@ -158,8 +190,13 @@ public class PatternStoreMenu extends AbstractContainerMenu {
                 this.view.loadPage();
                 this.viewChanged();
             }
-            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                    "message.ae2_lunyi.uploaded", imported), true);
+            if (duplicate > 0) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        "message.ae2_lunyi.uploaded_with_dup", imported, duplicate), true);
+            } else {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        "message.ae2_lunyi.uploaded", imported), true);
+            }
             return true;
         } else {
             return false;
@@ -211,12 +248,16 @@ public class PatternStoreMenu extends AbstractContainerMenu {
         private int page;
         @Nullable
         private final Runnable onChanged;
+        @Nullable
+        private final net.minecraft.world.level.Level level;
 
-        PageView(List<ItemStack> list, int page, @Nullable Runnable onChanged) {
+        PageView(List<ItemStack> list, int page, @Nullable Runnable onChanged,
+                 @Nullable net.minecraft.world.level.Level level) {
             super(PAGE_SIZE);
             this.list = list;
             this.page = Math.max(0, page);
             this.onChanged = onChanged;
+            this.level = level;
         }
 
         void setPage(int page) {
@@ -320,9 +361,12 @@ public class PatternStoreMenu extends AbstractContainerMenu {
             // 任一开关为 false 时：只收合成样板
             if (!com.dianzhong.lunyi.Config.PATTERN_STORE_ALL_PATTERNS.get()
                     || !com.dianzhong.lunyi.Config.STRICT_PATTERN_VALIDATION.get()) {
-                return Ae2Compat.isCraftingPattern(stack);
+                if (!Ae2Compat.isCraftingPattern(stack)) {
+                    return false;
+                }
             }
-            return true;
+            int ignoreIdx = this.page * PAGE_SIZE + slot;
+            return !Ae2Compat.containsDuplicatePattern(this.level, this.list, stack, ignoreIdx);
         }
 
         @Override

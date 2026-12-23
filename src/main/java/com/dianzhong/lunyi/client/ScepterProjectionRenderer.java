@@ -36,6 +36,7 @@ import org.jetbrains.annotations.Nullable;
 @EventBusSubscriber(modid = ae2lunyi.MODID, value = Dist.CLIENT)
 public final class ScepterProjectionRenderer {
     private static final long REQUEST_TIMEOUT_MS = 30000;
+    private static final long INITIAL_ACK_TIMEOUT_MS = 1500;
     private static final long ROTATE_INTERVAL_MS = 450;
     private static final RenderType OCCLUDED_LINES = RenderType.create("scepter_occluded_projection",
             DefaultVertexFormat.POSITION_COLOR_NORMAL, VertexFormat.Mode.LINES, 1536,
@@ -65,11 +66,11 @@ public final class ScepterProjectionRenderer {
     private ScepterProjectionRenderer() {}
 
     public static void accept(ScepterPreviewPayload page) {
-        if (!pending || requestId != page.requestId()) return;
+        if (selection == null || !pending || requestId != page.requestId()) return;
         if (page.blocks().isEmpty()) {
             pending = false;
             unavailable = page.last();
-            retryAfter = Util.getMillis() + (unavailable ? 2000 : 350);
+            retryAfter = Util.getMillis() + (unavailable ? 2000 : 150);
             return;
         }
         if (selection.authority() != CreationAuthority.CREATION) return;
@@ -83,7 +84,7 @@ public final class ScepterProjectionRenderer {
     }
 
     public static void acceptSpace(SpacePreviewPayload slice) {
-        if (!pending || requestId != slice.requestId() || selection.authority() != CreationAuthority.SPACE) return;
+        if (selection == null || !pending || requestId != slice.requestId() || selection.authority() != CreationAuthority.SPACE) return;
         if (slice.start() == 0) source = new SpacePreviewLevel(selection.level(), slice);
         if (source == null || !source.append(slice)) return;
         timeoutAt = Util.getMillis() + REQUEST_TIMEOUT_MS;
@@ -123,11 +124,19 @@ public final class ScepterProjectionRenderer {
 
     private static boolean syncSelection(Minecraft mc) {
         Selection current = getSelection(mc);
+        if (current == null) {
+            // 临时切换快捷栏离开世界权柄时保留同维度缓存网格与 requestId，切回即可瞬间恢复预览与召唤
+            if (selection != null && (mc.level == null || mc.level != selection.level())) {
+                clear();
+            }
+            repeatAt = 0;
+            return false;
+        }
         if (!Objects.equals(selection, current)) {
             clear();
             selection = current;
         }
-        return selection != null;
+        return true;
     }
 
     static boolean rotate(Minecraft mc) {
@@ -170,18 +179,22 @@ public final class ScepterProjectionRenderer {
 
     private static void requestPreview(BlockPos target, boolean retry) {
         long now = Util.getMillis();
-        if ((pending && now < timeoutAt) || (!retry && now < Math.max(nextRequestAt, retryAfter))) return;
+        if (retry) {
+            if (now < nextRequestAt) return;
+        } else {
+            if ((pending && now < timeoutAt) || now < Math.max(nextRequestAt, retryAfter)) return;
+        }
         var chunk = new net.minecraft.world.level.ChunkPos(target);
         if (unavailable && !retry && (selection.authority() == CreationAuthority.SPACE || chunk.equals(requestedChunk))) return;
         requestedChunk = chunk;
-        nextRequestAt = now + 300;
+        nextRequestAt = now + 200;
         retryAfter = 0;
         if (mesh != null) mesh.close();
         mesh = null;
         source = null;
         pending = true;
         unavailable = false;
-        timeoutAt = now + REQUEST_TIMEOUT_MS;
+        timeoutAt = now + INITIAL_ACK_TIMEOUT_MS;
         PacketDistributor.sendToServer(new RequestScepterPreviewPayload(++requestId,
                 selection.hand() == InteractionHand.OFF_HAND, selection.id(),
                 selection.authority() == CreationAuthority.SPACE ? Optional.empty() : Optional.of(target)));

@@ -31,10 +31,17 @@ final class ScepterPreviewHandler {
     private ScepterPreviewHandler() {}
 
     static void handle(ServerPlayer player, RequestScepterPreviewPayload request) {
-        if (player.isSpectator() || !ModItems.GOLDEN_SCEPTER.isBound()) return;
+        if (player.isSpectator() || !ModItems.GOLDEN_SCEPTER.isBound()) {
+            PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), false, List.of()));
+            return;
+        }
         var hand = request.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         var held = player.getItemInHand(hand);
-        if (!held.is(ModItems.GOLDEN_SCEPTER.get()) || GoldenScepterItem.readSettings(held).isToolMode()) return;
+        if (!held.is(ModItems.GOLDEN_SCEPTER.get()) || GoldenScepterItem.readSettings(held).isToolMode()) {
+            // 快捷栏刚切换回世界权柄时，SetCarriedItem 包可能稍晚到达；回发非终止空包通知客户端快速重试，避免卡死 30 秒
+            PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), false, List.of()));
+            return;
+        }
 
         long now = Util.getMillis();
         if (now < NEXT_REQUEST.getOrDefault(player, 0L)) {
@@ -50,7 +57,10 @@ final class ScepterPreviewHandler {
         String id = request.selectionId();
         switch (settings.activeAuthority()) {
             case SPACE -> {
-                if (target != null || !id.equals(GoldenScepterItem.readSpaceSettings(held).selectedSnapshotId())) return;
+                if (target != null || !id.equals(GoldenScepterItem.readSpaceSettings(held).selectedSnapshotId())) {
+                    PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), false, List.of()));
+                    return;
+                }
                 var slices = SpacePocketStorage.preview(level, id, request.requestId());
                 if (slices.isEmpty()) {
                     PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), true, List.of()));
@@ -60,7 +70,10 @@ final class ScepterPreviewHandler {
                 for (var slice : slices) PacketDistributor.sendToPlayer(player, slice);
             }
             case CREATION -> {
-                if (target == null || !Level.isInSpawnableBounds(target) || !id.equals(settings.structureId())) return;
+                if (target == null || !Level.isInSpawnableBounds(target) || !id.equals(settings.structureId())) {
+                    PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), false, List.of()));
+                    return;
+                }
                 var previous = ACTIVE.get(player);
                 CreationBlueprint plan = previous != null && previous.id.equals(id)
                         && previous.hand == hand && previous.dimension.equals(level.dimension()) ? previous.blueprint : null;
@@ -83,18 +96,38 @@ final class ScepterPreviewHandler {
                             id, plan.blocks().size(), prepared - now, sent - prepared);
                 }
             }
+            default -> PacketDistributor.sendToPlayer(player, new ScepterPreviewPayload(request.requestId(), false, List.of()));
         }
     }
 
     static void place(ServerPlayer player, PlaceProjectionPayload request) {
-        var active = ACTIVE.get(player);
-        if (active == null || active.request != request.requestId() || player.isSpectator()
-                || !active.dimension.equals(player.level().dimension())
-                || (active.hand == InteractionHand.OFF_HAND) != request.offhand()
-                || !Level.isInSpawnableBounds(request.clicked())) return;
-        var held = player.getItemInHand(active.hand);
+        if (player.isSpectator() || !ModItems.GOLDEN_SCEPTER.isBound() || !Level.isInSpawnableBounds(request.clicked())) return;
+        var hand = request.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        var held = player.getItemInHand(hand);
         if (!held.is(ModItems.GOLDEN_SCEPTER.get()) || GoldenScepterItem.readSettings(held).isToolMode()) return;
         var settings = GoldenScepterItem.readCreationSettings(held);
+
+        var active = ACTIVE.get(player);
+        if (active == null || active.request != request.requestId()
+                || !active.dimension.equals(player.level().dimension())
+                || active.hand != hand) {
+            // 若服务端已持有同维度同结构的蓝图（例如切栏位或重试引起的 requestId 偏移），仍直接允许放置并同步状态
+            if (settings.activeAuthority() == GoldenScepterItem.CreationAuthority.CREATION
+                    && active != null && active.blueprint != null
+                    && active.dimension.equals(player.level().dimension())
+                    && active.id.equals(settings.structureId())) {
+                active = new Active(request.requestId(), active.dimension, hand, active.id, active.blueprint);
+                ACTIVE.put(player, active);
+            } else {
+                if (settings.activeAuthority() == GoldenScepterItem.CreationAuthority.CREATION
+                        && !settings.structureId().isEmpty()) {
+                    player.displayClientMessage(Component.translatable("message.ae2_lunyi.scepter.preview_pending"), true);
+                    handle(player, new RequestScepterPreviewPayload(request.requestId(), request.offhand(),
+                            settings.structureId(), java.util.Optional.of(request.clicked())));
+                }
+                return;
+            }
+        }
         if (active.blueprint == null) {
             if (settings.activeAuthority() == GoldenScepterItem.CreationAuthority.SPACE
                     && active.id.equals(GoldenScepterItem.readSpaceSettings(held).selectedSnapshotId())

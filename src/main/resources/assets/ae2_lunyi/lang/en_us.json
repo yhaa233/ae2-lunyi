@@ -150,7 +150,6 @@
   "gui.ae2_lunyi.scepter.nbt_status_valid": "✓ Valid NBT",
   "gui.ae2_lunyi.scepter.nbt_status_invalid": "✗ Invalid NBT",
   "gui.ae2_lunyi.scepter.nbt_clear": "Clear",
-  "gui.ae2_lunyi.scepter.nbt_add_variant": "+Variant",
   "gui.ae2_lunyi.scepter.nbt_choose_preset": "NBT Presets",
   "gui.ae2_lunyi.scepter.nbt.import_offhand": "Offhand",
   "gui.ae2_lunyi.scepter.nbt.from_offhand_item": "Offhand Item NBT",
@@ -286,6 +285,8 @@
   "gui.ae2_lunyi.split_job": "Wheelchair Crafting Core · Job %s",
   "block.ae2_lunyi.pattern_store": "Wheelchair Pattern Store",
   "message.ae2_lunyi.uploaded": "Uploaded %s patterns",
+  "message.ae2_lunyi.uploaded_with_dup": "Uploaded %s patterns (blocked %s duplicates)",
+  "message.ae2_lunyi.pattern_duplicate": "Pattern already exists in the vault; duplicate upload blocked",
   "gui.ae2_lunyi.pattern_store": "Open Pattern Store",
 
   "ae2_lunyi.configuration.title": "ae2 lunyi Configs",
