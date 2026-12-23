@@ -519,6 +519,8 @@
   "jei.ae2_lunyi.astral.source.mek_separating": "Mekanism Electrolytic Separator",
   "jei.ae2_lunyi.astral.source.mek_evaporating": "Mekanism Thermal Evaporation Plant",
   "jei.ae2_lunyi.astral.source.mek_rotary": "Mekanism Rotary Condensentrator",
+  "jei.ae2_lunyi.astral.source.mek_rotary_f2c": "Mekanism Rotary Condensentrator (Fluid → Chemical)",
+  "jei.ae2_lunyi.astral.source.mek_rotary_c2f": "Mekanism Rotary Condensentrator (Chemical → Fluid)",
   "jei.ae2_lunyi.astral.source.mek_painting": "Mekanism Painting Machine",
   "jei.ae2_lunyi.astral.source.mek_pigment_extracting": "Mekanism Pigment Extractor",
   "jei.ae2_lunyi.astral.source.mek_pigment_mixing": "Mekanism Pigment Mixer",

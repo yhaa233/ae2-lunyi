@@ -221,13 +221,28 @@ public final class RecipeValidator {
         // Prefer the server's recipe over a potentially incomplete index snapshot.
         for (var id : preferred) {
             var holder = manager.byKey(id).orElse(null);
+            if (holder == null) {
+                var rotaryBase = stripRotaryDirectionSuffix(id);
+                if (rotaryBase != null) {
+                    var baseHolder = manager.byKey(rotaryBase).orElse(null);
+                    if (baseHolder != null && isMekanismRotaryRecipe(baseHolder.value())) {
+                        indexedIds.remove(id.toString());
+                        sawCandidate = true;
+                        if (matchesMekanismRotary(baseHolder.value(), details)) {
+                            return matched(rotaryBase, wanted, verbose);
+                        }
+                        continue;
+                    }
+                }
+            }
             if (MmcrPatterns.indexedRecipe(id.toString())) {
                 indexedIds.remove(id.toString());
                 continue;
             }
             if (holder != null && (OverloadProcessingPatterns.supports(holder.value().getClass())
                     || ProductiveBeesCentrifugePatterns.supports(holder.value().getClass())
-                    || isCompressorRecipe(holder.value()))) {
+                    || isCompressorRecipe(holder.value())
+                    || isMekanismRotaryRecipe(holder.value()))) {
                 indexedIds.remove(id.toString());
                 if (ProductiveBeesCentrifugePatterns.supports(holder.value().getClass())) {
                     sawCandidate = true;
@@ -345,6 +360,9 @@ public final class RecipeValidator {
         }
         if (isCompressorRecipe(recipe)) {
             return matchesCompressor(level, holder, details, patternSlots);
+        }
+        if (isMekanismRotaryRecipe(recipe)) {
+            return matchesMekanismRotary(recipe, details);
         }
         if (patternInputs == null) {
             var recipeIds = recipeInputIds(recipe);
@@ -476,6 +494,126 @@ public final class RecipeValidator {
         return !machineInputs.isEmpty() && sameMultiset(patternInputs, machineInputs)
                 && outputsCovered(recipeOutputIds(level, recipe), patternOutputIds)
                 && !overclaims(recipeOutputAmount(level, recipe, wanted), outputs);
+    }
+
+    /** 判断是否为 Mekanism 回旋式气液转换机（双向流体↔化学品）配方。 */
+    static boolean isMekanismRotaryRecipe(Object recipe) {
+        if (recipe == null) {
+            return false;
+        }
+        for (Class<?> c = recipe.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            if (c.getName().equals("mekanism.api.recipes.RotaryRecipe")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    private static ResourceLocation stripRotaryDirectionSuffix(ResourceLocation id) {
+        String path = id.getPath();
+        if (path.endsWith("/fluid_to_chemical")) {
+            return ResourceLocation.tryBuild(id.getNamespace(),
+                    path.substring(0, path.length() - "/fluid_to_chemical".length()));
+        }
+        if (path.endsWith("/chemical_to_fluid")) {
+            return ResourceLocation.tryBuild(id.getNamespace(),
+                    path.substring(0, path.length() - "/chemical_to_fluid".length()));
+        }
+        return null;
+    }
+
+    /**
+     * 校验 Mekanism 回旋式气液转换机双向配方：
+     * 严格区分「化学品 → 流体」与「流体 → 化学品」两个方向，避免同 ID 流体/化学品互相伪造循环。
+     */
+    private static boolean matchesMekanismRotary(Object recipe, IPatternDetails details) {
+        List<GenericStack> outputs = details.getOutputs();
+        if (outputs.size() != 1) {
+            return false;
+        }
+        GenericStack primaryOut = outputs.getFirst();
+        if (primaryOut == null || primaryOut.amount() <= 0L) {
+            return false;
+        }
+        AEKey outKey = primaryOut.what();
+        if (outKey instanceof AEItemKey) {
+            return false;
+        }
+        boolean outputIsFluid = outKey instanceof appeng.api.stacks.AEFluidKey;
+        String outId = String.valueOf(outKey.getId());
+        try {
+            if (outputIsFluid) {
+                if (!Boolean.TRUE.equals(recipe.getClass().getMethod("hasChemicalToFluid").invoke(recipe))) {
+                    return false;
+                }
+                Object fluidOuts = recipe.getClass().getMethod("getFluidOutputDefinition").invoke(recipe);
+                long recipeOutAmt = amountOf(fluidOuts, outId);
+                if (recipeOutAmt <= 0L) {
+                    return false;
+                }
+                long scale = Math.ceilDiv(primaryOut.amount(), recipeOutAmt);
+                Object chemIn = recipe.getClass().getMethod("getChemicalInput").invoke(recipe);
+                List<String> reqSlots = new ArrayList<>();
+                collectCountedSlots(chemIn, reqSlots, 0);
+                if (reqSlots.isEmpty()) {
+                    return false;
+                }
+                // 仅提取样板中的化学品输入（绝不能用同 ID 流体充当化学品）
+                List<String> chemPatternSlots = patternSlotsByKind(details, false);
+                return slotMatchScaled(reqSlots, chemPatternSlots, scale);
+            } else {
+                if (!Boolean.TRUE.equals(recipe.getClass().getMethod("hasFluidToChemical").invoke(recipe))) {
+                    return false;
+                }
+                Object chemOuts = recipe.getClass().getMethod("getChemicalOutputDefinition").invoke(recipe);
+                long recipeOutAmt = amountOf(chemOuts, outId);
+                if (recipeOutAmt <= 0L) {
+                    return false;
+                }
+                long scale = Math.ceilDiv(primaryOut.amount(), recipeOutAmt);
+                Object fluidIn = recipe.getClass().getMethod("getFluidInput").invoke(recipe);
+                List<String> reqSlots = new ArrayList<>();
+                collectCountedSlots(fluidIn, reqSlots, 0);
+                if (reqSlots.isEmpty()) {
+                    return false;
+                }
+                // 仅提取样板中的流体输入（绝不能用同 ID 化学品充当流体）
+                List<String> fluidPatternSlots = patternSlotsByKind(details, true);
+                return slotMatchScaled(reqSlots, fluidPatternSlots, scale);
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static List<String> patternSlotsByKind(IPatternDetails details, boolean wantFluid) {
+        List<String> out = new ArrayList<>();
+        for (IPatternDetails.IInput input : details.getInputs()) {
+            GenericStack[] possible = input.getPossibleInputs();
+            if (possible.length == 0) {
+                continue;
+            }
+            LinkedHashSet<String> ids = new LinkedHashSet<>();
+            long amount = Long.MAX_VALUE;
+            for (GenericStack option : possible) {
+                AEKey what = option.what();
+                if (what instanceof AEItemKey) {
+                    continue;
+                }
+                boolean isFluid = what instanceof appeng.api.stacks.AEFluidKey;
+                if (isFluid != wantFluid) {
+                    continue;
+                }
+                ids.add(String.valueOf(what.getId()));
+                amount = Math.min(amount, option.amount());
+            }
+            if (!ids.isEmpty()) {
+                long total = (amount == Long.MAX_VALUE ? 1L : amount) * input.getMultiplier();
+                out.add(String.join("|", ids) + "#" + total);
+            }
+        }
+        return out;
     }
 
     /** 判断是否为量子压缩机 / 中子态素压缩机等独立计数压缩配方。 */

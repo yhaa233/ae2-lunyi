@@ -509,6 +509,8 @@
   "jei.ae2_lunyi.astral.source.mek_separating": "Mekanism 电解分离器",
   "jei.ae2_lunyi.astral.source.mek_evaporating": "Mekanism 热力蒸馏塔",
   "jei.ae2_lunyi.astral.source.mek_rotary": "Mekanism 回旋式气液转换机",
+  "jei.ae2_lunyi.astral.source.mek_rotary_f2c": "Mekanism 回旋式气液转换机（液→化）",
+  "jei.ae2_lunyi.astral.source.mek_rotary_c2f": "Mekanism 回旋式气液转换机（化→液）",
   "jei.ae2_lunyi.astral.source.mek_painting": "Mekanism 上色机",
   "jei.ae2_lunyi.astral.source.mek_pigment_extracting": "Mekanism 颜料提取机",
   "jei.ae2_lunyi.astral.source.mek_pigment_mixing": "Mekanism 颜料混合机",

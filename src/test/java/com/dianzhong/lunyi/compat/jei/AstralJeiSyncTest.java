@@ -1,5 +1,6 @@
 package com.dianzhong.lunyi.compat.jei;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.util.List;
@@ -7,6 +8,15 @@ import mezz.jei.api.recipe.IRecipeManager;
 import org.junit.jupiter.api.Test;
 
 class AstralJeiSyncTest {
+
+    @Test
+    void rotaryDirectionsResolveFluidAndChemicalSidesCorrectly() {
+        assertFalse(AstralJeiCategory.inputPreferChemical("mekanism:rotary_fluid_to_chemical"));
+        assertTrue(AstralJeiCategory.outputPreferChemical("mekanism:rotary_fluid_to_chemical"));
+
+        assertTrue(AstralJeiCategory.inputPreferChemical("mekanism:rotary_chemical_to_fluid"));
+        assertFalse(AstralJeiCategory.outputPreferChemical("mekanism:rotary_chemical_to_fluid"));
+    }
 
     @Test
     void incrementalRefreshNeverHidesUnchangedRecipesAndReplacesModifiedOnes() {

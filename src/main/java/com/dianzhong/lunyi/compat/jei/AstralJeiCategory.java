@@ -244,7 +244,8 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
     @Override
     public void setRecipe(IRecipeLayoutBuilder builder, AstralJeiRecipe recipe, IFocusGroup focuses) {
         IIngredientManager manager = activeIngredientManager();
-        boolean preferChemical = isMekanismType(recipe.type());
+        boolean inputPreferChemical = inputPreferChemical(recipe.type());
+        boolean outputPreferChemical = outputPreferChemical(recipe.type());
         RecipeComponents comps = resolveClientRecipeComponents(recipe.id());
 
         // 若该配方在原版 RecipeManager 中存在多个“同物品 ID 但不同 DataComponents”的输入（如终极奇点 48 种奇点、
@@ -303,10 +304,10 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
                             RecipeIngredientRole.INPUT,
                             plan.inX() + col * plan.inStep() + inputOffset,
                             plan.inY() + row * plan.inStep() + inputOffset);
-                    populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                    populateSlot(slot, entry.ids(), entry.amount(), inputPreferChemical, manager, comps.inputs());
                 } else {
                     populateAcceptor(builder.addInvisibleIngredients(RecipeIngredientRole.INPUT),
-                            entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                            entry.ids(), entry.amount(), inputPreferChemical, manager, comps.inputs());
                 }
                 idx++;
             }
@@ -321,13 +322,13 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
                         plan.inX() + col * plan.inStep() + inputOffset,
                         plan.inY() + row * plan.inStep() + inputOffset);
                 AstralJeiRecipe.SlotEntry entry = inputs.get(i);
-                populateSlot(slot, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                populateSlot(slot, entry.ids(), entry.amount(), inputPreferChemical, manager, comps.inputs());
             }
             if (inputs.size() > visibleInputCap) {
                 IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.INPUT);
                 for (int i = visibleInputCap; i < inputs.size(); i++) {
                     AstralJeiRecipe.SlotEntry entry = inputs.get(i);
-                    populateAcceptor(overflow, entry.ids(), entry.amount(), preferChemical, manager, comps.inputs());
+                    populateAcceptor(overflow, entry.ids(), entry.amount(), inputPreferChemical, manager, comps.inputs());
                 }
             }
         }
@@ -338,7 +339,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
             for (AstralJeiRecipe.OutputEntry entry : outputs) {
                 try {
                     IRecipeSlotBuilder slot = builder.addSlot(RecipeIngredientRole.OUTPUT);
-                    populateSlot(slot, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
+                    populateSlot(slot, List.of(entry.id()), entry.amount(), outputPreferChemical, manager, comps.outputs());
                 } catch (Throwable t) {
                     scrollGridSupported = false;
                     addedAll = false;
@@ -363,13 +364,13 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
                     plan.outX() + col * plan.outStep() + outputOffset,
                     plan.outY() + row * plan.outStep() + outputOffset);
             AstralJeiRecipe.OutputEntry entry = outputs.get(i);
-            populateSlot(slot, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
+            populateSlot(slot, List.of(entry.id()), entry.amount(), outputPreferChemical, manager, comps.outputs());
         }
         if (outputs.size() > visibleOutputCap) {
             IIngredientAcceptor<?> overflow = builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT);
             for (int i = visibleOutputCap; i < outputs.size(); i++) {
                 AstralJeiRecipe.OutputEntry entry = outputs.get(i);
-                populateAcceptor(overflow, List.of(entry.id()), entry.amount(), preferChemical, manager, comps.outputs());
+                populateAcceptor(overflow, List.of(entry.id()), entry.amount(), outputPreferChemical, manager, comps.outputs());
             }
         }
     }
@@ -714,11 +715,12 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         if (recipe == null || recipe.inputs().isEmpty() || recipe.outputs().isEmpty()) {
             return false;
         }
-        boolean preferChemical = isMekanismType(recipe.type());
+        boolean inputPreferChemical = inputPreferChemical(recipe.type());
+        boolean outputPreferChemical = outputPreferChemical(recipe.type());
         boolean hasInput = false;
         for (var slot : recipe.inputs()) {
             for (String id : slot.ids()) {
-                if (canResolve(id, preferChemical, manager)) {
+                if (canResolve(id, inputPreferChemical, manager)) {
                     hasInput = true;
                     break;
                 }
@@ -731,7 +733,7 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
             return false;
         }
         for (var out : recipe.outputs()) {
-            if (canResolve(out.id(), preferChemical, manager)) {
+            if (canResolve(out.id(), outputPreferChemical, manager)) {
                 return true;
             }
         }
@@ -1117,6 +1119,26 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
         return type != null && (type.startsWith("mekanism:") || type.startsWith("mekanismgenerators:"));
     }
 
+    static boolean inputPreferChemical(String type) {
+        if ("mekanism:rotary_fluid_to_chemical".equals(type)) {
+            return false;
+        }
+        if ("mekanism:rotary_chemical_to_fluid".equals(type)) {
+            return true;
+        }
+        return isMekanismType(type);
+    }
+
+    static boolean outputPreferChemical(String type) {
+        if ("mekanism:rotary_fluid_to_chemical".equals(type)) {
+            return true;
+        }
+        if ("mekanism:rotary_chemical_to_fluid".equals(type)) {
+            return false;
+        }
+        return isMekanismType(type);
+    }
+
     private static boolean isFluxId(String id) {
         return "appflux:fe".equals(id) || "appflux:eu".equals(id);
     }
@@ -1358,6 +1380,8 @@ public final class AstralJeiCategory implements IRecipeCategory<AstralJeiRecipe>
             case "mekanism:separating" -> "jei.ae2_lunyi.astral.source.mek_separating";
             case "mekanism:evaporating" -> "jei.ae2_lunyi.astral.source.mek_evaporating";
             case "mekanism:rotary" -> "jei.ae2_lunyi.astral.source.mek_rotary";
+            case "mekanism:rotary_fluid_to_chemical" -> "jei.ae2_lunyi.astral.source.mek_rotary_f2c";
+            case "mekanism:rotary_chemical_to_fluid" -> "jei.ae2_lunyi.astral.source.mek_rotary_c2f";
             case "mekanism:painting" -> "jei.ae2_lunyi.astral.source.mek_painting";
             case "mekanism:pigment_extracting" -> "jei.ae2_lunyi.astral.source.mek_pigment_extracting";
             case "mekanism:pigment_mixing" -> "jei.ae2_lunyi.astral.source.mek_pigment_mixing";
