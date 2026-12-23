@@ -46,6 +46,7 @@ public final class AstralJeiSync {
     private static List<AstralJeiRecipe> cachedNormal = List.of();
     private static boolean hasCache;
     private static boolean hasCreatIdSnapshot;
+    private static long lastCreatIdRevision = -1L;
     private static boolean fromRemotePayload;
 
     private static boolean registeredDuringPluginInit;
@@ -83,6 +84,7 @@ public final class AstralJeiSync {
         if (!fromRemotePayload && !hasCreatIdSnapshot && CreatIdCompat.usable()) {
             loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
             hasCreatIdSnapshot = true;
+            lastCreatIdRevision = CreatIdCompat.revision();
         } else if (!hasCache && !fromRemotePayload) {
             List<AstralJeiRecipe> extras = collectExtraNormalRecipes();
             if (!extras.isEmpty()) {
@@ -130,6 +132,7 @@ public final class AstralJeiSync {
             // /reload 重建 JEI 运行时时丢弃本地旧缓存，以便重新读取 creat-id 最新索引
             hasCache = false;
             hasCreatIdSnapshot = false;
+            lastCreatIdRevision = -1L;
             cachedMultiblock = List.of();
             cachedNormal = List.of();
         }
@@ -141,7 +144,8 @@ public final class AstralJeiSync {
         if (runtime == null) {
             return;
         }
-        boolean waitingForCreatId = !fromRemotePayload && !hasCreatIdSnapshot;
+        boolean waitingForCreatId = !fromRemotePayload && (!hasCreatIdSnapshot
+                || (CreatIdCompat.usable() && CreatIdCompat.revision() != lastCreatIdRevision));
         if (pushedRuntime == runtime && !waitingForCreatId) {
             return;
         }
@@ -201,6 +205,7 @@ public final class AstralJeiSync {
         cachedNormal = List.of();
         hasCache = false;
         hasCreatIdSnapshot = false;
+        lastCreatIdRevision = -1L;
         fromRemotePayload = false;
         registeredDuringPluginInit = false;
         pushedRuntime = null;
@@ -379,9 +384,11 @@ public final class AstralJeiSync {
     }
 
     private static void tryPopulateAndPush() {
-        if (!fromRemotePayload && !hasCreatIdSnapshot && CreatIdCompat.usable()) {
+        if (!fromRemotePayload && CreatIdCompat.usable()
+                && (!hasCreatIdSnapshot || CreatIdCompat.revision() != lastCreatIdRevision)) {
             loadFromSplit(AstralJeiRecipe.split(CreatIdCompat.exportAll()), false);
             hasCreatIdSnapshot = true;
+            lastCreatIdRevision = CreatIdCompat.revision();
             pushToActiveRuntime(true);
             return;
         }

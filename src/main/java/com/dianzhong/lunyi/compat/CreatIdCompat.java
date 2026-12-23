@@ -24,6 +24,7 @@ public final class CreatIdCompat {
     private static Method outputsMethod;
     private static Method outputAmountsMethod;
     private static Method exportAllMethod;
+    private static Method revisionMethod;
 
     private CreatIdCompat() {
     }
@@ -47,6 +48,11 @@ public final class CreatIdCompat {
             } catch (NoSuchMethodException ignored) {
                 exportAllMethod = null;
             }
+            try {
+                revisionMethod = index.getMethod("revision");
+            } catch (NoSuchMethodException ignored) {
+                revisionMethod = null;
+            }
             available = true;
             ae2lunyi.LOGGER.info("creat-id detected: recipe index will be used for pattern validation");
         } catch (Throwable t) {
@@ -65,6 +71,19 @@ public final class CreatIdCompat {
             return ready instanceof Boolean b && b;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** 索引版本号（creat-id 重建或应用 JEI 补全后递增）；旧版 creat-id 返回 0。 */
+    public static long revision() {
+        if (!usable() || revisionMethod == null) {
+            return 0L;
+        }
+        try {
+            Object result = revisionMethod.invoke(null);
+            return result instanceof Number n ? n.longValue() : 0L;
+        } catch (Throwable t) {
+            return 0L;
         }
     }
 

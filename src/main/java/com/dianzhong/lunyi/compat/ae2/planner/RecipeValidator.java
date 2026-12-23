@@ -38,7 +38,7 @@ public final class RecipeValidator {
         Verdict(Check result) { this(result, null); }
     }
 
-    private record CachedCheck(long tick, long generation, long reload, Verdict verdict, boolean stable) {}
+    private record CachedCheck(long tick, long generation, long reload, long indexRev, Verdict verdict, boolean stable) {}
     private static volatile long recipeReload;
     private static final Map<AEKey, CachedCheck> CACHE = new ConcurrentHashMap<>();
     private static final int CACHE_TICKS = 200;
@@ -66,7 +66,8 @@ public final class RecipeValidator {
         CachedCheck state = CACHE.get(key);
         long generation = MmcrPatterns.generation();
         long reload = recipeReload;
-        if (state != null && reload == state.reload && generation == state.generation && now >= state.tick
+        long indexRev = CreatIdCompat.revision();
+        if (state != null && reload == state.reload && generation == state.generation && indexRev == state.indexRev && now >= state.tick
                 && (state.stable || now - state.tick < CACHE_TICKS)) {
             return state.verdict.result;
         }
@@ -74,7 +75,7 @@ public final class RecipeValidator {
         boolean stable = details instanceof appeng.crafting.pattern.AECraftingPattern || verdict.result == Check.STALE
                 || (!details.getOutputs().isEmpty() && Boolean.TRUE.equals(
                         CreatIdCompat.produces(details.getOutputs().getFirst().what().getId().toString())));
-        CACHE.put(key, new CachedCheck(now, generation, reload, verdict, stable));
+        CACHE.put(key, new CachedCheck(now, generation, reload, indexRev, verdict, stable));
         return verdict.result;
     }
 
