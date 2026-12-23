@@ -515,20 +515,9 @@ public final class AstralJeiSync {
         }
         try {
             IRecipeManager manager = runtime.getRecipeManager();
-            if (pushedRuntime == runtime) {
-                if (!pushedMultiblock.isEmpty()) {
-                    manager.hideRecipes(AstralJeiCategory.MULTIBLOCK_TYPE, pushedMultiblock);
-                }
-                if (!pushedNormal.isEmpty()) {
-                    manager.hideRecipes(AstralJeiCategory.NORMAL_TYPE, pushedNormal);
-                }
-            }
-            if (!cachedMultiblock.isEmpty()) {
-                manager.addRecipes(AstralJeiCategory.MULTIBLOCK_TYPE, cachedMultiblock);
-            }
-            if (!cachedNormal.isEmpty()) {
-                manager.addRecipes(AstralJeiCategory.NORMAL_TYPE, cachedNormal);
-            }
+            boolean sameRuntime = pushedRuntime == runtime;
+            syncCategoryRecipes(manager, AstralJeiCategory.MULTIBLOCK_TYPE, pushedMultiblock, cachedMultiblock, sameRuntime);
+            syncCategoryRecipes(manager, AstralJeiCategory.NORMAL_TYPE, pushedNormal, cachedNormal, sameRuntime);
             pushedRuntime = runtime;
             pushedMultiblock = cachedMultiblock;
             pushedNormal = cachedNormal;
@@ -539,6 +528,47 @@ public final class AstralJeiSync {
                     pushedMultiblock.size(), pushedNormal.size(), fromRemotePayload);
         } catch (Throwable t) {
             ae2lunyi.LOGGER.warn("Failed to dynamically populate Astral JEI recipes", t);
+        }
+    }
+
+    /**
+     * 增量同步 JEI 分类中的星渊仪配方：
+     * {@link AstralJeiRecipe} 为值相等 {@code record}，若先全量 {@code hideRecipes} 再 {@code addRecipes}，
+     * 所有未变化的配方会因命中 JEI 的隐藏集合而永久消失。改为只隐藏失效/旧版条目、只追加并解除隐藏新增/变更条目。
+     */
+    static void syncCategoryRecipes(
+            IRecipeManager manager,
+            RecipeType<AstralJeiRecipe> type,
+            List<AstralJeiRecipe> previous,
+            List<AstralJeiRecipe> next,
+            boolean sameRuntime
+    ) {
+        if (!sameRuntime) {
+            if (!next.isEmpty()) {
+                manager.addRecipes(type, next);
+            }
+            return;
+        }
+        java.util.Set<AstralJeiRecipe> nextSet = new java.util.HashSet<>(next);
+        java.util.Set<AstralJeiRecipe> prevSet = new java.util.HashSet<>(previous);
+        List<AstralJeiRecipe> toHide = new ArrayList<>();
+        for (AstralJeiRecipe oldRecipe : previous) {
+            if (!nextSet.contains(oldRecipe)) {
+                toHide.add(oldRecipe);
+            }
+        }
+        if (!toHide.isEmpty()) {
+            manager.hideRecipes(type, toHide);
+        }
+        List<AstralJeiRecipe> toAdd = new ArrayList<>();
+        for (AstralJeiRecipe newRecipe : next) {
+            if (!prevSet.contains(newRecipe)) {
+                toAdd.add(newRecipe);
+            }
+        }
+        if (!toAdd.isEmpty()) {
+            manager.addRecipes(type, toAdd);
+            manager.unhideRecipes(type, toAdd);
         }
     }
 }
