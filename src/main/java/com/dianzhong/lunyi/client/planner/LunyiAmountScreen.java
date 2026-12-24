@@ -244,7 +244,7 @@ public final class LunyiAmountScreen extends Screen {
 
         int rightBound = rx - 5;
 
-        // 设置入口按钮（可切换暖白 / 液态玻璃·直角 / 原版 AE2 及规划偏好）
+        // 设置入口按钮（可切换暖白 / 液态玻璃·直角 及窗口尺寸与规划偏好）
         String setLbl = w >= 330 ? "⚙ 设置" : "⚙";
         int setW = font.width(setLbl) + 10;
         int setX = rightBound - setW;

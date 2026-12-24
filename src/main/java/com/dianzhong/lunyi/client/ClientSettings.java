@@ -48,9 +48,9 @@ public final class ClientSettings {
     public static final String PLANNER_STYLE_GLASS = "glass";
     public static final String PLANNER_STYLE_VANILLA = "vanilla";
 
-    /** 是否启用轮椅规划器界面（兼容旧配置，非原版风格时为 true）。 */
+    /** 是否启用轮椅规划器界面（默认恒为 true；旧版配置中的 vanilla 会自动迁移回轮椅界面）。 */
     public static boolean useLunyiPlannerUi = true;
-    /** 规划器界面风格：warm（暖白圆角）/ glass（液态玻璃·直角极简）/ vanilla（原版 AE2）。 */
+    /** 规划器界面风格：warm（暖白圆角）/ glass（液态玻璃·直角极简）。 */
     public static String plannerUiStyle = PLANNER_STYLE_WARM;
     /** 液态玻璃风格透明度：clear（通透）/ balanced（标准）/ frosted（磨砂）。 */
     public static String plannerGlassOpacity = "balanced";
@@ -168,13 +168,20 @@ public final class ClientSettings {
             if (object.has("scepterModeKey")) scepterModeKey = object.get("scepterModeKey").getAsInt();
             if (object.has("veinMineKey")) veinMineKey = object.get("veinMineKey").getAsInt();
             if (object.has("veinMineSize")) veinMineSize = clampVeinMineSize(object.get("veinMineSize").getAsInt());
-            if (object.has("useLunyiPlannerUi")) useLunyiPlannerUi = object.get("useLunyiPlannerUi").getAsBoolean();
-            if (object.has("plannerUiStyle")) {
-                plannerUiStyle = sanitizePlannerUiStyle(object.get("plannerUiStyle").getAsString());
-                useLunyiPlannerUi = !PLANNER_STYLE_VANILLA.equals(plannerUiStyle);
-            } else {
-                plannerUiStyle = useLunyiPlannerUi ? PLANNER_STYLE_WARM : PLANNER_STYLE_VANILLA;
+            boolean migratedLegacyVanilla = false;
+            if (object.has("useLunyiPlannerUi") && !object.get("useLunyiPlannerUi").getAsBoolean()) {
+                migratedLegacyVanilla = true;
             }
+            if (object.has("plannerUiStyle")) {
+                String rawStyle = object.get("plannerUiStyle").getAsString();
+                if (PLANNER_STYLE_VANILLA.equals(rawStyle)) {
+                    migratedLegacyVanilla = true;
+                }
+                plannerUiStyle = sanitizePlannerUiStyle(rawStyle);
+            } else {
+                plannerUiStyle = PLANNER_STYLE_WARM;
+            }
+            useLunyiPlannerUi = true;
             if (object.has("plannerGlassOpacity")) {
                 plannerGlassOpacity = sanitizeGlassOpacity(object.get("plannerGlassOpacity").getAsString());
             }
@@ -222,6 +229,9 @@ public final class ClientSettings {
             }
             sanitizeKeys();
             applyToEntity();
+            if (migratedLegacyVanilla) {
+                save();
+            }
         } catch (Throwable t) {
             ae2lunyi.LOGGER.warn("Failed to load client settings", t);
         }
@@ -349,7 +359,6 @@ public final class ClientSettings {
 
     public static String sanitizePlannerUiStyle(String style) {
         if (PLANNER_STYLE_GLASS.equals(style)) return PLANNER_STYLE_GLASS;
-        if (PLANNER_STYLE_VANILLA.equals(style)) return PLANNER_STYLE_VANILLA;
         return PLANNER_STYLE_WARM;
     }
 
@@ -359,8 +368,7 @@ public final class ClientSettings {
     }
 
     public static boolean isLunyiPlannerEnabled() {
-        if (!useLunyiPlannerUi) return false;
-        return !PLANNER_STYLE_VANILLA.equals(sanitizePlannerUiStyle(plannerUiStyle));
+        return useLunyiPlannerUi;
     }
 
     public static boolean isLiquidGlassStyle() {
@@ -369,27 +377,20 @@ public final class ClientSettings {
 
     public static void setPlannerUiStyle(String style) {
         plannerUiStyle = sanitizePlannerUiStyle(style);
-        useLunyiPlannerUi = !PLANNER_STYLE_VANILLA.equals(plannerUiStyle);
+        useLunyiPlannerUi = true;
         save();
     }
 
     public static void cyclePlannerUiStyle() {
-        String cur = isLunyiPlannerEnabled() ? sanitizePlannerUiStyle(plannerUiStyle) : PLANNER_STYLE_VANILLA;
-        String next = switch (cur) {
-            case PLANNER_STYLE_WARM -> PLANNER_STYLE_GLASS;
-            case PLANNER_STYLE_GLASS -> PLANNER_STYLE_VANILLA;
-            default -> PLANNER_STYLE_WARM;
-        };
+        String cur = sanitizePlannerUiStyle(plannerUiStyle);
+        String next = PLANNER_STYLE_GLASS.equals(cur) ? PLANNER_STYLE_WARM : PLANNER_STYLE_GLASS;
         setPlannerUiStyle(next);
     }
 
     public static String plannerUiStyleLabel() {
-        String cur = isLunyiPlannerEnabled() ? sanitizePlannerUiStyle(plannerUiStyle) : PLANNER_STYLE_VANILLA;
-        return switch (cur) {
-            case PLANNER_STYLE_GLASS -> "液态玻璃 · 直角";
-            case PLANNER_STYLE_VANILLA -> "原版 AE2 界面";
-            default -> "暖白圆角界面";
-        };
+        return PLANNER_STYLE_GLASS.equals(sanitizePlannerUiStyle(plannerUiStyle))
+                ? "液态玻璃 · 直角"
+                : "暖白圆角界面";
     }
 
     public static void resetPlannerDefaults() {

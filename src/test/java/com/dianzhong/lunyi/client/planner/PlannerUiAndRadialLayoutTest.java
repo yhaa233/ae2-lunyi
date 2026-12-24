@@ -228,7 +228,7 @@ class PlannerUiAndRadialLayoutTest {
     }
 
     @Test
-    void plannerUiStyleSwitchesCleanlyBetweenWarmGlassAndVanilla() {
+    void plannerUiStyleSwitchesCleanlyBetweenWarmAndGlassAndMigratesLegacyVanilla() {
         String oldStyle = ClientSettings.plannerUiStyle;
         boolean oldUse = ClientSettings.useLunyiPlannerUi;
         try {
@@ -245,10 +245,13 @@ class PlannerUiAndRadialLayoutTest {
             assertNotEquals(LunyiPlannerPalette.ST_CRAFT.cardBg(),
                     LunyiPlannerPalette.forStatus(com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus.CRAFT).cardBg());
 
+            // 旧版配置中的 vanilla 不再关闭轮椅规划器接管，自动回落为暖白风格
+            assertEquals(ClientSettings.PLANNER_STYLE_WARM,
+                    ClientSettings.sanitizePlannerUiStyle(ClientSettings.PLANNER_STYLE_VANILLA));
             ClientSettings.plannerUiStyle = ClientSettings.PLANNER_STYLE_VANILLA;
-            ClientSettings.useLunyiPlannerUi = false;
-            assertFalse(ClientSettings.isLunyiPlannerEnabled());
+            assertTrue(ClientSettings.isLunyiPlannerEnabled());
             assertFalse(ClientSettings.isLiquidGlassStyle());
+            assertEquals("暖白圆角界面", ClientSettings.plannerUiStyleLabel());
         } finally {
             ClientSettings.plannerUiStyle = oldStyle;
             ClientSettings.useLunyiPlannerUi = oldUse;

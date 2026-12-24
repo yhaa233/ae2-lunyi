@@ -45,9 +45,21 @@ public final class LunyiPlannerOverlayHooks {
     }
 
     @SubscribeEvent
+    static void onClosing(ScreenEvent.Closing event) {
+        if (!Ae2Compat.isAvailable()) return;
+        Ae2Bridge.onClosing(event);
+    }
+
+    @SubscribeEvent
     static void onClientTickPre(ClientTickEvent.Pre event) {
         if (!Ae2Compat.isAvailable()) return;
-        Ae2Bridge.onClientTickPre();
+        Ae2Bridge.onClientTick();
+    }
+
+    @SubscribeEvent
+    static void onClientTickPost(ClientTickEvent.Post event) {
+        if (!Ae2Compat.isAvailable()) return;
+        Ae2Bridge.onClientTick();
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -60,12 +72,14 @@ public final class LunyiPlannerOverlayHooks {
         private static @Nullable Screen lastObservedScreen;
         private static long observedAtMs;
         private static boolean alreadyAutoRoutedForScreen;
+        private static boolean routeScheduledForScreen;
 
         private static void observeScreen(@Nullable Screen screen) {
             if (screen != lastObservedScreen) {
                 lastObservedScreen = screen;
                 observedAtMs = Util.getMillis();
                 alreadyAutoRoutedForScreen = false;
+                routeScheduledForScreen = false;
             }
         }
 
@@ -90,12 +104,22 @@ public final class LunyiPlannerOverlayHooks {
         private static void onInitPost(ScreenEvent.Init.Post event) {
             Screen screen = event.getScreen();
             observeScreen(screen);
-            if (screen instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
-                tryRoute(amountScreen);
+            if (screen instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen
+                    && ClientSettings.isLunyiPlannerEnabled()) {
+                appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
+                if (what != null && what.what() != null) {
+                    scheduleRoute(amountScreen);
+                }
             }
         }
 
-        private static void onClientTickPre() {
+        private static void onClosing(ScreenEvent.Closing event) {
+            if (event.getScreen() == lastObservedScreen) {
+                routeScheduledForScreen = false;
+            }
+        }
+
+        private static void onClientTick() {
             Screen screen = Minecraft.getInstance().screen;
             if (screen instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
                 observeScreen(screen);
@@ -112,19 +136,34 @@ public final class LunyiPlannerOverlayHooks {
                 return;
             }
             observeScreen(screen);
-            if (tryRoute(amountScreen)) {
+            appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
+            if (what != null && what.what() != null) {
+                // 不在 Render.Pre 内部直接调用 setScreen（避免渲染帧中 BufferUploader.reset() 与旧屏 Render.Post 冲突），
+                // 先阻止原版数量页渲染并投递到主线程任务队列，在下一帧最开始安全完成切换。
                 event.setCanceled(true);
-                Screen current = Minecraft.getInstance().screen;
-                if (current instanceof LunyiAmountScreen lunyi) {
-                    lunyi.render(event.getGuiGraphics(), event.getMouseX(), event.getMouseY(), event.getPartialTick());
-                }
+                event.getGuiGraphics().fill(0, 0, screen.width, screen.height, LunyiPlannerPalette.backdropDim());
+                scheduleRoute(amountScreen);
                 return;
             }
-            // 等待 AE2 GuiDataSyncPacket 同步 whatToCraft 期间，阻止原版 CraftAmountScreen 闪现
+            // 等待 AE2 容器槽位同步 whatToCraft 期间，阻止原版 CraftAmountScreen 闪现
             if (!alreadyAutoRoutedForScreen && Util.getMillis() - observedAtMs < SYNC_SUPPRESS_TIMEOUT_MS) {
                 event.setCanceled(true);
                 event.getGuiGraphics().fill(0, 0, screen.width, screen.height, LunyiPlannerPalette.backdropDim());
             }
+        }
+
+        private static void scheduleRoute(appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
+            if (alreadyAutoRoutedForScreen || routeScheduledForScreen || !ClientSettings.isLunyiPlannerEnabled()) {
+                return;
+            }
+            routeScheduledForScreen = true;
+            Minecraft mc = Minecraft.getInstance();
+            mc.tell(() -> {
+                if (mc.screen == amountScreen) {
+                    observeScreen(amountScreen);
+                    tryRoute(amountScreen);
+                }
+            });
         }
 
         private static boolean tryRoute(appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
@@ -136,6 +175,7 @@ public final class LunyiPlannerOverlayHooks {
                 return false;
             }
             alreadyAutoRoutedForScreen = true;
+            routeScheduledForScreen = false;
             long initial = Math.max(1L, what.amount());
             LunyiPlannerClientHooks.openAmountScreen(what.what(), HugeCount.of(initial), null);
             return true;
