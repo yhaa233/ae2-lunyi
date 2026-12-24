@@ -34,6 +34,7 @@
     "Ae2ctPlanSummaryCompatMixin",
     "Ae2tsExactCpuMixin",
     "Ae2tsTimePlanningMixin",
+    "CraftAmountPlannerTakeoverMixin",
     "CraftConfirmLongAmountMixin",
     "Ae2ltBigConfirmCompatMixin",
     "ScepterGridNodeChannelMixin",

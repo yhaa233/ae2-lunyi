@@ -3,6 +3,7 @@ package com.dianzhong.lunyi.client.planner;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.client.ClientSettings;
 import com.dianzhong.lunyi.compat.ae2.Ae2Compat;
+import com.dianzhong.lunyi.compat.ae2.LunyiCraftAmountMenu;
 import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -16,10 +17,11 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 客户端规划器路由挂钩：当玩家在 AE2 终端点击下单打开 {@code CraftAmountScreen} 且启用了轮椅规划器界面时，
- * 在 {@code CraftAmountScreen} 任何一帧渲染前无缝切换至 {@link LunyiAmountScreen}。
+ * 客户端规划器路由挂钩：当玩家在 AE2 终端点击下单打开 {@code CraftAmountScreen}、启用了轮椅规划器界面、
+ * 且当前 ME 网络中存在轮椅合成核心或已成型的星渊仪时，在 {@code CraftAmountScreen} 任何一帧渲染前无缝切换至
+ * {@link LunyiAmountScreen}；若网络中不存在轮椅合成核心或星渊仪，则不接管，放行给原版 AE2 或其他模组的规划与下单页面。
  * <p>
- * 由于 AE2 的 {@code CraftAmountMenu#whatToCraft} 通过 {@code GuiDataSyncPacket} 异步到达（可能滞后 1~2 帧），
+ * 由于 AE2 的 {@code CraftAmountMenu} 同步数据通过 {@code GuiDataSyncPacket} 异步到达（可能滞后 1~2 帧），
  * 本挂钩在 {@link ScreenEvent.Opening} / {@link ScreenEvent.Init.Post} / {@link ClientTickEvent.Pre} 阶段即时检测并切换，
  * 并在 {@link ScreenEvent.Render.Pre} 中阻止原版数量界面渲染（等待同步期间仅绘制半透明遮罩，超时 1.5s 后自动回退），
  * 彻底消除原版数量规划页面闪现的问题。
@@ -31,6 +33,33 @@ public final class LunyiPlannerOverlayHooks {
     private static final long SYNC_SUPPRESS_TIMEOUT_MS = 1500L;
 
     private LunyiPlannerOverlayHooks() {}
+
+    enum RouteDecision {
+        /** 等待服务端同步网络宿主状态或目标物品。 */
+        WAIT,
+        /** 当前网络不满足接管条件（无轮椅合成核心且无星渊仪）或已关闭接管，放行给原版/其他模组页面。 */
+        PASS_THROUGH,
+        /** 满足接管条件，切换至轮椅规划器。 */
+        OPEN_LUNYI
+    }
+
+    static RouteDecision decideRoute(
+            boolean lunyiPlannerEnabled,
+            boolean alreadyAutoRouted,
+            int takeoverState,
+            boolean hasTarget
+    ) {
+        if (!lunyiPlannerEnabled || alreadyAutoRouted) {
+            return RouteDecision.PASS_THROUGH;
+        }
+        if (takeoverState == LunyiCraftAmountMenu.TAKEOVER_PENDING) {
+            return RouteDecision.WAIT;
+        }
+        if (takeoverState != LunyiCraftAmountMenu.TAKEOVER_ALLOWED) {
+            return RouteDecision.PASS_THROUGH;
+        }
+        return hasTarget ? RouteDecision.OPEN_LUNYI : RouteDecision.WAIT;
+    }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     static void onOpening(ScreenEvent.Opening event) {
@@ -83,17 +112,28 @@ public final class LunyiPlannerOverlayHooks {
             }
         }
 
+        private static int takeoverStateOf(appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
+            return amountScreen.getMenu() instanceof LunyiCraftAmountMenu lunyiMenu
+                    ? lunyiMenu.ae2lunyi$plannerTakeoverState()
+                    : LunyiCraftAmountMenu.TAKEOVER_DENIED;
+        }
+
         private static void onOpening(ScreenEvent.Opening event) {
             Screen next = event.getNewScreen();
             observeScreen(next);
             if (!(next instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen)) {
                 return;
             }
-            if (!ClientSettings.isLunyiPlannerEnabled() || alreadyAutoRoutedForScreen) {
-                return;
-            }
             appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
-            if (what != null && what.what() != null) {
+            RouteDecision decision = decideRoute(
+                    ClientSettings.isLunyiPlannerEnabled(),
+                    alreadyAutoRoutedForScreen,
+                    takeoverStateOf(amountScreen),
+                    what != null && what.what() != null
+            );
+            if (decision == RouteDecision.PASS_THROUGH) {
+                alreadyAutoRoutedForScreen = true;
+            } else if (decision == RouteDecision.OPEN_LUNYI) {
                 alreadyAutoRoutedForScreen = true;
                 long initial = Math.max(1L, what.amount());
                 event.setNewScreen(LunyiPlannerClientHooks.createAmountScreen(
@@ -104,10 +144,17 @@ public final class LunyiPlannerOverlayHooks {
         private static void onInitPost(ScreenEvent.Init.Post event) {
             Screen screen = event.getScreen();
             observeScreen(screen);
-            if (screen instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen
-                    && ClientSettings.isLunyiPlannerEnabled()) {
+            if (screen instanceof appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
                 appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
-                if (what != null && what.what() != null) {
+                RouteDecision decision = decideRoute(
+                        ClientSettings.isLunyiPlannerEnabled(),
+                        alreadyAutoRoutedForScreen,
+                        takeoverStateOf(amountScreen),
+                        what != null && what.what() != null
+                );
+                if (decision == RouteDecision.PASS_THROUGH) {
+                    alreadyAutoRoutedForScreen = true;
+                } else if (decision == RouteDecision.OPEN_LUNYI) {
                     scheduleRoute(amountScreen);
                 }
             }
@@ -137,7 +184,17 @@ public final class LunyiPlannerOverlayHooks {
             }
             observeScreen(screen);
             appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
-            if (what != null && what.what() != null) {
+            RouteDecision decision = decideRoute(
+                    ClientSettings.isLunyiPlannerEnabled(),
+                    alreadyAutoRoutedForScreen,
+                    takeoverStateOf(amountScreen),
+                    what != null && what.what() != null
+            );
+            if (decision == RouteDecision.PASS_THROUGH) {
+                alreadyAutoRoutedForScreen = true;
+                return;
+            }
+            if (decision == RouteDecision.OPEN_LUNYI) {
                 // 不在 Render.Pre 内部直接调用 setScreen（避免渲染帧中 BufferUploader.reset() 与旧屏 Render.Post 冲突），
                 // 先阻止原版数量页渲染并投递到主线程任务队列，在下一帧最开始安全完成切换。
                 event.setCanceled(true);
@@ -145,7 +202,7 @@ public final class LunyiPlannerOverlayHooks {
                 scheduleRoute(amountScreen);
                 return;
             }
-            // 等待 AE2 容器槽位同步 whatToCraft 期间，阻止原版 CraftAmountScreen 闪现
+            // 等待服务端同步网络宿主状态与 whatToCraft 期间，阻止原版 CraftAmountScreen 闪现
             if (!alreadyAutoRoutedForScreen && Util.getMillis() - observedAtMs < SYNC_SUPPRESS_TIMEOUT_MS) {
                 event.setCanceled(true);
                 event.getGuiGraphics().fill(0, 0, screen.width, screen.height, LunyiPlannerPalette.backdropDim());
@@ -167,11 +224,19 @@ public final class LunyiPlannerOverlayHooks {
         }
 
         private static boolean tryRoute(appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
-            if (alreadyAutoRoutedForScreen || !ClientSettings.isLunyiPlannerEnabled()) {
+            appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
+            RouteDecision decision = decideRoute(
+                    ClientSettings.isLunyiPlannerEnabled(),
+                    alreadyAutoRoutedForScreen,
+                    takeoverStateOf(amountScreen),
+                    what != null && what.what() != null
+            );
+            if (decision == RouteDecision.PASS_THROUGH) {
+                alreadyAutoRoutedForScreen = true;
+                routeScheduledForScreen = false;
                 return false;
             }
-            appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
-            if (what == null || what.what() == null) {
+            if (decision != RouteDecision.OPEN_LUNYI) {
                 return false;
             }
             alreadyAutoRoutedForScreen = true;

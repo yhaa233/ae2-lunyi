@@ -538,6 +538,27 @@ public final class LunyiPlannerSessionManager {
         return "ME 网络 · 在线";
     }
 
+    /**
+     * 判断当前 ME 网络是否具备轮椅规划器下单页面接管条件：
+     * 仅当网络中存在轮椅合成核心或已成型的星渊仪时接管，其余网络保留原版或其他模组的规划/下单页面。
+     */
+    public static boolean hasPlannerTakeoverHost(@Nullable IGrid grid) {
+        if (grid == null) {
+            return false;
+        }
+        if (HolographicCoreAeNode.hasActiveAstralCore(grid)) {
+            return true;
+        }
+        return Config.wheelchairCpuEnabled() && !grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty();
+    }
+
+    public static boolean hasPlannerTakeoverHost(@Nullable AEBaseMenu menu) {
+        if (menu == null) {
+            return false;
+        }
+        return hasPlannerTakeoverHost(resolveGrid(menu));
+    }
+
     private static @Nullable IGrid resolveGrid(AEBaseMenu menu) {
         if (menu instanceof appeng.menu.ISubMenu sub && sub.getHost() instanceof IActionHost host) {
             IGridNode node = host.getActionableNode();

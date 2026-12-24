@@ -6,6 +6,7 @@ import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.CpuOption;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.TreeNode;
+import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import com.dianzhong.lunyi.compat.ae2.planner.StockReservePolicy;
 import com.dianzhong.lunyi.network.RequestLunyiPlanPayload;
 import com.dianzhong.lunyi.network.SubmitLunyiPlanPayload;
@@ -62,6 +63,45 @@ public final class LunyiPlannerScreen extends Screen {
 
     private record Area(int x, int y, int w, int h, Runnable action, @Nullable String tooltip) {}
     private final List<Area> clickAreas = new ArrayList<>();
+
+    enum FooterActionKind {
+        START,
+        REDUCE,
+        DISABLED
+    }
+
+    record FooterCtaState(FooterActionKind kind, String label, boolean enabled, @Nullable String tooltip) {}
+
+    static FooterCtaState resolveFooterCta(
+            boolean readyToStart,
+            boolean submitting,
+            @Nullable HugeCount maxCraftableEstimate,
+            boolean shiftDown,
+            boolean glass
+    ) {
+        if (readyToStart && !submitting) {
+            return new FooterCtaState(
+                    FooterActionKind.START,
+                    glass ? "开始合成" : "确认并开始合成",
+                    true,
+                    "按 Enter 立即提交"
+            );
+        }
+        boolean canReduce = !readyToStart
+                && !submitting
+                && maxCraftableEstimate != null
+                && maxCraftableEstimate.signum() > 0;
+        if (canReduce && shiftDown) {
+            String redLbl = "降额至 " + QuantityExprParser.formatCompact(maxCraftableEstimate);
+            return new FooterCtaState(FooterActionKind.REDUCE, redLbl, true, "按当前最大可造数量重新规划");
+        }
+        return new FooterCtaState(
+                FooterActionKind.DISABLED,
+                submitting ? "提交中…" : "材料不足",
+                false,
+                null
+        );
+    }
 
     public LunyiPlannerScreen(CraftTreeSnapshot snapshot, String originExpr, @Nullable Screen returnScreen) {
         super(Component.literal("轮椅规划器 · 合成规划"));
@@ -664,20 +704,20 @@ public final class LunyiPlannerScreen extends Screen {
                     curCpu != null ? ("点击切换执行核心 · " + curCpu.speedHint()) : "点击切换执行核心"));
         }
 
-        boolean canStart = snapshot.readyToStart() && !submitting;
-        boolean canReduce = !snapshot.readyToStart() && snapshot.maxCraftableEstimate().signum() > 0 && !submitting;
+        FooterCtaState cta = resolveFooterCta(
+                snapshot.readyToStart(),
+                submitting,
+                snapshot.maxCraftableEstimate(),
+                hasShiftDown(),
+                glass
+        );
         boolean ctaHov = LunyiPlannerPalette.inRect(mouseX, mouseY, ctaX, btnY, ctaW, btnH);
 
-        if (canStart) {
-            LunyiPlannerPalette.drawPrimaryButton(g, font, ctaX, btnY, ctaW, btnH, glass ? "开始合成" : "确认并开始合成", ctaHov, true);
-            clickAreas.add(new Area(ctaX, btnY, ctaW, btnH, this::submitOrder, "按 Enter 立即提交"));
-        } else if (canReduce) {
-            String redLbl = "降额至 " + QuantityExprParser.formatCompact(snapshot.maxCraftableEstimate());
-            LunyiPlannerPalette.drawPrimaryButton(g, font, ctaX, btnY, ctaW, btnH, redLbl, ctaHov, true);
-            clickAreas.add(new Area(ctaX, btnY, ctaW, btnH, this::replanToMaxCraftable, "按当前最大可造数量重新规划"));
-        } else {
-            LunyiPlannerPalette.drawPrimaryButton(g, font, ctaX, btnY, ctaW, btnH,
-                    submitting ? "提交中…" : "材料不足", ctaHov, false);
+        LunyiPlannerPalette.drawPrimaryButton(g, font, ctaX, btnY, ctaW, btnH, cta.label(), ctaHov, cta.enabled());
+        if (cta.kind() == FooterActionKind.START) {
+            clickAreas.add(new Area(ctaX, btnY, ctaW, btnH, this::submitOrder, cta.tooltip()));
+        } else if (cta.kind() == FooterActionKind.REDUCE) {
+            clickAreas.add(new Area(ctaX, btnY, ctaW, btnH, this::replanToMaxCraftable, cta.tooltip()));
         }
     }
 
@@ -763,6 +803,9 @@ public final class LunyiPlannerScreen extends Screen {
     }
 
     private void replanToMaxCraftable() {
+        if (!hasShiftDown() || snapshot.readyToStart() || submitting || snapshot.maxCraftableEstimate().signum() <= 0) {
+            return;
+        }
         if (minecraft == null || minecraft.getConnection() == null) return;
         StockReservePolicy policy = StockReservePolicy.of(
                 StockReservePolicy.Mode.fromId(ClientSettings.plannerReserveMode),

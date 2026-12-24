@@ -1,8 +1,15 @@
 package com.dianzhong.lunyi.client.planner;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
+import appeng.api.networking.IGrid;
+import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
 import com.dianzhong.lunyi.client.ClientSettings;
+import com.dianzhong.lunyi.compat.ae2.HolographicCoreAeNode;
+import com.dianzhong.lunyi.compat.ae2.LunyiCraftAmountMenu;
+import com.dianzhong.lunyi.compat.ae2.LunyiPlannerSessionManager;
+import com.dianzhong.lunyi.compat.ae2.WheelchairProvider;
 import com.dianzhong.lunyi.compat.ae2.planner.HugeCount;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -256,5 +263,97 @@ class PlannerUiAndRadialLayoutTest {
             ClientSettings.plannerUiStyle = oldStyle;
             ClientSettings.useLunyiPlannerUi = oldUse;
         }
+    }
+
+    @Test
+    void footerCtaDefaultsToDisabledInsufficientMaterialsAndOnlyPromptsDerateWithShift() {
+        // 1. 缺料且未按住 Shift：默认显示禁用态「材料不足」，不允许下单也不提示降额
+        var defMissing = LunyiPlannerScreen.resolveFooterCta(false, false, HugeCount.of(61), false, false);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.DISABLED, defMissing.kind());
+        assertEquals("材料不足", defMissing.label());
+        assertFalse(defMissing.enabled());
+        assertNull(defMissing.tooltip());
+
+        // 2. 缺料且按住 Shift 且最大可造 > 0：提示并允许「降额至 61」
+        var shiftDerate = LunyiPlannerScreen.resolveFooterCta(false, false, HugeCount.of(61), true, false);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.REDUCE, shiftDerate.kind());
+        assertEquals("降额至 61", shiftDerate.label());
+        assertTrue(shiftDerate.enabled());
+        assertNotNull(shiftDerate.tooltip());
+
+        // 3. 缺料但最大可造为 0：即使按住 Shift 也保持禁用态「材料不足」
+        var zeroCraftable = LunyiPlannerScreen.resolveFooterCta(false, false, HugeCount.ZERO, true, true);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.DISABLED, zeroCraftable.kind());
+        assertEquals("材料不足", zeroCraftable.label());
+        assertFalse(zeroCraftable.enabled());
+
+        // 4. 材料齐全时：暖白显示「确认并开始合成」，液态玻璃显示「开始合成」
+        var readyWarm = LunyiPlannerScreen.resolveFooterCta(true, false, HugeCount.of(61), false, false);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.START, readyWarm.kind());
+        assertEquals("确认并开始合成", readyWarm.label());
+        assertTrue(readyWarm.enabled());
+
+        var readyGlass = LunyiPlannerScreen.resolveFooterCta(true, false, HugeCount.of(61), false, true);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.START, readyGlass.kind());
+        assertEquals("开始合成", readyGlass.label());
+        assertTrue(readyGlass.enabled());
+
+        // 5. 提交中：禁用并显示「提交中…」
+        var submitting = LunyiPlannerScreen.resolveFooterCta(true, true, HugeCount.of(61), true, false);
+        assertEquals(LunyiPlannerScreen.FooterActionKind.DISABLED, submitting.kind());
+        assertEquals("提交中…", submitting.label());
+        assertFalse(submitting.enabled());
+    }
+
+    @Test
+    void plannerTakeoverRequiresWheelchairCoreOrFormedAstralProjectorInNetwork() {
+        assertFalse(LunyiPlannerSessionManager.hasPlannerTakeoverHost((IGrid) null));
+
+        // 1. 普通 AE2 网络（既无轮椅合成核心也无星渊仪）：不接管
+        IGrid plainGrid = mock(IGrid.class);
+        when(plainGrid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of());
+        when(plainGrid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of());
+        assertFalse(LunyiPlannerSessionManager.hasPlannerTakeoverHost(plainGrid));
+
+        // 2. 仅有随身轮椅实体或未成型全息核心：不接管
+        IGrid entityOnlyGrid = mock(IGrid.class);
+        HolographicCoreAeNode unformedAstral = mock(HolographicCoreAeNode.class);
+        when(unformedAstral.isIntegrated()).thenReturn(false);
+        WheelchairProvider parkedChair = mock(WheelchairProvider.class);
+        when(entityOnlyGrid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of(unformedAstral));
+        when(entityOnlyGrid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of());
+        when(entityOnlyGrid.getMachines(WheelchairProvider.class)).thenReturn(Set.of(parkedChair));
+        assertFalse(LunyiPlannerSessionManager.hasPlannerTakeoverHost(entityOnlyGrid));
+
+        // 3. 网络存在轮椅合成核心：允许接管
+        IGrid coreGrid = mock(IGrid.class);
+        WheelchairCpuBlockEntity core = mock(WheelchairCpuBlockEntity.class);
+        when(coreGrid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of());
+        when(coreGrid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of(core));
+        assertTrue(LunyiPlannerSessionManager.hasPlannerTakeoverHost(coreGrid));
+
+        // 4. 网络存在已成型星渊仪：允许接管
+        IGrid astralGrid = mock(IGrid.class);
+        HolographicCoreAeNode formedAstral = mock(HolographicCoreAeNode.class);
+        when(formedAstral.isIntegrated()).thenReturn(true);
+        when(astralGrid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of(formedAstral));
+        when(astralGrid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of());
+        assertTrue(LunyiPlannerSessionManager.hasPlannerTakeoverHost(astralGrid));
+    }
+
+    @Test
+    void overlayHookRouteDecisionRespectsSyncedTakeoverState() {
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.WAIT,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_PENDING, true));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.PASS_THROUGH,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_DENIED, true));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.WAIT,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, false));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.OPEN_LUNYI,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.PASS_THROUGH,
+                LunyiPlannerOverlayHooks.decideRoute(false, false, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.PASS_THROUGH,
+                LunyiPlannerOverlayHooks.decideRoute(true, true, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true));
     }
 }

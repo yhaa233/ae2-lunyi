@@ -67,6 +67,10 @@ public class Config {
             .comment("是否把「轮椅合成核心」作为 AE2 的合成 CPU 暴露出来（仅当网络里有核心或轮椅时生效）。默认：true")
             .define("wheelchairCpuEnabled", true);
 
+    public static boolean wheelchairCpuEnabled() {
+        return SPEC.isLoaded() ? WHEELCHAIR_CPU_ENABLED.get() : WHEELCHAIR_CPU_ENABLED.getDefault();
+    }
+
     /** 普通 AE2 拆分任务的并发协同线程上限。 */
     public static final long DEFAULT_WHEELCHAIR_CPU_THREADS = Long.MAX_VALUE;
     public static final long MIN_WHEELCHAIR_CPU_THREADS = 16L;

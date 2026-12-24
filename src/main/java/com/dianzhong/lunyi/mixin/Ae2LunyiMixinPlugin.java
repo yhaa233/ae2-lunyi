@@ -67,6 +67,7 @@ public class Ae2LunyiMixinPlugin implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.equals("com.dianzhong.lunyi.mixin.VariantCounterMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.NetworkCraftingSimulationStateMixin")
+                || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftAmountPlannerTakeoverMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftConfirmLongAmountMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.CraftCpuStatusMixin")
                 || mixinClassName.equals("com.dianzhong.lunyi.mixin.ScepterGridNodeChannelMixin")
