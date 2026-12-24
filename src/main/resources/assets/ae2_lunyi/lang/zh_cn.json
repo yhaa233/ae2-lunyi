@@ -165,6 +165,7 @@
   "gui.ae2_lunyi.scepter.entity_cat.living": "生物",
   "gui.ae2_lunyi.scepter.entity_cat.non_living": "非生物",
   "gui.ae2_lunyi.scepter.entity_mod.all": "全部模组",
+  "gui.ae2_lunyi.scepter.entity_mod.minecraft": "我的世界",
   "gui.ae2_lunyi.scepter.entity_mod.title": "按模组筛选实体",
   "gui.ae2_lunyi.scepter.entity_mod.search_hint": "搜索模组名或模组 ID...",
   "gui.ae2_lunyi.scepter.entity_mod.hint": "点击模组立即筛选 | 右键模组按钮快速重置 | ESC 返回",

@@ -24,6 +24,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.NoopRenderer;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -37,6 +38,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.Level;
@@ -46,9 +48,10 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 「世界权柄 · 生命权能」实体多选、分类筛选、悬浮信息与样貌预览、NBT 与召唤数量配置界面：
+ * 「世界权柄 · 生命权能」实体多选、常驻模组侧栏、生物/非生物分类、悬浮信息与样貌预览、NBT 与召唤数量配置界面：
  * <ul>
- *   <li>左侧列出整合包全部可召唤实体（支持拼音/ID/模组名搜索），支持按「全部 / 生物 / 非生物」与「模组」分类筛选；</li>
+ *   <li>最左侧常驻模组分类列表（支持独立滚轮与滚动条，点击即切换模组筛选，无需打开单独页面）；</li>
+ *   <li>中间栏列出当前模组/分类下全部可召唤实体（支持拼音/ID/模组名搜索 + 全部/生物/非生物快速切换）；</li>
  *   <li>悬浮任意实体条目时展示实体信息与 3D 样貌预览（无法展示的实体自动跳过预览，仅显示信息卡）；</li>
  *   <li>右侧列出已选条目（支持同一实体配置不同 NBT 与独立召唤数量），点击条目切换编辑，点击 × 移除；</li>
  *   <li>底部 NBT 配置区支持预设/变体选择、副手导入、通用布尔标签快捷开关（无AI/无敌/静音/发光/永不消失/无重力），
@@ -56,15 +59,21 @@ import org.lwjgl.glfw.GLFW;
  * </ul>
  */
 public final class ScepterEntityPickerScreen extends Screen {
-    private static final int PANEL_W = 508;
-    private static final int LEFT_W = 276;
-    private static final int RIGHT_W = 200;
-    private static final int COL_GAP = 10;
+    private static final int PAD_X = 10;
+    private static final int COL_GAP = 8;
     private static final int ROW_H = 21;
+    private static final int MOD_ROW_H = 18;
     private static final int[] COUNT_PRESETS = {1, 2, 4, 8, 16, 32, 64};
 
     /** 静态缓存各实体类型是否为生物（避免重复创建 MISC 实体探测）。 */
     private static final Map<ResourceLocation, Boolean> LIVING_TYPE_CACHE = new ConcurrentHashMap<>();
+    /** 模组本地化名称缓存（按语言代码自动失效）。 */
+    private static volatile String cachedModNameLang = "";
+    private static final Map<String, String> MOD_NAME_CACHE = new ConcurrentHashMap<>();
+    private static volatile @Nullable Map<String, String> creativeTabModNameMap;
+    private static final Set<String> PREFERRED_MAIN_TAB_PATHS = Set.of(
+            "main", "tab", "general", "default", "all", "items", "creative_tab", "mod", "base", "core"
+    );
     /** 渲染或构造失败的实体预览键黑名单：一旦失败立即跳过，绝不反复报错或崩溃。 */
     private static final Set<String> FAILED_PREVIEW_KEYS = ConcurrentHashMap.newKeySet();
     private static final Set<String> NON_VISUAL_ENTITY_IDS = Set.of(
@@ -91,12 +100,6 @@ public final class ScepterEntityPickerScreen extends Screen {
         }
     }
 
-    private enum OverlayMode {
-        NONE,
-        PRESET,
-        MOD
-    }
-
     record Entry(
             String id,
             String namespace,
@@ -110,8 +113,7 @@ public final class ScepterEntityPickerScreen extends Screen {
     private record ModOption(
             String namespace, // "" 表示全部模组
             String displayName,
-            int count,
-            PinyinSearch.Target searchTarget
+            int count
     ) {}
 
     private record HoverTarget(
@@ -128,9 +130,7 @@ public final class ScepterEntityPickerScreen extends Screen {
     private final Map<String, Entry> entryById = new LinkedHashMap<>();
     private final List<Entry> filtered = new ArrayList<>();
     private final List<SummonEntry> selectedEntries = new ArrayList<>();
-
-    private final List<ModOption> allModOptions = new ArrayList<>();
-    private final List<ModOption> filteredModOptions = new ArrayList<>();
+    private final List<ModOption> modOptions = new ArrayList<>();
 
     /** 当前界面的临时实体预览缓存（LRU 上限 32，关闭界面时释放）。 */
     private final Map<String, Entity> previewEntityCache = new LinkedHashMap<>(32, 0.75F, true) {
@@ -144,23 +144,22 @@ public final class ScepterEntityPickerScreen extends Screen {
     private EditBox nbtBox;
     private EditBox countBox;
     private EditBox presetSearchBox;
-    private EditBox modSearchBox;
 
     private EntityKindFilter kindFilter = EntityKindFilter.ALL;
     private String selectedModNamespace = ""; // "" = 全部模组
     private int defaultSummonCount = GoldenScepterItem.MIN_SUMMON_COUNT;
 
+    private int modScroll = 0;
     private int leftScroll = 0;
     private int rightScroll = 0;
     private int editingIndex = -1;
     private boolean syncingNbtBox = false;
     private boolean syncingCountBox = false;
 
-    private OverlayMode overlayMode = OverlayMode.NONE;
+    private boolean presetOverlayOpen = false;
     private final List<EntityNbtCatalog.NbtPreset> activePresets = new ArrayList<>();
     private final List<EntityNbtCatalog.NbtPreset> filteredPresets = new ArrayList<>();
     private int presetScroll = 0;
-    private int modScroll = 0;
 
     public ScepterEntityPickerScreen(InteractionHand hand, ItemStack stack) {
         super(Component.translatable("gui.ae2_lunyi.scepter.life_picker_title"));
@@ -185,10 +184,11 @@ public final class ScepterEntityPickerScreen extends Screen {
             String idStr = key.toString();
             String ns = key.getNamespace();
             String modName = resolveModDisplayName(ns);
+            String rawModName = resolveRawModListName(ns);
             String name = type.getDescription().getString();
             boolean living = isLivingEntityType(key, type, level);
             Entry entry = new Entry(idStr, ns, modName, name, type, living,
-                    PinyinSearch.compile(name, idStr, modName, ns));
+                    PinyinSearch.compile(name, idStr, modName, rawModName, ns));
             allEntries.add(entry);
             entryById.put(idStr, entry);
         }
@@ -224,6 +224,109 @@ public final class ScepterEntityPickerScreen extends Screen {
     }
 
     static String resolveModDisplayName(String namespace) {
+        if (namespace == null || namespace.isEmpty()) return "Unknown";
+        String curLang = currentLanguageCode();
+        if (!curLang.equals(cachedModNameLang)) {
+            MOD_NAME_CACHE.clear();
+            creativeTabModNameMap = null;
+            cachedModNameLang = curLang;
+        }
+        String cached = MOD_NAME_CACHE.get(namespace);
+        if (cached != null) return cached;
+
+        String resolved = computeLocalizedModDisplayName(namespace);
+        MOD_NAME_CACHE.put(namespace, resolved);
+        return resolved;
+    }
+
+    private static String currentLanguageCode() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getLanguageManager() != null) {
+                String selected = mc.getLanguageManager().getSelected();
+                if (selected != null) return selected;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    /**
+     * 自动解析模组本地化显示名（零硬编码模组清单）：
+     * 1) 优先读取通用 I18n 模组名翻译键（支持 i18n 汉化包、ModMenu、NeoForge 翻译键）；
+     * 2) 若 mods.toml 本身已提供本地化名称则直接使用；
+     * 3) 其次读取该模组自带的通用 itemGroup / CreativeModeTab 翻译名称；
+     * 4) 最后回退到 ModList displayName 或首字母大写的命名空间。
+     */
+    private static String computeLocalizedModDisplayName(String namespace) {
+        // 1. 通用模组名称 I18n 翻译键
+        String[] directKeys = {
+                "modmenu.nameTranslation." + namespace,
+                "fml.menu.mods.info.displayname." + namespace,
+                "mod." + namespace + ".name",
+                "mod." + namespace,
+                namespace + ".mod_name"
+        };
+        for (String key : directKeys) {
+            String translated = tryI18n(key);
+            if (translated != null) return translated;
+        }
+
+        if ("minecraft".equals(namespace)) {
+            String mcLocal = tryI18n("gui.ae2_lunyi.scepter.entity_mod.minecraft");
+            return mcLocal != null ? mcLocal : "Minecraft";
+        }
+
+        // 2. ModList displayName（若本身已含非 ASCII 本地化字符如中文则直接使用）
+        String rawModName = resolveRawModListName(namespace);
+        if (containsNonAscii(rawModName)) {
+            return rawModName;
+        }
+
+        // 3. 通用物品栏页签 I18n 翻译键
+        String[] tabKeys = {
+                "itemGroup." + namespace,
+                "itemGroup." + namespace + ".main",
+                "itemGroup." + namespace + ".tab",
+                "item_group." + namespace,
+                "item_group." + namespace + ".name",
+                "creativetab." + namespace,
+                "creative_tab." + namespace,
+                "tab." + namespace
+        };
+        for (String key : tabKeys) {
+            String translated = tryI18n(key);
+            if (translated != null) return translated;
+        }
+
+        // 4. 从已注册的 CreativeModeTab 中提取该模组自带的本地化页签名（新装任意模组均可自动生效）
+        String fromTab = lookupCreativeTabModName(namespace);
+        if (fromTab != null && !fromTab.isBlank()) {
+            return fromTab;
+        }
+
+        // 5. 回退到 ModList 原始名称或命名空间
+        if (!rawModName.isEmpty()) {
+            return rawModName;
+        }
+        return Character.toUpperCase(namespace.charAt(0)) + namespace.substring(1);
+    }
+
+    @Nullable
+    private static String tryI18n(String key) {
+        try {
+            if (I18n.exists(key)) {
+                String value = I18n.get(key);
+                if (value != null && !value.isBlank() && !value.equals(key)) {
+                    return value.trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String resolveRawModListName(String namespace) {
         if ("minecraft".equals(namespace)) return "Minecraft";
         try {
             ModList modList = ModList.get();
@@ -232,14 +335,82 @@ public final class ScepterEntityPickerScreen extends Screen {
                 if (container.isPresent()) {
                     String name = container.get().getModInfo().getDisplayName();
                     if (name != null && !name.isBlank()) {
-                        return name;
+                        return name.trim();
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        if (namespace == null || namespace.isEmpty()) return "Unknown";
-        return Character.toUpperCase(namespace.charAt(0)) + namespace.substring(1);
+        return "";
+    }
+
+    @Nullable
+    private static String lookupCreativeTabModName(String namespace) {
+        Map<String, String> map = creativeTabModNameMap;
+        if (map == null) {
+            map = buildCreativeTabModNameMap();
+            creativeTabModNameMap = map;
+        }
+        return map.get(namespace);
+    }
+
+    private static Map<String, String> buildCreativeTabModNameMap() {
+        Map<String, List<Map.Entry<ResourceLocation, String>>> byNs = new LinkedHashMap<>();
+        try {
+            for (ResourceLocation tabId : BuiltInRegistries.CREATIVE_MODE_TAB.keySet()) {
+                String ns = tabId.getNamespace();
+                if ("minecraft".equals(ns)) continue;
+                CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(tabId);
+                if (tab == null) continue;
+                String disp = tab.getDisplayName().getString();
+                if (disp == null || disp.isBlank()) continue;
+                // 跳过未翻译的原始 key（形如 itemGroup.xxx.yyy）
+                if (disp.contains(".") && !disp.contains(" ") && !containsNonAscii(disp)) continue;
+                byNs.computeIfAbsent(ns, k -> new ArrayList<>()).add(Map.entry(tabId, disp.trim()));
+            }
+        } catch (Throwable ignored) {
+        }
+
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var entry : byNs.entrySet()) {
+            String ns = entry.getKey();
+            List<Map.Entry<ResourceLocation, String>> tabs = entry.getValue();
+            if (tabs.isEmpty()) continue;
+            if (tabs.size() == 1) {
+                out.put(ns, tabs.get(0).getValue());
+                continue;
+            }
+            // 多页签模组：优先匹配与命名空间同名或主标签页，其次选最短本地化名称
+            String best = null;
+            for (var t : tabs) {
+                String path = t.getKey().getPath().toLowerCase(Locale.ROOT);
+                if (path.equals(ns) || PREFERRED_MAIN_TAB_PATHS.contains(path)) {
+                    best = t.getValue();
+                    break;
+                }
+            }
+            if (best == null) {
+                for (var t : tabs) {
+                    if (containsNonAscii(t.getValue())) {
+                        if (best == null || t.getValue().length() < best.length()) {
+                            best = t.getValue();
+                        }
+                    }
+                }
+            }
+            if (best != null) {
+                out.put(ns, best);
+            }
+        }
+        return out;
+    }
+
+    private static boolean containsNonAscii(@Nullable String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) > 0x7F) return true;
+        }
+        return false;
     }
 
     private void rebuildModOptions() {
@@ -256,8 +427,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         List<ModOption> mods = new ArrayList<>();
         for (var kv : counts.entrySet()) {
             String ns = kv.getKey();
-            String disp = names.getOrDefault(ns, ns);
-            mods.add(new ModOption(ns, disp, kv.getValue(), PinyinSearch.compile(disp, ns)));
+            mods.add(new ModOption(ns, names.getOrDefault(ns, ns), kv.getValue()));
         }
         mods.sort((a, b) -> {
             if ("minecraft".equals(a.namespace)) return -1;
@@ -265,15 +435,16 @@ public final class ScepterEntityPickerScreen extends Screen {
             return a.displayName.compareToIgnoreCase(b.displayName);
         });
 
-        allModOptions.clear();
+        modOptions.clear();
         String allLabel = Component.translatable("gui.ae2_lunyi.scepter.entity_mod.all").getString();
-        allModOptions.add(new ModOption("", allLabel, totalMatchingKind, PinyinSearch.compile(allLabel, "all")));
-        allModOptions.addAll(mods);
+        modOptions.add(new ModOption("", allLabel, totalMatchingKind));
+        modOptions.addAll(mods);
 
         if (!selectedModNamespace.isEmpty() && !counts.containsKey(selectedModNamespace)) {
             selectedModNamespace = "";
         }
-        rebuildModFilter(modSearchBox != null ? modSearchBox.getValue() : "");
+        int maxModScroll = Math.max(0, modOptions.size() - modVisibleRows());
+        modScroll = Mth.clamp(modScroll, 0, maxModScroll);
     }
 
     static boolean matchesKindFilter(Entry entry, EntityKindFilter filter) {
@@ -284,24 +455,52 @@ public final class ScepterEntityPickerScreen extends Screen {
         };
     }
 
+    // ------------------------------------------------------------------
+    // 三栏响应式布局：最左侧常驻模组栏 (~23%) | 中间实体列表 (~45%) | 右侧已选列表 (~32%)
+    // ------------------------------------------------------------------
+
+    private int panelWidth() {
+        return Math.min(588, Math.max(456, this.width - 16));
+    }
+
     private int panelHeight() {
         return Math.min(352, Math.max(274, this.height - 14));
     }
 
     private int panelLeft() {
-        return (this.width - PANEL_W) / 2;
+        return (this.width - panelWidth()) / 2;
     }
 
     private int panelTop() {
         return (this.height - panelHeight()) / 2;
     }
 
-    private int leftColX() {
-        return panelLeft() + 11;
+    private int innerWidth() {
+        return panelWidth() - PAD_X * 2;
+    }
+
+    private int modColW() {
+        return Mth.clamp(Math.round(innerWidth() * 0.23F), 102, 134);
+    }
+
+    private int entityColW() {
+        return Mth.clamp(Math.round(innerWidth() * 0.45F), 186, 260);
+    }
+
+    private int rightColW() {
+        return Math.max(120, innerWidth() - modColW() - entityColW() - COL_GAP * 2);
+    }
+
+    private int modColX() {
+        return panelLeft() + PAD_X;
+    }
+
+    private int entityColX() {
+        return modColX() + modColW() + COL_GAP;
     }
 
     private int rightColX() {
-        return leftColX() + LEFT_W + COL_GAP;
+        return entityColX() + entityColW() + COL_GAP;
     }
 
     private int filterRowTop() {
@@ -320,6 +519,18 @@ public final class ScepterEntityPickerScreen extends Screen {
 
     private int visibleRows() {
         return Math.max(1, listHeight() / ROW_H);
+    }
+
+    private int modListTop() {
+        return panelTop() + 40;
+    }
+
+    private int modListHeight() {
+        return (listTop() + listHeight()) - modListTop();
+    }
+
+    private int modVisibleRows() {
+        return Math.max(1, modListHeight() / MOD_ROW_H);
     }
 
     private int nbtSectionTop() {
@@ -352,13 +563,13 @@ public final class ScepterEntityPickerScreen extends Screen {
 
     private int countBoxX() {
         int labelW = this.font.width(Component.translatable("gui.ae2_lunyi.scepter.summon_count_label")) + 6;
-        return leftColX() + labelW + 17;
+        return modColX() + labelW + 17;
     }
 
     @Override
     protected void init() {
         String prevSearch = searchBox != null ? searchBox.getValue() : "";
-        this.searchBox = new EditBox(this.font, leftColX(), panelTop() + 23, LEFT_W, 18,
+        this.searchBox = new EditBox(this.font, entityColX(), panelTop() + 23, entityColW(), 18,
                 Component.translatable("gui.ae2_lunyi.scepter.search_entity"));
         this.searchBox.setHint(Component.translatable("gui.ae2_lunyi.scepter.search_entity_hint"));
         this.searchBox.setMaxLength(128);
@@ -366,7 +577,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         this.searchBox.setResponder(this::rebuildFilter);
         this.addRenderableWidget(this.searchBox);
 
-        this.nbtBox = new EditBox(this.font, leftColX(), nbtBoxTop(), PANEL_W - 22, 17,
+        this.nbtBox = new EditBox(this.font, modColX(), nbtBoxTop(), innerWidth(), 17,
                 Component.translatable("gui.ae2_lunyi.scepter.nbt_input"));
         this.nbtBox.setHint(Component.translatable("gui.ae2_lunyi.scepter.nbt_input_hint"));
         this.nbtBox.setMaxLength(GoldenScepterItem.MAX_ENTITY_NBT_LENGTH);
@@ -381,7 +592,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         this.countBox.setResponder(this::onCountTextChanged);
         this.addRenderableWidget(this.countBox);
 
-        this.presetSearchBox = new EditBox(this.font, leftColX(), panelTop() + 26, PANEL_W - 92, 18,
+        this.presetSearchBox = new EditBox(this.font, modColX(), panelTop() + 26, innerWidth() - 72, 18,
                 Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_search"));
         this.presetSearchBox.setHint(Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_search_hint"));
         this.presetSearchBox.setMaxLength(128);
@@ -389,33 +600,24 @@ public final class ScepterEntityPickerScreen extends Screen {
         this.presetSearchBox.visible = false;
         this.addRenderableWidget(this.presetSearchBox);
 
-        this.modSearchBox = new EditBox(this.font, leftColX(), panelTop() + 26, PANEL_W - 92, 18,
-                Component.translatable("gui.ae2_lunyi.scepter.entity_mod.title"));
-        this.modSearchBox.setHint(Component.translatable("gui.ae2_lunyi.scepter.entity_mod.search_hint"));
-        this.modSearchBox.setMaxLength(128);
-        this.modSearchBox.setResponder(this::rebuildModFilter);
-        this.modSearchBox.visible = false;
-        this.addRenderableWidget(this.modSearchBox);
-
-        this.addRenderableWidget(new ScepterListScrollbar(leftColX() + LEFT_W, listTop(), listHeight(), visibleRows(),
-                () -> overlayMode != OverlayMode.NONE ? 0 : filtered.size(), () -> leftScroll, value -> leftScroll = value));
-        this.addRenderableWidget(new ScepterListScrollbar(rightColX() + RIGHT_W, listTop(), listHeight(), visibleRows(),
-                () -> overlayMode != OverlayMode.NONE ? 0 : selectedEntries.size(), () -> rightScroll, value -> rightScroll = value));
-        this.addRenderableWidget(new ScepterListScrollbar(leftColX() + PANEL_W - 22, overlayListTop(), overlayListHeight(),
-                overlayVisibleRows(), () -> switch (overlayMode) {
-                    case PRESET -> filteredPresets.size();
-                    case MOD -> filteredModOptions.size();
-                    case NONE -> 0;
-                },
-                () -> overlayMode == OverlayMode.MOD ? modScroll : presetScroll,
-                value -> {
-                    if (overlayMode == OverlayMode.MOD) modScroll = value;
-                    else presetScroll = value;
-                }));
+        // 最左侧常驻模组列表滚动条
+        this.addRenderableWidget(new ScepterListScrollbar(modColX() + modColW(), modListTop(), modListHeight(), modVisibleRows(),
+                () -> presetOverlayOpen ? 0 : modOptions.size(), () -> modScroll, value -> modScroll = value));
+        // 中间实体列表滚动条
+        this.addRenderableWidget(new ScepterListScrollbar(entityColX() + entityColW(), listTop(), listHeight(), visibleRows(),
+                () -> presetOverlayOpen ? 0 : filtered.size(), () -> leftScroll, value -> leftScroll = value));
+        // 右侧已选列表滚动条
+        this.addRenderableWidget(new ScepterListScrollbar(rightColX() + rightColW(), listTop(), listHeight(), visibleRows(),
+                () -> presetOverlayOpen ? 0 : selectedEntries.size(), () -> rightScroll, value -> rightScroll = value));
+        // NBT 预设弹窗滚动条
+        this.addRenderableWidget(new ScepterListScrollbar(modColX() + innerWidth(), overlayListTop(), overlayListHeight(),
+                overlayVisibleRows(), () -> presetOverlayOpen ? filteredPresets.size() : 0,
+                () -> presetScroll, value -> presetScroll = value));
 
         syncEditingBoxes();
         updateWidgetVisibility();
         this.setInitialFocus(this.searchBox);
+        rebuildModOptions();
         rebuildFilter(prevSearch);
     }
 
@@ -426,12 +628,11 @@ public final class ScepterEntityPickerScreen extends Screen {
     }
 
     private void updateWidgetVisibility() {
-        boolean mainVisible = (overlayMode == OverlayMode.NONE);
+        boolean mainVisible = !presetOverlayOpen;
         if (searchBox != null) searchBox.visible = mainVisible;
         if (nbtBox != null) nbtBox.visible = mainVisible;
         if (countBox != null) countBox.visible = mainVisible;
-        if (presetSearchBox != null) presetSearchBox.visible = (overlayMode == OverlayMode.PRESET);
-        if (modSearchBox != null) modSearchBox.visible = (overlayMode == OverlayMode.MOD);
+        if (presetSearchBox != null) presetSearchBox.visible = presetOverlayOpen;
     }
 
     private SummonEntry currentEditing() {
@@ -538,22 +739,6 @@ public final class ScepterEntityPickerScreen extends Screen {
         presetScroll = Mth.clamp(presetScroll, 0, maxScroll);
     }
 
-    private void rebuildModFilter(String query) {
-        filteredModOptions.clear();
-        String[] terms = PinyinSearch.splitTerms(query);
-        if (terms.length == 0) {
-            filteredModOptions.addAll(allModOptions);
-        } else {
-            for (ModOption m : allModOptions) {
-                if (PinyinSearch.matchesAll(m.searchTarget(), terms)) {
-                    filteredModOptions.add(m);
-                }
-            }
-        }
-        int maxScroll = Math.max(0, filteredModOptions.size() - overlayVisibleRows());
-        modScroll = Mth.clamp(modScroll, 0, maxScroll);
-    }
-
     private int firstSelectedIndexByEntity(String entityId) {
         for (int i = 0; i < selectedEntries.size(); i++) {
             if (selectedEntries.get(i).entityId().equals(entityId)) return i;
@@ -561,7 +746,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         return -1;
     }
 
-    private void onClickLeftEntity(String id) {
+    private void onClickEntity(String id) {
         int existingIdx = firstSelectedIndexByEntity(id);
         if (existingIdx >= 0) {
             if (editingIndex == existingIdx) {
@@ -598,7 +783,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         if (cur == null) return;
         activePresets.clear();
         activePresets.addAll(EntityNbtCatalog.getPresetsFor(cur.entityId(), hand));
-        overlayMode = OverlayMode.PRESET;
+        presetOverlayOpen = true;
         presetScroll = 0;
         updateWidgetVisibility();
         if (presetSearchBox != null) {
@@ -609,21 +794,8 @@ public final class ScepterEntityPickerScreen extends Screen {
         playClick();
     }
 
-    private void openModOverlay() {
-        rebuildModOptions();
-        overlayMode = OverlayMode.MOD;
-        modScroll = 0;
-        updateWidgetVisibility();
-        if (modSearchBox != null) {
-            modSearchBox.setValue("");
-            this.setFocused(modSearchBox);
-        }
-        rebuildModFilter("");
-        playClick();
-    }
-
-    private void closeOverlay() {
-        overlayMode = OverlayMode.NONE;
+    private void closePresetOverlay() {
+        presetOverlayOpen = false;
         updateWidgetVisibility();
         if (searchBox != null) {
             this.setFocused(searchBox);
@@ -638,37 +810,7 @@ public final class ScepterEntityPickerScreen extends Screen {
             selectedEntries.set(editingIndex, cur.withNbt(nextNbt));
             syncNbtBoxFromEditing();
         }
-        closeOverlay();
-    }
-
-    private void applySelectedMod(ModOption option) {
-        selectedModNamespace = option.namespace;
-        leftScroll = 0;
-        rebuildFilter(searchBox != null ? searchBox.getValue() : "");
-        closeOverlay();
-    }
-
-    private void cycleModFilter(int delta) {
-        if (allModOptions.isEmpty()) return;
-        int curIdx = 0;
-        for (int i = 0; i < allModOptions.size(); i++) {
-            if (allModOptions.get(i).namespace.equals(selectedModNamespace)) {
-                curIdx = i;
-                break;
-            }
-        }
-        int nextIdx = Math.floorMod(curIdx + delta, allModOptions.size());
-        selectedModNamespace = allModOptions.get(nextIdx).namespace;
-        leftScroll = 0;
-        rebuildFilter(searchBox != null ? searchBox.getValue() : "");
-        playClick();
-    }
-
-    private String currentModChipLabel() {
-        if (selectedModNamespace.isEmpty()) {
-            return "模组: 全部 ▾";
-        }
-        return "模组: " + resolveModDisplayName(selectedModNamespace) + " ▾";
+        closePresetOverlay();
     }
 
     private void clampRightScroll() {
@@ -770,107 +912,156 @@ public final class ScepterEntityPickerScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         int left = panelLeft();
         int top = panelTop();
+        int panelW = panelWidth();
         int panelH = panelHeight();
 
         graphics.fill(0, 0, this.width, this.height, 0x66120B03);
-        graphics.fill(left - 2, top - 2, left + PANEL_W + 2, top + panelH + 2, 0xFFFFCA58);
-        graphics.fill(left, top, left + PANEL_W, top + panelH, 0xF0181006);
+        graphics.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFFFFCA58);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xF0181006);
 
-        if (overlayMode == OverlayMode.PRESET) {
+        if (presetOverlayOpen) {
             renderPresetOverlay(graphics, mouseX, mouseY);
             super.render(graphics, mouseX, mouseY, partialTick);
             return;
         }
-        if (overlayMode == OverlayMode.MOD) {
-            renderModOverlay(graphics, mouseX, mouseY);
-            super.render(graphics, mouseX, mouseY, partialTick);
-            return;
+
+        graphics.drawCenteredString(this.font, this.title, left + panelW / 2, top + 8, 0xFFFFE8A6);
+        String leftCount = filtered.size() + " / " + allEntries.size();
+        graphics.drawString(this.font, leftCount, left + panelW - PAD_X - this.font.width(leftCount), top + 9, 0xFFB89E70, false);
+
+        // =====================================================================
+        // 第 1 栏（最左侧常驻）：模组分类列表
+        // =====================================================================
+        int mx = modColX();
+        int mw = modColW();
+        int my = modListTop();
+        int mh = modListHeight();
+        int mRows = modVisibleRows();
+        int modCountOnly = Math.max(0, modOptions.size() - 1);
+        graphics.drawString(this.font, "模组 (" + modCountOnly + ")", mx, top + 27, 0xFFFFE28A, false);
+        if (!selectedModNamespace.isEmpty()) {
+            drawSmallButton(graphics, mx + mw - 30, top + 24, 30, 13, Component.literal("重置"), mouseX, mouseY);
         }
 
-        graphics.drawCenteredString(this.font, this.title, left + PANEL_W / 2, top + 8, 0xFFFFE8A6);
+        graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF7A5B2C);
+        graphics.fill(mx, my, mx + mw, my + mh, 0xDD110B04);
 
-        int lx = leftColX();
+        int modContentW = mw - 8;
+        for (int i = 0; i < mRows; i++) {
+            int idx = modScroll + i;
+            if (idx >= modOptions.size()) break;
+            ModOption opt = modOptions.get(idx);
+            int ry = my + i * MOD_ROW_H;
+            boolean selected = opt.namespace.equals(selectedModNamespace);
+            boolean hover = mouseX >= mx && mouseX < mx + modContentW && mouseY >= ry && mouseY < ry + MOD_ROW_H;
+
+            int rowBg = selected ? 0xEB6A400E : (hover ? 0xD842280B : (i % 2 == 0 ? 0x80181007 : 0x80120C05));
+            graphics.fill(mx + 1, ry + 1, mx + modContentW, ry + MOD_ROW_H - 1, rowBg);
+            if (selected) {
+                graphics.fill(mx + 1, ry + 1, mx + 3, ry + MOD_ROW_H - 1, 0xFFFFEC8E);
+            }
+
+            String cntStr = Integer.toString(opt.count);
+            int cntW = this.font.width(cntStr);
+            graphics.drawString(this.font, cntStr, mx + modContentW - cntW - 3, ry + 5,
+                    selected ? 0xFFFFE47A : 0xFF9C845E, false);
+            int nameMaxW = Math.max(24, modContentW - cntW - 11);
+            graphics.drawString(this.font, trimToWidth(opt.displayName, nameMaxW), mx + 5, ry + 5,
+                    selected ? 0xFFFFF8DF : 0xFFE2D0A8, false);
+        }
+
+        // =====================================================================
+        // 第 2 栏（中间）：全部 / 生物 / 非生物 分类芯片 + 实体列表
+        // =====================================================================
+        int ex = entityColX();
+        int ew = entityColW();
         int ly = listTop();
         int lh = listHeight();
         int rows = visibleRows();
-        String leftCount = filtered.size() + " / " + allEntries.size();
-        graphics.drawString(this.font, leftCount, left + PANEL_W - 12 - this.font.width(leftCount), top + 10, 0xFFB89E70, false);
 
-        // 分类筛选栏：全部 / 生物 / 非生物 + 模组筛选按钮
         int fyFilter = filterRowTop();
-        int fxFilter = lx;
+        int fxFilter = ex;
         for (EntityKindFilter kf : EntityKindFilter.values()) {
             Component lbl = Component.translatable(kf.translationKey);
-            int chipW = Math.max(32, this.font.width(lbl) + 10);
+            int chipW = Math.max(36, this.font.width(lbl) + 12);
             drawSmallGoldChip(graphics, fxFilter, fyFilter, chipW, 15, lbl, kindFilter == kf, mouseX, mouseY);
             fxFilter += chipW + 4;
         }
-        int modChipW = Math.max(60, lx + LEFT_W - fxFilter);
-        String modLabel = trimToWidth(currentModChipLabel(), modChipW - 8);
-        drawSmallGoldChip(graphics, fxFilter, fyFilter, modChipW, 15,
-                Component.literal(modLabel), !selectedModNamespace.isEmpty(), mouseX, mouseY);
+        String activeModHint = selectedModNamespace.isEmpty() ? "全部模组" : resolveModDisplayName(selectedModNamespace);
+        int hintAvail = ex + ew - fxFilter - 2;
+        if (hintAvail >= 28) {
+            String shownHint = trimToWidth(activeModHint, hintAvail);
+            graphics.drawString(this.font, shownHint, ex + ew - this.font.width(shownHint), fyFilter + 4,
+                    selectedModNamespace.isEmpty() ? 0xFF9C845E : 0xFFFFD66B, false);
+        }
 
-        // 左侧：全部实体列表
-        graphics.fill(lx - 1, ly - 1, lx + LEFT_W + 1, ly + lh + 1, 0xFF7A5B2C);
-        graphics.fill(lx, ly, lx + LEFT_W, ly + lh, 0xDD110B04);
+        graphics.fill(ex - 1, ly - 1, ex + ew + 1, ly + lh + 1, 0xFF7A5B2C);
+        graphics.fill(ex, ly, ex + ew, ly + lh, 0xDD110B04);
 
         HoverTarget hoverTarget = null;
         SummonEntry editing = currentEditing();
-        int leftContentW = LEFT_W - 8;
-        for (int i = 0; i < rows; i++) {
-            int idx = leftScroll + i;
-            if (idx >= filtered.size()) break;
-            Entry entry = filtered.get(idx);
-            int ry = ly + i * ROW_H;
-            boolean isSelected = firstSelectedIndexByEntity(entry.id) >= 0;
-            boolean isEditing = editing != null && editing.entityId().equals(entry.id);
-            boolean isHover = mouseX >= lx && mouseX < lx + leftContentW && mouseY >= ry && mouseY < ry + ROW_H;
-            if (isHover) {
-                hoverTarget = new HoverTarget(entry, null, lx + LEFT_W + 6, ry, false);
-            }
+        int entityContentW = ew - 8;
+        if (filtered.isEmpty()) {
+            graphics.drawCenteredString(this.font, Component.literal("当前筛选条件下无匹配实体"),
+                    ex + entityContentW / 2, ly + lh / 2 - 4, 0xFF8C7856);
+        } else {
+            for (int i = 0; i < rows; i++) {
+                int idx = leftScroll + i;
+                if (idx >= filtered.size()) break;
+                Entry entry = filtered.get(idx);
+                int ry = ly + i * ROW_H;
+                boolean isSelected = firstSelectedIndexByEntity(entry.id) >= 0;
+                boolean isEditing = editing != null && editing.entityId().equals(entry.id);
+                boolean isHover = mouseX >= ex && mouseX < ex + entityContentW && mouseY >= ry && mouseY < ry + ROW_H;
+                if (isHover) {
+                    hoverTarget = new HoverTarget(entry, null, ex + ew + 6, ry, false);
+                }
 
-            int rowBg = isEditing ? 0xE86C420E : (isSelected ? 0xD8482B0A : (isHover ? 0xD036220B : (i % 2 == 0 ? 0x80181007 : 0x80120C05)));
-            graphics.fill(lx + 1, ry + 1, lx + leftContentW, ry + ROW_H - 1, rowBg);
-            if (isSelected) {
-                graphics.fill(lx + 1, ry + 1, lx + 3, ry + ROW_H - 1, isEditing ? 0xFFFFF0A0 : 0xFFFFD068);
-                graphics.drawString(this.font, "✓", lx + leftContentW - 12, ry + 6, 0xFFFFEA8A, false);
-            }
-            // 右侧小分类徽标（生 / 非）
-            String kindTag = entry.living ? "生" : "非";
-            int kindX = lx + leftContentW - (isSelected ? 24 : 14);
-            graphics.drawString(this.font, kindTag, kindX, ry + 2,
-                    entry.living ? 0xFF8CFFAC : 0xFF8CD6FF, false);
+                int rowBg = isEditing ? 0xE86C420E : (isSelected ? 0xD8482B0A : (isHover ? 0xD036220B : (i % 2 == 0 ? 0x80181007 : 0x80120C05)));
+                graphics.fill(ex + 1, ry + 1, ex + entityContentW, ry + ROW_H - 1, rowBg);
+                if (isSelected) {
+                    graphics.fill(ex + 1, ry + 1, ex + 3, ry + ROW_H - 1, isEditing ? 0xFFFFF0A0 : 0xFFFFD068);
+                    graphics.drawString(this.font, "✓", ex + entityContentW - 12, ry + 6, 0xFFFFEA8A, false);
+                }
+                String kindTag = entry.living ? "生" : "非";
+                int kindX = ex + entityContentW - (isSelected ? 24 : 14);
+                graphics.drawString(this.font, kindTag, kindX, ry + 2,
+                        entry.living ? 0xFF8CFFAC : 0xFF8CD6FF, false);
 
-            int textMaxW = Math.max(40, kindX - (lx + 9));
-            graphics.drawString(this.font, trimToWidth(entry.displayName, textMaxW), lx + 7, ry + 2,
-                    isSelected ? 0xFFFFF8DF : 0xFFE8D8B4, false);
-            String subText = entry.modName + " · " + entry.id;
-            graphics.drawString(this.font, trimToWidth(subText, leftContentW - 22), lx + 7, ry + 11,
-                    isSelected ? 0xFFFFD66B : 0xFF9C845E, false);
+                int textMaxW = Math.max(40, kindX - (ex + 9));
+                graphics.drawString(this.font, trimToWidth(entry.displayName, textMaxW), ex + 7, ry + 2,
+                        isSelected ? 0xFFFFF8DF : 0xFFE8D8B4, false);
+                String subText = entry.modName + " · " + entry.id;
+                graphics.drawString(this.font, trimToWidth(subText, entityContentW - 22), ex + 7, ry + 11,
+                        isSelected ? 0xFFFFD66B : 0xFF9C845E, false);
+            }
         }
 
-        // 右侧：已选实体与 NBT 栏位
+        // =====================================================================
+        // 第 3 栏（右侧）：已选实体与 NBT 栏位
+        // =====================================================================
         int rx = rightColX();
+        int rw = rightColW();
         Component rightTitle = Component.translatable("gui.ae2_lunyi.scepter.selected_panel_title", selectedEntries.size());
-        graphics.drawString(this.font, rightTitle, rx, fyFilter + 3, 0xFFFFE28A, false);
+        graphics.drawString(this.font, rightTitle, rx, top + 27, 0xFFFFE28A, false);
 
         Minecraft mc = Minecraft.getInstance();
         boolean hasOffhandImport = mc.player != null && EntityNbtCatalog.extractFromOtherHand(mc.player, hand) != null;
         if (hasOffhandImport) {
-            drawSmallButton(graphics, rx + RIGHT_W - 92, fyFilter, 52, 15,
+            drawSmallButton(graphics, rx + rw - 90, fyFilter, 50, 15,
                     Component.translatable("gui.ae2_lunyi.scepter.nbt.import_offhand"), mouseX, mouseY);
         }
-        drawSmallButton(graphics, rx + RIGHT_W - 36, fyFilter, 36, 15,
+        drawSmallButton(graphics, rx + rw - 36, fyFilter, 36, 15,
                 Component.translatable("gui.ae2_lunyi.scepter.clear"), mouseX, mouseY);
 
-        graphics.fill(rx - 1, ly - 1, rx + RIGHT_W + 1, ly + lh + 1, 0xFF9C7638);
-        graphics.fill(rx, ly, rx + RIGHT_W, ly + lh, 0xDD150E05);
+        graphics.fill(rx - 1, ly - 1, rx + rw + 1, ly + lh + 1, 0xFF9C7638);
+        graphics.fill(rx, ly, rx + rw, ly + lh, 0xDD150E05);
 
-        int rightContentW = RIGHT_W - 8;
+        int rightContentW = rw - 8;
         if (selectedEntries.isEmpty()) {
             graphics.drawCenteredString(this.font,
                     Component.translatable("gui.ae2_lunyi.scepter.selected_empty_hint"),
-                    rx + RIGHT_W / 2, ly + lh / 2 - 4, 0xFF8C7856);
+                    rx + rw / 2, ly + lh / 2 - 4, 0xFF8C7856);
         } else {
             for (int i = 0; i < rows; i++) {
                 int idx = rightScroll + i;
@@ -900,21 +1091,24 @@ public final class ScepterEntityPickerScreen extends Screen {
                         ? (validNbt ? "NBT: " + entry.nbtSnbt() : "✗ NBT 语法错误")
                         : entry.entityId();
                 int subColor = entry.hasNbt() ? (validNbt ? 0xFF8CFFD6 : 0xFFFF7A7A) : 0xFFD9B568;
-                graphics.drawString(this.font, trimToWidth(name, rightContentW - 18 - countW), rx + 6, ry + 2, 0xFFFFF8DF, false);
+                graphics.drawString(this.font, trimToWidth(name, Math.max(24, rightContentW - 18 - countW)), rx + 6, ry + 2, 0xFFFFF8DF, false);
                 if (!countBadge.isEmpty()) {
                     graphics.drawString(this.font, countBadge, rx + rightContentW - 14 - countW, ry + 2, 0xFFFFE47A, false);
                 }
-                graphics.drawString(this.font, trimToWidth(subLine, rightContentW - 18), rx + 6, ry + 11, subColor, false);
+                graphics.drawString(this.font, trimToWidth(subLine, Math.max(24, rightContentW - 18)), rx + 6, ry + 11, subColor, false);
                 graphics.drawString(this.font, "×", rx + rightContentW - 10, ry + 6,
                         hoverClose ? 0xFFFF6E6E : 0xFFCFA866, false);
             }
         }
 
-        // 底部 NBT 配置区
+        // =====================================================================
+        // 底部 NBT 配置区 + 快捷开关 + 召唤数量栏
+        // =====================================================================
         int secY = nbtSectionTop();
+        int rightEdge = left + panelW - PAD_X;
         if (editing == null) {
             graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.scepter.nbt_none_selected"),
-                    lx, secY + 3, 0xFF9C845E, false);
+                    mx, secY + 3, 0xFF9C845E, false);
         } else {
             String curName = EntityNbtCatalog.resolveEntryDisplayName(editing);
             boolean valid = SummonEntry.isValidNbtOrEmpty(editing.nbtSnbt());
@@ -923,11 +1117,10 @@ public final class ScepterEntityPickerScreen extends Screen {
                     : (valid ? Component.translatable("gui.ae2_lunyi.scepter.nbt_status_valid")
                              : Component.translatable("gui.ae2_lunyi.scepter.nbt_status_invalid"));
             int statusColor = !editing.hasNbt() ? 0xFFA89470 : (valid ? 0xFF7BFF9A : 0xFFFF6B6B);
-            String titleStr = "NBT · " + trimToWidth(curName, 140) + "  ";
-            graphics.drawString(this.font, titleStr, lx, secY + 3, 0xFFFFE28A, false);
-            graphics.drawString(this.font, statusComp, lx + this.font.width(titleStr), secY + 3, statusColor, false);
+            String titleStr = "NBT · " + trimToWidth(curName, 160) + "  ";
+            graphics.drawString(this.font, titleStr, mx, secY + 3, 0xFFFFE28A, false);
+            graphics.drawString(this.font, statusComp, mx + this.font.width(titleStr), secY + 3, statusColor, false);
 
-            int rightEdge = left + PANEL_W - 11;
             drawSmallButton(graphics, rightEdge - 46, secY, 46, 14,
                     Component.translatable("gui.ae2_lunyi.scepter.nbt_clear"), mouseX, mouseY);
             drawSmallGoldChip(graphics, rightEdge - 134, secY, 84, 14,
@@ -936,7 +1129,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         }
 
         // 通用 NBT 快捷布尔标签（无AI / 无敌 / 静音 / 发光 / 永不消失 / 无重力）
-        int fx = lx;
+        int fx = mx;
         int fy = quickFlagRowTop();
         String curNbt = editing != null ? editing.nbtSnbt() : "";
         for (EntityNbtCatalog.QuickFlag flag : EntityNbtCatalog.QUICK_FLAGS) {
@@ -950,7 +1143,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         // 召唤数量选择与手动输入栏（严格位于无AI/无敌/静音/发光/永不消失/无重力下方）
         int cy = countRowTop();
         Component countLabel = Component.translatable("gui.ae2_lunyi.scepter.summon_count_label");
-        graphics.drawString(this.font, countLabel, lx, cy + 4, 0xFFFFE28A, false);
+        graphics.drawString(this.font, countLabel, mx, cy + 4, 0xFFFFE28A, false);
         int minusX = countBoxX() - 16;
         drawSmallButton(graphics, minusX, cy, 14, 16, Component.literal("-"), mouseX, mouseY);
         int plusX = countBoxX() + 40;
@@ -961,23 +1154,24 @@ public final class ScepterEntityPickerScreen extends Screen {
         for (int preset : COUNT_PRESETS) {
             String txt = Integer.toString(preset);
             int chipW = Math.max(24, this.font.width(txt) + 10);
-            if (px + chipW > left + PANEL_W - 11) break;
+            if (px + chipW > rightEdge) break;
             drawSmallGoldChip(graphics, px, cy, chipW, 16, Component.literal(txt), activeCount == preset, mouseX, mouseY);
             px += chipW + 4;
         }
 
         // 底部提示与确认/返回按钮
         int btnY = top + panelH - 26;
-        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.scepter.multi_entity_nbt_hint"),
-                lx, btnY + 6, 0xFFC0A678, false);
-        drawGoldButton(graphics, left + PANEL_W - 178, btnY, 80, 20,
+        int hintMaxW = Math.max(60, (left + panelW - 186) - mx);
+        String hintStr = trimToWidth(Component.translatable("gui.ae2_lunyi.scepter.multi_entity_nbt_hint").getString(), hintMaxW);
+        graphics.drawString(this.font, hintStr, mx, btnY + 6, 0xFFC0A678, false);
+        drawGoldButton(graphics, left + panelW - 178, btnY, 80, 20,
                 Component.translatable("gui.ae2_lunyi.scepter.back"), mouseX, mouseY, false);
-        drawGoldButton(graphics, left + PANEL_W - 92, btnY, 80, 20,
+        drawGoldButton(graphics, left + panelW - 92, btnY, 80, 20,
                 Component.translatable("gui.ae2_lunyi.scepter.confirm"), mouseX, mouseY, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
-        // 悬浮实体信息 + 3D 样貌预览卡（最后渲染在最顶层）
+        // 悬浮实体信息 + 3D 样貌预览卡（渲染在最顶层）
         if (hoverTarget != null) {
             renderHoverEntityCard(graphics, hoverTarget);
         }
@@ -1032,7 +1226,7 @@ public final class ScepterEntityPickerScreen extends Screen {
 
         int cardX = target.fromRightColumn ? (target.anchorX - cardW) : target.anchorX;
         if (cardX + cardW > this.width - 4) {
-            cardX = leftColX() - cardW - 6;
+            cardX = entityColX() - cardW - 6;
         }
         if (cardX < 4) {
             cardX = Math.max(4, Math.min(this.width - cardW - 4, target.anchorX));
@@ -1042,7 +1236,6 @@ public final class ScepterEntityPickerScreen extends Screen {
         graphics.pose().pushPose();
         graphics.pose().translate(0.0F, 0.0F, 320.0F);
 
-        // 金色边框 + 深褐半透明背景
         graphics.fill(cardX - 1, cardY - 1, cardX + cardW + 1, cardY + cardH + 1, 0xFFFFCA58);
         graphics.fill(cardX, cardY, cardX + cardW, cardY + cardH, 0xF5160E05);
 
@@ -1214,20 +1407,21 @@ public final class ScepterEntityPickerScreen extends Screen {
     private void renderPresetOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
         int left = panelLeft();
         int top = panelTop();
+        int panelW = panelWidth();
         int panelH = panelHeight();
-        int lx = leftColX();
-        int listW = PANEL_W - 22;
+        int lx = modColX();
+        int listW = innerWidth();
 
         SummonEntry editing = currentEditing();
         String entityName = editing != null
                 ? ScepterCreationRadialScreen.resolveEntityDisplayName(editing.entityId()) : "";
         Component overlayTitle = Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_title", entityName);
-        graphics.drawCenteredString(this.font, overlayTitle, left + PANEL_W / 2, top + 8, 0xFFFFE8A6);
+        graphics.drawCenteredString(this.font, overlayTitle, left + panelW / 2, top + 8, 0xFFFFE8A6);
 
         String count = filteredPresets.size() + " / " + activePresets.size();
-        graphics.drawString(this.font, count, left + PANEL_W - 12 - this.font.width(count), top + 10, 0xFFB89E70, false);
+        graphics.drawString(this.font, count, left + panelW - PAD_X - this.font.width(count), top + 10, 0xFFB89E70, false);
 
-        drawSmallButton(graphics, left + PANEL_W - 77, top + 27, 66, 16,
+        drawSmallButton(graphics, left + panelW - PAD_X - 66, top + 27, 66, 16,
                 Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_back"), mouseX, mouseY);
 
         int ly = overlayListTop();
@@ -1271,62 +1465,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         int btnY = top + panelH - 27;
         graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_hint"),
                 lx, btnY + 6, 0xFFC0A678, false);
-        drawGoldButton(graphics, left + PANEL_W - 92, btnY, 80, 20,
-                Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_back"), mouseX, mouseY, false);
-    }
-
-    private void renderModOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
-        int left = panelLeft();
-        int top = panelTop();
-        int panelH = panelHeight();
-        int lx = leftColX();
-        int listW = PANEL_W - 22;
-
-        graphics.drawCenteredString(this.font,
-                Component.translatable("gui.ae2_lunyi.scepter.entity_mod.title"),
-                left + PANEL_W / 2, top + 8, 0xFFFFE8A6);
-
-        String count = filteredModOptions.size() + " / " + allModOptions.size();
-        graphics.drawString(this.font, count, left + PANEL_W - 12 - this.font.width(count), top + 10, 0xFFB89E70, false);
-
-        drawSmallButton(graphics, left + PANEL_W - 77, top + 27, 66, 16,
-                Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_back"), mouseX, mouseY);
-
-        int ly = overlayListTop();
-        int lh = overlayListHeight();
-        int rows = overlayVisibleRows();
-        graphics.fill(lx - 1, ly - 1, lx + listW + 1, ly + lh + 1, 0xFF9C7638);
-        graphics.fill(lx, ly, lx + listW, ly + lh, 0xDD110B04);
-
-        int contentW = listW - 8;
-        for (int i = 0; i < rows; i++) {
-            int idx = modScroll + i;
-            if (idx >= filteredModOptions.size()) break;
-            ModOption opt = filteredModOptions.get(idx);
-            int ry = ly + i * ROW_H;
-            boolean isCurrent = opt.namespace.equals(selectedModNamespace);
-            boolean isHover = mouseX >= lx && mouseX < lx + contentW && mouseY >= ry && mouseY < ry + ROW_H;
-
-            int rowBg = isCurrent ? 0xE86C420E : (isHover ? 0xD8482B0A : (i % 2 == 0 ? 0x80181007 : 0x80120C05));
-            graphics.fill(lx + 1, ry + 1, lx + contentW, ry + ROW_H - 1, rowBg);
-            if (isCurrent) {
-                graphics.fill(lx + 1, ry + 1, lx + 3, ry + ROW_H - 1, 0xFFFFEC8E);
-            }
-
-            String cntTag = opt.count + " 项";
-            int cntW = this.font.width(cntTag);
-            graphics.drawString(this.font, cntTag, lx + contentW - cntW - 6, ry + 6, 0xFFFFD66B, false);
-            graphics.drawString(this.font, trimToWidth(opt.displayName, contentW - cntW - 18),
-                    lx + 7, ry + 2, 0xFFFFF8DF, false);
-            String nsLabel = opt.namespace.isEmpty() ? "*" : opt.namespace;
-            graphics.drawString(this.font, trimToWidth(nsLabel, contentW - cntW - 18),
-                    lx + 7, ry + 11, 0xFF9C845E, false);
-        }
-
-        int btnY = top + panelH - 27;
-        graphics.drawString(this.font, Component.translatable("gui.ae2_lunyi.scepter.entity_mod.hint"),
-                lx, btnY + 6, 0xFFC0A678, false);
-        drawGoldButton(graphics, left + PANEL_W - 92, btnY, 80, 20,
+        drawGoldButton(graphics, left + panelW - 92, btnY, 80, 20,
                 Component.translatable("gui.ae2_lunyi.scepter.nbt_preset_back"), mouseX, mouseY, false);
     }
 
@@ -1364,32 +1503,8 @@ public final class ScepterEntityPickerScreen extends Screen {
         graphics.drawCenteredString(this.font, label, x + w / 2, y + 6, primary ? 0xFFFFF8DF : 0xFFE0CCA4);
     }
 
-    private int modChipLeftX() {
-        int fx = leftColX();
-        for (EntityKindFilter kf : EntityKindFilter.values()) {
-            Component lbl = Component.translatable(kf.translationKey);
-            fx += Math.max(32, this.font.width(lbl) + 10) + 4;
-        }
-        return fx;
-    }
-
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        // 右键模组筛选按钮快速重置为「全部模组」
-        if (overlayMode == OverlayMode.NONE && button == 1) {
-            int fyFilter = filterRowTop();
-            int modX = modChipLeftX();
-            if (mouseX >= modX && mouseX < leftColX() + LEFT_W && mouseY >= fyFilter && mouseY < fyFilter + 15) {
-                if (!selectedModNamespace.isEmpty()) {
-                    selectedModNamespace = "";
-                    leftScroll = 0;
-                    rebuildFilter(searchBox != null ? searchBox.getValue() : "");
-                    playClick();
-                }
-                return true;
-            }
-        }
-
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -1397,23 +1512,24 @@ public final class ScepterEntityPickerScreen extends Screen {
 
         int left = panelLeft();
         int top = panelTop();
+        int panelW = panelWidth();
         int panelH = panelHeight();
-        int lx = leftColX();
+        int mx = modColX();
 
-        if (overlayMode == OverlayMode.PRESET) {
-            if (mouseX >= left + PANEL_W - 77 && mouseX < left + PANEL_W - 11 && mouseY >= top + 27 && mouseY < top + 43) {
-                closeOverlay();
+        if (presetOverlayOpen) {
+            if (mouseX >= left + panelW - PAD_X - 66 && mouseX < left + panelW - PAD_X && mouseY >= top + 27 && mouseY < top + 43) {
+                closePresetOverlay();
                 return true;
             }
             int btnY = top + panelH - 27;
-            if (mouseX >= left + PANEL_W - 92 && mouseX < left + PANEL_W - 12 && mouseY >= btnY && mouseY < btnY + 20) {
-                closeOverlay();
+            if (mouseX >= left + panelW - 92 && mouseX < left + panelW - 12 && mouseY >= btnY && mouseY < btnY + 20) {
+                closePresetOverlay();
                 return true;
             }
             int ly = overlayListTop();
             int lh = overlayListHeight();
-            int contentW = PANEL_W - 30;
-            if (mouseX >= lx && mouseX < lx + contentW && mouseY >= ly && mouseY < ly + lh) {
+            int contentW = innerWidth() - 8;
+            if (mouseX >= mx && mouseX < mx + contentW && mouseY >= ly && mouseY < ly + lh) {
                 int idx = presetScroll + (int) ((mouseY - ly) / ROW_H);
                 if (idx >= 0 && idx < filteredPresets.size()) {
                     applySelectedPreset(filteredPresets.get(idx));
@@ -1423,36 +1539,41 @@ public final class ScepterEntityPickerScreen extends Screen {
             return false;
         }
 
-        if (overlayMode == OverlayMode.MOD) {
-            if (mouseX >= left + PANEL_W - 77 && mouseX < left + PANEL_W - 11 && mouseY >= top + 27 && mouseY < top + 43) {
-                closeOverlay();
-                return true;
-            }
-            int btnY = top + panelH - 27;
-            if (mouseX >= left + PANEL_W - 92 && mouseX < left + PANEL_W - 12 && mouseY >= btnY && mouseY < btnY + 20) {
-                closeOverlay();
-                return true;
-            }
-            int ly = overlayListTop();
-            int lh = overlayListHeight();
-            int contentW = PANEL_W - 30;
-            if (mouseX >= lx && mouseX < lx + contentW && mouseY >= ly && mouseY < ly + lh) {
-                int idx = modScroll + (int) ((mouseY - ly) / ROW_H);
-                if (idx >= 0 && idx < filteredModOptions.size()) {
-                    applySelectedMod(filteredModOptions.get(idx));
-                    return true;
+        // 最左侧常驻模组列：重置按钮 + 列表点击
+        int mw = modColW();
+        if (!selectedModNamespace.isEmpty()
+                && mouseX >= mx + mw - 30 && mouseX < mx + mw && mouseY >= top + 24 && mouseY < top + 37) {
+            selectedModNamespace = "";
+            leftScroll = 0;
+            rebuildFilter(searchBox != null ? searchBox.getValue() : "");
+            playClick();
+            return true;
+        }
+        int my = modListTop();
+        int mh = modListHeight();
+        if (mouseX >= mx && mouseX < mx + mw - 8 && mouseY >= my && mouseY < my + mh) {
+            int idx = modScroll + (int) ((mouseY - my) / MOD_ROW_H);
+            if (idx >= 0 && idx < modOptions.size()) {
+                String targetNs = modOptions.get(idx).namespace;
+                if (!targetNs.equals(selectedModNamespace)) {
+                    selectedModNamespace = targetNs;
+                    leftScroll = 0;
+                    rebuildFilter(searchBox != null ? searchBox.getValue() : "");
                 }
+                playClick();
+                return true;
             }
-            return false;
         }
 
-        // 分类筛选栏：全部 / 生物 / 非生物 + 模组筛选按钮
+        // 中间栏：全部 / 生物 / 非生物 分类芯片
+        int ex = entityColX();
+        int ew = entityColW();
         int fyFilter = filterRowTop();
         if (mouseY >= fyFilter && mouseY < fyFilter + 15) {
-            int fxFilter = lx;
+            int fxFilter = ex;
             for (EntityKindFilter kf : EntityKindFilter.values()) {
                 Component lbl = Component.translatable(kf.translationKey);
-                int chipW = Math.max(32, this.font.width(lbl) + 10);
+                int chipW = Math.max(36, this.font.width(lbl) + 12);
                 if (mouseX >= fxFilter && mouseX < fxFilter + chipW) {
                     if (kindFilter != kf) {
                         kindFilter = kf;
@@ -1465,32 +1586,29 @@ public final class ScepterEntityPickerScreen extends Screen {
                 }
                 fxFilter += chipW + 4;
             }
-            if (mouseX >= fxFilter && mouseX < lx + LEFT_W) {
-                openModOverlay();
-                return true;
-            }
         }
 
         int btnY = top + panelH - 26;
-        if (mouseX >= left + PANEL_W - 92 && mouseX < left + PANEL_W - 12 && mouseY >= btnY && mouseY < btnY + 20) {
+        if (mouseX >= left + panelW - 92 && mouseX < left + panelW - 12 && mouseY >= btnY && mouseY < btnY + 20) {
             confirmAndClose();
             return true;
         }
-        if (mouseX >= left + PANEL_W - 178 && mouseX < left + PANEL_W - 98 && mouseY >= btnY && mouseY < btnY + 20) {
+        if (mouseX >= left + panelW - 178 && mouseX < left + panelW - 98 && mouseY >= btnY && mouseY < btnY + 20) {
             backToWheel();
             return true;
         }
 
         // 右侧「导入副手」与「清空」按钮
         int rx = rightColX();
+        int rw = rightColW();
         Minecraft mc = Minecraft.getInstance();
         boolean hasOffhandImport = mc.player != null && EntityNbtCatalog.extractFromOtherHand(mc.player, hand) != null;
-        if (hasOffhandImport && mouseX >= rx + RIGHT_W - 92 && mouseX < rx + RIGHT_W - 40
+        if (hasOffhandImport && mouseX >= rx + rw - 90 && mouseX < rx + rw - 40
                 && mouseY >= fyFilter && mouseY < fyFilter + 15) {
             importFromOtherHand();
             return true;
         }
-        if (mouseX >= rx + RIGHT_W - 36 && mouseX < rx + RIGHT_W && mouseY >= fyFilter && mouseY < fyFilter + 15) {
+        if (mouseX >= rx + rw - 36 && mouseX < rx + rw && mouseY >= fyFilter && mouseY < fyFilter + 15) {
             if (!selectedEntries.isEmpty()) {
                 selectedEntries.clear();
                 editingIndex = -1;
@@ -1504,7 +1622,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         // NBT 配置区按钮（选择 NBT 预设 / 清空 NBT）
         SummonEntry editing = currentEditing();
         int secY = nbtSectionTop();
-        int rightEdge = left + PANEL_W - 11;
+        int rightEdge = left + panelW - PAD_X;
         if (editing != null && mouseY >= secY && mouseY < secY + 14) {
             if (mouseX >= rightEdge - 46 && mouseX < rightEdge) {
                 selectedEntries.set(editingIndex, editing.withNbt(""));
@@ -1519,7 +1637,7 @@ public final class ScepterEntityPickerScreen extends Screen {
         }
 
         // 通用 NBT 快捷开关
-        int fx = lx;
+        int fx = mx;
         int fy = quickFlagRowTop();
         if (editing != null && mouseY >= fy && mouseY < fy + 15) {
             for (EntityNbtCatalog.QuickFlag flag : EntityNbtCatalog.QUICK_FLAGS) {
@@ -1557,7 +1675,7 @@ public final class ScepterEntityPickerScreen extends Screen {
             for (int preset : COUNT_PRESETS) {
                 String txt = Integer.toString(preset);
                 int chipW = Math.max(24, this.font.width(txt) + 10);
-                if (px + chipW > left + PANEL_W - 11) break;
+                if (px + chipW > rightEdge) break;
                 if (mouseX >= px && mouseX < px + chipW) {
                     setActiveSummonCount(preset, true);
                     playClick();
@@ -1569,16 +1687,16 @@ public final class ScepterEntityPickerScreen extends Screen {
 
         int ly = listTop();
         int lh = listHeight();
-        // 左侧列表：点击添加或聚焦（再次点击当前聚焦项则取消）
-        if (mouseX >= lx && mouseX < lx + LEFT_W - 8 && mouseY >= ly && mouseY < ly + lh) {
+        // 中间实体列表：点击添加或聚焦（再次点击当前聚焦项则取消）
+        if (mouseX >= ex && mouseX < ex + ew - 8 && mouseY >= ly && mouseY < ly + lh) {
             int idx = leftScroll + (int) ((mouseY - ly) / ROW_H);
             if (idx >= 0 && idx < filtered.size()) {
-                onClickLeftEntity(filtered.get(idx).id);
+                onClickEntity(filtered.get(idx).id);
                 return true;
             }
         }
         // 右侧已选列表：点击 × 移除，点击条目主体聚焦编辑 NBT 与数量
-        int rightContentW = RIGHT_W - 8;
+        int rightContentW = rw - 8;
         if (mouseX >= rx && mouseX < rx + rightContentW && mouseY >= ly && mouseY < ly + lh) {
             int idx = rightScroll + (int) ((mouseY - ly) / ROW_H);
             if (idx >= 0 && idx < selectedEntries.size()) {
@@ -1608,31 +1726,22 @@ public final class ScepterEntityPickerScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scrollY == 0.0) return false;
         int delta = scrollY > 0 ? -2 : 2;
-        if (overlayMode == OverlayMode.PRESET) {
+        if (presetOverlayOpen) {
             int maxP = Math.max(0, filteredPresets.size() - overlayVisibleRows());
             presetScroll = Mth.clamp(presetScroll + delta, 0, maxP);
             return true;
         }
-        if (overlayMode == OverlayMode.MOD) {
-            int maxM = Math.max(0, filteredModOptions.size() - overlayVisibleRows());
-            modScroll = Mth.clamp(modScroll + delta, 0, maxM);
-            return true;
-        }
-        // 悬停在模组筛选按钮上滚动滚轮可直接快速切换模组
-        int fyFilter = filterRowTop();
-        int modX = modChipLeftX();
-        if (mouseX >= modX && mouseX < leftColX() + LEFT_W && mouseY >= fyFilter && mouseY < fyFilter + 15) {
-            cycleModFilter(scrollY > 0 ? -1 : 1);
-            return true;
-        }
         // 悬停在召唤数量行滚轮微调数量
         int cy = countRowTop();
-        if (mouseY >= cy && mouseY < cy + 16 && mouseX >= leftColX() && mouseX < panelLeft() + PANEL_W - 11) {
+        if (mouseY >= cy && mouseY < cy + 16 && mouseX >= modColX() && mouseX < panelLeft() + panelWidth() - PAD_X) {
             int step = hasShiftDown() ? 10 : 1;
             setActiveSummonCount(activeSummonCount() + (scrollY > 0 ? step : -step), true);
             return true;
         }
-        if (mouseX >= rightColX()) {
+        if (mouseX < entityColX()) {
+            int maxM = Math.max(0, modOptions.size() - modVisibleRows());
+            modScroll = Mth.clamp(modScroll + delta, 0, maxM);
+        } else if (mouseX >= rightColX()) {
             int maxR = Math.max(0, selectedEntries.size() - visibleRows());
             rightScroll = Mth.clamp(rightScroll + delta, 0, maxR);
         } else {
@@ -1644,24 +1753,13 @@ public final class ScepterEntityPickerScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (overlayMode == OverlayMode.PRESET) {
+        if (presetOverlayOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                closeOverlay();
+                closePresetOverlay();
                 return true;
             }
             if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && !filteredPresets.isEmpty()) {
                 applySelectedPreset(filteredPresets.get(0));
-                return true;
-            }
-            return super.keyPressed(keyCode, scanCode, modifiers);
-        }
-        if (overlayMode == OverlayMode.MOD) {
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                closeOverlay();
-                return true;
-            }
-            if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && !filteredModOptions.isEmpty()) {
-                applySelectedMod(filteredModOptions.get(0));
                 return true;
             }
             return super.keyPressed(keyCode, scanCode, modifiers);

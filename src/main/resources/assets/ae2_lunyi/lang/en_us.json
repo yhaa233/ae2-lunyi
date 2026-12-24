@@ -165,6 +165,7 @@
   "gui.ae2_lunyi.scepter.entity_cat.living": "Living",
   "gui.ae2_lunyi.scepter.entity_cat.non_living": "Non-Living",
   "gui.ae2_lunyi.scepter.entity_mod.all": "All Mods",
+  "gui.ae2_lunyi.scepter.entity_mod.minecraft": "Minecraft",
   "gui.ae2_lunyi.scepter.entity_mod.title": "Filter Entities by Mod",
   "gui.ae2_lunyi.scepter.entity_mod.search_hint": "Search mod name or mod ID...",
   "gui.ae2_lunyi.scepter.entity_mod.hint": "Click a mod to filter | Right-click mod chip to reset | ESC back",

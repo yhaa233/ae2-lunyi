@@ -33,6 +33,13 @@ public final class LunyiPlannerSettingsScreen extends Screen {
     private int panelW;
     private int panelH;
 
+    private static final int WIDTH_STEP = 24;
+    private static final int HEIGHT_STEP = 20;
+    private static final int MIN_WIN_W = 320;
+    private static final int MAX_WIN_W = 1600;
+    private static final int MIN_WIN_H = 220;
+    private static final int MAX_WIN_H = 1200;
+
     private String toastText = "";
     private long toastExpireMs = 0L;
 
@@ -150,25 +157,20 @@ public final class LunyiPlannerSettingsScreen extends Screen {
         // =====================================================================
         // 分组 1：界面风格与显示布局
         // =====================================================================
-        int sec1H = 216;
+        int sec1H = 285;
         drawSectionCard(g, lx, curY, iw, sec1H, "界面风格与布局");
         int ry = curY + 26;
 
-        // 1.1 规划器 UI 风格切换（实时预览）
-        String curStyle = ClientSettings.isLunyiPlannerEnabled()
-                ? ClientSettings.sanitizePlannerUiStyle(ClientSettings.plannerUiStyle)
-                : ClientSettings.PLANNER_STYLE_VANILLA;
+        // 1.1 规划器 UI 风格切换（仅保留暖白圆角 / 液态玻璃·直角，实时预览）
+        String curStyle = ClientSettings.isLiquidGlassStyle()
+                ? ClientSettings.PLANNER_STYLE_GLASS
+                : ClientSettings.PLANNER_STYLE_WARM;
         ry = drawSegmentedRow(g, lx + 10, ry, iw - 20, "界面风格", new String[][]{
                 {ClientSettings.PLANNER_STYLE_WARM, "暖白圆角", "经典暖白陶石双页界面，保留完整右侧规划选项"},
-                {ClientSettings.PLANNER_STYLE_GLASS, "液态玻璃·直角", "半透明液态玻璃极简直角风格，数量页去冗余选项，规划页更精简"},
-                {ClientSettings.PLANNER_STYLE_VANILLA, "原版 AE2", "关闭轮椅规划器接管，恢复原版 AE2 下单界面（下次下单生效）"}
+                {ClientSettings.PLANNER_STYLE_GLASS, "液态玻璃·直角", "半透明液态玻璃极简直角风格，数量页去冗余选项，规划页更精简"}
         }, curStyle, id -> {
             ClientSettings.setPlannerUiStyle(id);
-            if (ClientSettings.PLANNER_STYLE_VANILLA.equals(id)) {
-                showToast("已切换为原版 AE2 界面（下次在终端下单时生效）");
-            } else {
-                showToast("已切换为「" + ClientSettings.plannerUiStyleLabel() + "」");
-            }
+            showToast("已切换为「" + ClientSettings.plannerUiStyleLabel() + "」");
         }, mouseX, mouseY, inBody);
 
         // 1.2 液态玻璃透明度
@@ -183,7 +185,30 @@ public final class LunyiPlannerSettingsScreen extends Screen {
             showToast("液态玻璃透明度已更新");
         }, mouseX, mouseY, inBody);
 
-        // 1.3 JEI 留边模式
+        // 1.3 窗口大小预设
+        String sizePreset = currentWindowSizePreset();
+        ry = drawSegmentedRow(g, lx + 10, ry, iw - 20, "窗口大小", new String[][]{
+                {"auto", "自动适配", "按屏幕分辨率与 JEI 留边自动适配窗口大小"},
+                {"compact", "紧凑", "较小的精简窗口尺寸"},
+                {"standard", "标准", "均衡舒适的中等窗口尺寸"},
+                {"large", "大屏", "更宽更高的全景视野窗口"}
+        }, sizePreset, this::applyWindowSizePreset, mouseX, mouseY, inBody);
+
+        // 1.4 窗口宽度 / 高度精细微调
+        int curW = effectivePreviewWidth();
+        int curH = effectivePreviewHeight();
+        String wVal = ClientSettings.plannerWidth <= 0 ? ("自动 (" + curW + ")") : (curW + " px");
+        String hVal = ClientSettings.plannerHeight <= 0 ? ("自动 (" + curH + ")") : (curH + " px");
+        ry = drawStepperRow(g, lx + 10, ry, iw - 20, "窗口宽度", wVal,
+                () -> adjustWindowWidth(-(hasShiftDown() ? WIDTH_STEP * 2 : WIDTH_STEP)),
+                () -> adjustWindowWidth(hasShiftDown() ? WIDTH_STEP * 2 : WIDTH_STEP),
+                "点击 − / + 调节规划器窗口宽度（按住 Shift 步进加倍）", mouseX, mouseY, inBody);
+        ry = drawStepperRow(g, lx + 10, ry, iw - 20, "窗口高度", hVal,
+                () -> adjustWindowHeight(-(hasShiftDown() ? HEIGHT_STEP * 2 : HEIGHT_STEP)),
+                () -> adjustWindowHeight(hasShiftDown() ? HEIGHT_STEP * 2 : HEIGHT_STEP),
+                "点击 − / + 调节规划器窗口高度（按住 Shift 步进加倍）", mouseX, mouseY, inBody);
+
+        // 1.5 JEI 留边模式
         ry = drawSegmentedRow(g, lx + 10, ry, iw - 20, "JEI 留边", new String[][]{
                 {"on", "开启留边", "左右为 JEI 书签与物品列表留出安全边距"},
                 {"off", "宽屏展开", "占满更大屏幕宽度"}
@@ -343,6 +368,110 @@ public final class LunyiPlannerSettingsScreen extends Screen {
 
         g.disableScissor();
         LunyiPlannerPalette.drawScrollbar(g, x + w - 7, y + 6, h - 12, contentHeight, h, scrollY);
+    }
+
+    private int effectivePreviewWidth() {
+        if (ClientSettings.plannerWidth > 0) return ClientSettings.plannerWidth;
+        int gutter = ResizablePanelHelper.computeSideGutter(this.width, PlannerJeiBridge.isAvailable(), ClientSettings.plannerJeiMargins);
+        return Math.max(MIN_WIN_W, this.width - gutter * 2);
+    }
+
+    private int effectivePreviewHeight() {
+        if (ClientSettings.plannerHeight > 0) return ClientSettings.plannerHeight;
+        return Math.max(MIN_WIN_H, Math.round(this.height * 0.88F));
+    }
+
+    private String currentWindowSizePreset() {
+        if (ClientSettings.plannerWidth <= 0 && ClientSettings.plannerHeight <= 0) return "auto";
+        int gutter = ResizablePanelHelper.computeSideGutter(this.width, PlannerJeiBridge.isAvailable(), ClientSettings.plannerJeiMargins);
+        int availW = Math.max(MIN_WIN_W, this.width - gutter * 2);
+        int compactW = Math.max(MIN_WIN_W, Math.min(availW, Math.round(this.width * 0.62F)));
+        int stdW = Math.max(MIN_WIN_W, Math.min(availW, Math.round(this.width * 0.78F)));
+        int largeW = Math.max(MIN_WIN_W, Math.round(this.width * 0.94F));
+        if (Math.abs(ClientSettings.plannerWidth - compactW) <= 16) return "compact";
+        if (Math.abs(ClientSettings.plannerWidth - stdW) <= 16) return "standard";
+        if (Math.abs(ClientSettings.plannerWidth - largeW) <= 16) return "large";
+        return "";
+    }
+
+    private void applyWindowSizePreset(String preset) {
+        if ("auto".equals(preset)) {
+            ClientSettings.plannerWidth = 0;
+            ClientSettings.plannerHeight = 0;
+            ClientSettings.save();
+            showToast("窗口大小已恢复自动适配");
+            return;
+        }
+        int gutter = ResizablePanelHelper.computeSideGutter(this.width, PlannerJeiBridge.isAvailable(), ClientSettings.plannerJeiMargins);
+        int availW = Math.max(MIN_WIN_W, this.width - gutter * 2);
+        int w;
+        int h;
+        switch (preset) {
+            case "compact" -> {
+                w = Math.min(availW, Math.round(this.width * 0.62F));
+                h = Math.round(this.height * 0.72F);
+            }
+            case "large" -> {
+                w = Math.round(this.width * 0.94F);
+                h = Math.round(this.height * 0.92F);
+            }
+            default -> {
+                w = Math.min(availW, Math.round(this.width * 0.78F));
+                h = Math.round(this.height * 0.84F);
+            }
+        }
+        ClientSettings.plannerWidth = Math.clamp(w, MIN_WIN_W, Math.min(MAX_WIN_W, Math.max(MIN_WIN_W, this.width - 12)));
+        ClientSettings.plannerHeight = Math.clamp(h, MIN_WIN_H, Math.min(MAX_WIN_H, Math.max(MIN_WIN_H, this.height - 12)));
+        ClientSettings.save();
+        showToast("窗口大小已设为 " + ClientSettings.plannerWidth + "×" + ClientSettings.plannerHeight);
+    }
+
+    private void adjustWindowWidth(int delta) {
+        int base = effectivePreviewWidth();
+        int maxW = Math.min(MAX_WIN_W, Math.max(MIN_WIN_W, this.width - 12));
+        ClientSettings.plannerWidth = Math.clamp(base + delta, MIN_WIN_W, maxW);
+        if (ClientSettings.plannerHeight <= 0) {
+            ClientSettings.plannerHeight = Math.clamp(effectivePreviewHeight(), MIN_WIN_H, Math.max(MIN_WIN_H, this.height - 12));
+        }
+        ClientSettings.save();
+    }
+
+    private void adjustWindowHeight(int delta) {
+        int base = effectivePreviewHeight();
+        int maxH = Math.min(MAX_WIN_H, Math.max(MIN_WIN_H, this.height - 12));
+        ClientSettings.plannerHeight = Math.clamp(base + delta, MIN_WIN_H, maxH);
+        if (ClientSettings.plannerWidth <= 0) {
+            ClientSettings.plannerWidth = Math.clamp(effectivePreviewWidth(), MIN_WIN_W, Math.max(MIN_WIN_W, this.width - 12));
+        }
+        ClientSettings.save();
+    }
+
+    private int drawStepperRow(GuiGraphics g, int x, int y, int w, String label, String valueText,
+                               Runnable onMinus, Runnable onPlus, @Nullable String tooltip,
+                               int mouseX, int mouseY, boolean inBody) {
+        int labelW = Math.min(82, Math.max(58, w / 4));
+        g.drawString(font, LunyiPlannerPalette.ellipsize(font, label, labelW - 4),
+                x, y + 4, LunyiPlannerPalette.textSecondary(), false);
+        int bx = x + labelW;
+        int availW = Math.max(80, w - labelW);
+        int stepBtnW = 24;
+        boolean minusHov = inBody && LunyiPlannerPalette.inRect(mouseX, mouseY, bx, y, stepBtnW, 17);
+        LunyiPlannerPalette.drawSoftButton(g, font, bx, y, stepBtnW, 17, "−", minusHov, false, true);
+        bodyAreas.add(new ClickArea(bx, y, stepBtnW, 17, onMinus, tooltip));
+
+        int plusX = bx + availW - stepBtnW;
+        boolean plusHov = inBody && LunyiPlannerPalette.inRect(mouseX, mouseY, plusX, y, stepBtnW, 17);
+        LunyiPlannerPalette.drawSoftButton(g, font, plusX, y, stepBtnW, 17, "+", plusHov, false, true);
+        bodyAreas.add(new ClickArea(plusX, y, stepBtnW, 17, onPlus, tooltip));
+
+        int midX = bx + stepBtnW + 4;
+        int midW = Math.max(30, plusX - midX - 4);
+        LunyiPlannerPalette.drawRoundedCardF(g, midX, y, midW, 17.0F, 5.0F,
+                LunyiPlannerPalette.wellBg(), LunyiPlannerPalette.borderMain());
+        String shown = LunyiPlannerPalette.ellipsize(font, valueText, midW - 8);
+        g.drawString(font, shown, midX + (midW - font.width(shown)) / 2, y + 5,
+                LunyiPlannerPalette.textPrimary(), false);
+        return y + 23;
     }
 
     private void drawSectionCard(GuiGraphics g, int x, int y, int w, int h, String title) {
