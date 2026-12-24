@@ -96,12 +96,16 @@ public final class LunyiAmountScreen extends Screen {
     @Override
     protected void init() {
         resizer.init(this.width, this.height);
+        if (LunyiPlannerPalette.isGlass() && ClientSettings.plannerWidth == 0 && ClientSettings.plannerHeight == 0) {
+            // 液态玻璃极简数量页去掉了右侧规划选项，自动收窄为精致居中单栏比例
+            resizer.applySize(Math.min(resizer.width(), 384), Math.min(resizer.height(), 284), false);
+        }
         String prev = exprInput != null ? exprInput.getValue() : rawExpr;
         exprInput = new EditBox(this.font, 0, 0, 120, 16, Component.literal("下单数量"));
         exprInput.setBordered(false);
         exprInput.setMaxLength(256);
-        exprInput.setTextColor(LunyiPlannerPalette.TEXT_PRIMARY);
-        exprInput.setTextColorUneditable(LunyiPlannerPalette.TEXT_MUTED);
+        exprInput.setTextColor(LunyiPlannerPalette.textPrimary());
+        exprInput.setTextColorUneditable(LunyiPlannerPalette.textMuted());
         exprInput.setValue(prev);
         exprInput.setResponder(text -> {
             this.rawExpr = text;
@@ -114,6 +118,13 @@ public final class LunyiAmountScreen extends Screen {
         if (!metadataLoaded) {
             requestMetadata();
         }
+    }
+
+    private void openSettings() {
+        if (minecraft == null) return;
+        minecraft.setScreen(new LunyiPlannerSettingsScreen(this, () -> {
+            this.metadataLoaded = false;
+        }));
     }
 
     private void requestMetadata() {
@@ -165,7 +176,12 @@ public final class LunyiAmountScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         LunyiPlannerPalette.resetRenderState();
-        g.fill(0, 0, this.width, this.height, LunyiPlannerPalette.BACKDROP_DIM);
+        boolean glass = LunyiPlannerPalette.isGlass();
+        if (exprInput != null) {
+            exprInput.setTextColor(LunyiPlannerPalette.textPrimary());
+            exprInput.setTextColorUneditable(LunyiPlannerPalette.textMuted());
+        }
+        g.fill(0, 0, this.width, this.height, LunyiPlannerPalette.backdropDim());
 
         clickAreas.clear();
         headerClickAreas.clear();
@@ -192,11 +208,12 @@ public final class LunyiAmountScreen extends Screen {
             int tw = Math.min(w - 24, font.width(toastText) + 20);
             int tx = x + (w - tw) / 2;
             int ty = y + h - FOOTER_H - 22;
-            LunyiPlannerPalette.drawRoundedCard(g, tx, ty, tw, 18, 8,
-                    toastError ? 0xFFFEE2E2 : 0xFF1F2937,
-                    toastError ? 0xFFDC3D3D : 0xFFE88422);
+            int tBg = toastError ? (glass ? 0xDD4C1219 : 0xFFFEE2E2) : (glass ? 0xDD0B243B : 0xFF1F2937);
+            int tBd = toastError ? (glass ? 0xCCF87171 : 0xFFDC3D3D) : (glass ? 0xCC38BDF8 : 0xFFE88422);
+            int tTx = toastError ? (glass ? 0xFFFCA5A5 : 0xFFA61B1B) : (glass ? 0xFFE0F2FE : 0xFFFFF8EE);
+            LunyiPlannerPalette.drawRoundedCard(g, tx, ty, tw, 18, 8, tBg, tBd);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, toastText, tw - 12),
-                    tx + 6, ty + 5, toastError ? 0xFFA61B1B : 0xFFFFF8EE, false);
+                    tx + 6, ty + 5, tTx, false);
             g.pose().popPose();
         }
 
@@ -207,13 +224,15 @@ public final class LunyiAmountScreen extends Screen {
     }
 
     private void renderHeader(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
+        boolean glass = LunyiPlannerPalette.isGlass();
         LunyiPlannerPalette.drawDarkHeader(g, x, y, w, HEADER_H);
 
         LunyiPlannerPalette.drawWarmEmblem(g, x + 9, y + 7, 18);
-        g.drawString(font, "轮椅合成规划", x + 32, y + 12, LunyiPlannerPalette.HEADER_TEXT, false);
+        String headerTitle = glass ? "选择合成数量" : "轮椅合成规划";
+        g.drawString(font, headerTitle, x + 32, y + 12, LunyiPlannerPalette.headerText(), false);
 
-        int stepX = x + 32 + font.width("轮椅合成规划") + 8;
-        if (w >= 430) {
+        int stepX = x + 32 + font.width(headerTitle) + 8;
+        if (!glass && w >= 430) {
             LunyiPlannerPalette.drawPill(g, font, stepX, y + 9, "1 选数量 → 2 看规划",
                     0xFF4C3727, 0xFF8C6949, 0xFFFDE6C2);
         }
@@ -224,6 +243,19 @@ public final class LunyiAmountScreen extends Screen {
         headerClickAreas.add(new ClickArea(rx, y + 7, 18, 18, this::closeBackToGame, "关闭 (Esc)"));
 
         int rightBound = rx - 5;
+
+        // 设置入口按钮（可切换暖白 / 液态玻璃·直角 / 原版 AE2 及规划偏好）
+        String setLbl = w >= 330 ? "⚙ 设置" : "⚙";
+        int setW = font.width(setLbl) + 10;
+        int setX = rightBound - setW;
+        if (setX > x + 105) {
+            boolean setHov = LunyiPlannerPalette.inRect(mouseX, mouseY, setX, y + 7, setW, 18);
+            LunyiPlannerPalette.drawHeaderButton(g, font, setX, y + 7, setW, 18, setLbl, setHov, false);
+            headerClickAreas.add(new ClickArea(setX, y + 7, setW, 18, this::openSettings,
+                    "打开规划器设置（切换 UI 风格、执行核心、缺料策略与保留规则）"));
+            rightBound = setX - 5;
+        }
+
         if (PlannerJeiBridge.isAvailable()) {
             boolean jeiMarginOn = ClientSettings.plannerJeiMargins;
             String jLbl = jeiMarginOn ? "JEI 留边" : "宽屏";
@@ -244,7 +276,7 @@ public final class LunyiAmountScreen extends Screen {
 
         int hostW = font.width(hostLabel) + 16;
         int hx = rightBound - hostW;
-        if (hx > stepX + 108) {
+        if (!glass && hx > stepX + 108) {
             LunyiPlannerPalette.drawRoundedCardF(g, hx, y + 9, hostW, 14.0F, 7.0F, 0xFF1F3D2D, 0xFF3E8E63);
             LunyiPlannerPalette.fillCircle(g, hx + 7.0F, y + 16.0F, 2.3F, 0xFF4ADE80);
             g.drawString(font, hostLabel, hx + 12, y + 12, 0xFFD1FAE5, false);
@@ -252,12 +284,15 @@ public final class LunyiAmountScreen extends Screen {
     }
 
     private void renderBody(GuiGraphics g, int x, int y, int w, int h, int mouseX, int mouseY, float partialTick) {
-        g.fill(x + 1, y, x + w - 1, y + h, LunyiPlannerPalette.CANVAS_BG);
+        boolean glass = LunyiPlannerPalette.isGlass();
+        LunyiPlannerPalette.fillRectF(g, x + 1, y, x + w - 1, y + h, LunyiPlannerPalette.canvasBg());
         g.enableScissor(x + 1, y, x + w - 1, y + h);
 
         int pad = 10;
         int innerW = w - pad * 2 - 6;
-        boolean twoCol = innerW >= 380;
+        // 液态玻璃风格去掉右侧规划选项，始终采用清爽单栏布局
+        boolean showOptionsPanel = !glass;
+        boolean twoCol = showOptionsPanel && innerW >= 380;
         int curY = y + pad - scrollY;
 
         QuantityExprParser.ParseResult parsed = QuantityExprParser.parse(getCurrentExpr());
@@ -271,18 +306,18 @@ public final class LunyiAmountScreen extends Screen {
         int leftX = x + pad;
         int rightX = twoCol ? (leftX + leftW + 8) : leftX;
 
-        // 1. 目标物品圆角摘要卡
+        // 1. 目标物品摘要卡
         int targetCardH = 44;
         this.targetCardX = leftX;
         this.targetCardY = curY;
         this.targetCardW = leftW;
         this.targetCardH = targetCardH;
         LunyiPlannerPalette.drawElevatedCardF(g, leftX, curY, leftW, targetCardH, 7.0F,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
         LunyiPlannerPalette.drawRoundedAccentBar(g, leftX + 2.2F, curY + 5.0F, 2.6F, targetCardH - 10.0F,
-                LunyiPlannerPalette.PRIMARY_TOP);
+                glass ? 0xFF38BDF8 : LunyiPlannerPalette.PRIMARY_TOP);
         LunyiPlannerPalette.drawRoundedCardF(g, leftX + 8.0F, curY + 8.0F, 28.0F, 28.0F, 6.0F,
-                0xFFFFF7EB, LunyiPlannerPalette.BORDER_MAIN);
+                glass ? 0x5512263C : 0xFFFFF7EB, LunyiPlannerPalette.borderMain());
         LunyiPlannerPalette.drawKeyIcon(g, targetKey, leftX + 14, curY + 14, 16);
 
         int tx = leftX + 43;
@@ -292,9 +327,10 @@ public final class LunyiAmountScreen extends Screen {
             int bmX = cardRight - 14;
             boolean bmHov = LunyiPlannerPalette.inRect(mouseX, mouseY, bmX, curY + 7, 14, 13);
             LunyiPlannerPalette.drawTintedButton(g, font, bmX, curY + 7, 14, 13, bm ? "★" : "☆", bmHov,
-                    bm ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : 0xFFF5ECE0, 0xFFFDE68A,
-                    bm ? LunyiPlannerPalette.BOOKMARK_GOLD : LunyiPlannerPalette.BORDER_MAIN,
-                    bm ? 0xFFB45309 : LunyiPlannerPalette.TEXT_SECONDARY);
+                    bm ? LunyiPlannerPalette.bookmarkGoldBg() : (glass ? 0x481B314C : 0xFFF5ECE0),
+                    glass ? 0x7736547A : 0xFFFDE68A,
+                    bm ? LunyiPlannerPalette.bookmarkGold() : LunyiPlannerPalette.borderMain(),
+                    bm ? (glass ? 0xFFFDE047 : 0xFFB45309) : LunyiPlannerPalette.textSecondary());
             clickAreas.add(new ClickArea(bmX, curY + 7, 14, 13, () -> {
                 var res = PlannerJeiBridge.toggleBookmark(targetKey);
                 showToast(res == PlannerJeiBridge.ToggleResult.ADDED
@@ -320,31 +356,31 @@ public final class LunyiAmountScreen extends Screen {
         boolean validOk = "OK".equalsIgnoreCase(validationCode);
         if (cardRight - vbW > tx + 46) {
             LunyiPlannerPalette.drawPill(g, font, cardRight - vbW, curY + 7, validBadge,
-                    validOk ? 0xFFD5F5E3 : 0xFFFFDFC7,
-                    validOk ? 0xFF399E6B : 0xFFDC4D12,
-                    validOk ? 0xFF145E39 : 0xFF9C2E06);
+                    validOk ? (glass ? 0x55104B3A : 0xFFD5F5E3) : (glass ? 0x666B2F12 : 0xFFFFDFC7),
+                    validOk ? (glass ? 0xAA34D399 : 0xFF399E6B) : (glass ? 0xCCFB923C : 0xFFDC4D12),
+                    validOk ? LunyiPlannerPalette.positiveText() : (glass ? 0xFFFDBA74 : 0xFF9C2E06));
             cardRight -= vbW + 4;
         }
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, itemName, Math.max(30, cardRight - tx)),
-                tx, curY + 9, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                tx, curY + 9, LunyiPlannerPalette.textPrimary(), false);
 
         String stockTxt = infiniteStock ? "库存 ∞" : ("库存 " + QuantityExprParser.formatCompact(currentStock));
         String maxTxt = !metadataLoaded ? "可造量计算中…"
                 : (unlimitedCraftable ? "最大可造 ∞" : ("最大可造 " + QuantityExprParser.formatCompact(maxCraftable)));
         String metaLine = stockTxt + " · " + maxTxt + (yieldPerCraft > 1 ? (" · 单次×" + yieldPerCraft) : "");
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, metaLine, leftW - 50),
-                tx, curY + 26, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                tx, curY + 26, LunyiPlannerPalette.textSecondary(), false);
 
         int leftY = curY + targetCardH + 8;
 
         // 2. 无上限数量 / 算式输入主卡
         int inputCardH = 82;
         LunyiPlannerPalette.drawElevatedCard(g, leftX, leftY, leftW, inputCardH, 7,
-                LunyiPlannerPalette.CARD_BG,
-                parsed.ok() ? LunyiPlannerPalette.BORDER_MAIN : 0xFFDC3D3D);
+                LunyiPlannerPalette.cardBg(),
+                parsed.ok() ? LunyiPlannerPalette.borderMain() : (glass ? 0xCCF87171 : 0xFFDC3D3D));
 
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, "目标数量（支持算式与科学计数如 1e12 / 1e100）", leftW - 20),
-                leftX + 10, leftY + 8, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                leftX + 10, leftY + 8, LunyiPlannerPalette.textSecondary(), false);
 
         int rowY = leftY + 22;
         int modeW = 42;
@@ -359,11 +395,12 @@ public final class LunyiAmountScreen extends Screen {
         int boxX = leftX + 10 + modeW + 4;
         int boxW = Math.max(50, leftW - 20 - modeW - resetW - maxW - 12);
         if (exprInput.isFocused()) {
-            LunyiPlannerPalette.fillRoundedRectF(g, boxX - 1.3F, rowY - 1.3F, boxW + 2.6F, 24.6F, 7.0F, 0x30D97706);
+            LunyiPlannerPalette.fillRoundedRectF(g, boxX - 1.3F, rowY - 1.3F, boxW + 2.6F, 24.6F, 7.0F,
+                    glass ? 0x3338BDF8 : 0x30D97706);
         }
         LunyiPlannerPalette.drawRoundedCardF(g, boxX, rowY, boxW, 22.0F, 6.0F,
-                LunyiPlannerPalette.CARD_SOFT_BG,
-                exprInput.isFocused() ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_OUTER);
+                LunyiPlannerPalette.cardSoftBg(),
+                exprInput.isFocused() ? LunyiPlannerPalette.borderFocus() : LunyiPlannerPalette.borderOuter());
         exprInput.setX(boxX + 6);
         exprInput.setY(rowY + 7);
         exprInput.setWidth(Math.max(28, boxW - 12));
@@ -398,11 +435,11 @@ public final class LunyiAmountScreen extends Screen {
             setExprValue("1");
         }, "重置为 1"));
 
-        // 实时解析结果读数胶囊
+        // 实时解析结果读数栏
         int resY = leftY + 51;
         LunyiPlannerPalette.drawRoundedCard(g, leftX + 10, resY, leftW - 20, 23, 5,
-                parsed.ok() ? 0xFFFFF4E0 : 0xFFFFF5F5,
-                parsed.ok() ? 0xFFD68D33 : 0xFFDC3D3D);
+                parsed.ok() ? (glass ? 0x55103452 : 0xFFFFF4E0) : (glass ? 0x664C1219 : 0xFFFFF5F5),
+                parsed.ok() ? (glass ? 0xAA38BDF8 : 0xFFD68D33) : (glass ? 0xCCF87171 : 0xFFDC3D3D));
         if (parsed.ok()) {
             boolean isFluid = targetKey instanceof AEFluidKey;
             String qtyStr = QuantityExprParser.formatFull(netCraft);
@@ -410,12 +447,12 @@ public final class LunyiAmountScreen extends Screen {
             String leftTxt = prefix + qtyStr;
             String stackTxt = QuantityExprParser.formatStacks(netCraft, isFluid);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, leftTxt, leftW - 36 - font.width(stackTxt)),
-                    leftX + 16, resY + 7, LunyiPlannerPalette.ACTIVE_SOFT_TEXT, false);
+                    leftX + 16, resY + 7, LunyiPlannerPalette.activeSoftText(), false);
             g.drawString(font, stackTxt, leftX + leftW - 16 - font.width(stackTxt), resY + 7,
-                    LunyiPlannerPalette.TEXT_SECONDARY, false);
+                    LunyiPlannerPalette.textSecondary(), false);
         } else {
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, parsed.errorMessage(), leftW - 32),
-                    leftX + 16, resY + 7, 0xFFA61B1B, false);
+                    leftX + 16, resY + 7, LunyiPlannerPalette.negativeText(), false);
         }
 
         leftY += inputCardH + 8;
@@ -423,11 +460,11 @@ public final class LunyiAmountScreen extends Screen {
         // 3. 双页签快捷键盘
         int keypadH = 74;
         LunyiPlannerPalette.drawElevatedCard(g, leftX, leftY, leftW, keypadH, 7,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
 
         int tabBgW = Math.min(leftW - 20, 148);
         LunyiPlannerPalette.drawRoundedCard(g, leftX + 10, leftY + 8, tabBgW, 18, 6,
-                LunyiPlannerPalette.WELL_BG, LunyiPlannerPalette.BORDER_MAIN);
+                LunyiPlannerPalette.wellBg(), LunyiPlannerPalette.borderMain());
         String[][] kTabs = {{"step", "步进增减"}, {"huge", "常用 / 大数"}};
         int kx = leftX + 12;
         int kw1 = (tabBgW - 6) / 2;
@@ -487,81 +524,86 @@ public final class LunyiAmountScreen extends Screen {
         }
         leftY += keypadH;
 
-        // 4. 右侧：规划选项
-        int rightY = twoCol ? curY : (leftY + 8);
-        int optCardH = Math.max(twoCol ? (leftY - curY) : 156, 156);
-        LunyiPlannerPalette.drawElevatedCardF(g, rightX, rightY, rightW, optCardH, 7.0F,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.drawString(font, "规划选项", rightX + 10, rightY + 9, LunyiPlannerPalette.TEXT_PRIMARY, false);
-        LunyiPlannerPalette.drawHairlineH(g, rightX + 10.0F, rightY + 22.0F, rightX + rightW - 10.0F, LunyiPlannerPalette.BORDER_SOFT);
+        // 4. 右侧：规划选项（仅暖白风格保留；液态玻璃风格已移除并统一收纳至「⚙ 设置」页面）
+        int bottomContentY = leftY;
+        if (showOptionsPanel) {
+            int rightY = twoCol ? curY : (leftY + 8);
+            int optCardH = Math.max(twoCol ? (leftY - curY) : 156, 156);
+            LunyiPlannerPalette.drawElevatedCardF(g, rightX, rightY, rightW, optCardH, 7.0F,
+                    LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
+            g.drawString(font, "规划选项", rightX + 10, rightY + 9, LunyiPlannerPalette.textPrimary(), false);
+            LunyiPlannerPalette.drawHairlineH(g, rightX + 10.0F, rightY + 22.0F, rightX + rightW - 10.0F, LunyiPlannerPalette.borderSoft());
 
-        int oy = rightY + 28;
-        g.drawString(font, "执行核心偏好", rightX + 10, oy, LunyiPlannerPalette.TEXT_SECONDARY, false);
-        oy += 12;
-        String[][] engines = {{"auto", "自动"}, {"astral", "星渊"}, {"wheelchair", "轮椅"}, {"vanilla", "原版"}};
-        int ew = (rightW - 20 - 9) / 4;
-        for (int i = 0; i < engines.length; i++) {
-            int ex = rightX + 10 + i * (ew + 3);
-            boolean act = engines[i][0].equals(ClientSettings.plannerEnginePref);
-            boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, ex, oy, ew, 17);
-            LunyiPlannerPalette.drawSoftButton(g, font, ex, oy, ew, 17, engines[i][1], hov, act, true);
-            String eid = engines[i][0];
-            clickAreas.add(new ClickArea(ex, oy, ew, 17, () -> {
-                ClientSettings.plannerEnginePref = eid;
+            int oy = rightY + 28;
+            g.drawString(font, "执行核心偏好", rightX + 10, oy, LunyiPlannerPalette.textSecondary(), false);
+            oy += 12;
+            String[][] engines = {{"auto", "自动"}, {"astral", "星渊"}, {"wheelchair", "轮椅"}, {"vanilla", "原版"}};
+            int ew = (rightW - 20 - 9) / 4;
+            for (int i = 0; i < engines.length; i++) {
+                int ex = rightX + 10 + i * (ew + 3);
+                boolean act = engines[i][0].equals(ClientSettings.plannerEnginePref);
+                boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, ex, oy, ew, 17);
+                LunyiPlannerPalette.drawSoftButton(g, font, ex, oy, ew, 17, engines[i][1], hov, act, true);
+                String eid = engines[i][0];
+                clickAreas.add(new ClickArea(ex, oy, ew, 17, () -> {
+                    ClientSettings.plannerEnginePref = eid;
+                    ClientSettings.save();
+                }, null));
+            }
+            oy += 24;
+
+            g.drawString(font, "缺料时处理方式", rightX + 10, oy, LunyiPlannerPalette.textSecondary(), false);
+            oy += 12;
+            int mw = (rightW - 24) / 2;
+            boolean mReport = !"craft_less".equals(ClientSettings.plannerMissingStrategy);
+            boolean hRep = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 10, oy, mw, 17);
+            boolean hLess = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 14 + mw, oy, mw, 17);
+            LunyiPlannerPalette.drawSoftButton(g, font, rightX + 10, oy, mw, 17, "标红缺料", hRep, mReport, true);
+            LunyiPlannerPalette.drawSoftButton(g, font, rightX + 14 + mw, oy, mw, 17, "自动降额", hLess, !mReport, true);
+            clickAreas.add(new ClickArea(rightX + 10, oy, mw, 17, () -> {
+                ClientSettings.plannerMissingStrategy = "report";
                 ClientSettings.save();
-            }, null));
-        }
-        oy += 24;
-
-        g.drawString(font, "缺料时处理方式", rightX + 10, oy, LunyiPlannerPalette.TEXT_SECONDARY, false);
-        oy += 12;
-        int mw = (rightW - 24) / 2;
-        boolean mReport = !"craft_less".equals(ClientSettings.plannerMissingStrategy);
-        boolean hRep = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 10, oy, mw, 17);
-        boolean hLess = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 14 + mw, oy, mw, 17);
-        LunyiPlannerPalette.drawSoftButton(g, font, rightX + 10, oy, mw, 17, "标红缺料", hRep, mReport, true);
-        LunyiPlannerPalette.drawSoftButton(g, font, rightX + 14 + mw, oy, mw, 17, "自动降额", hLess, !mReport, true);
-        clickAreas.add(new ClickArea(rightX + 10, oy, mw, 17, () -> {
-            ClientSettings.plannerMissingStrategy = "report";
-            ClientSettings.save();
-        }, "材料不足时标红提示并支持一键加 JEI 书签"));
-        clickAreas.add(new ClickArea(rightX + 14 + mw, oy, mw, 17, () -> {
-            ClientSettings.plannerMissingStrategy = "craft_less";
-            ClientSettings.save();
-        }, "材料不足时自动按最大可造数量降额"));
-        oy += 24;
-
-        g.drawString(font, "基础原料安全保留", rightX + 10, oy, LunyiPlannerPalette.TEXT_SECONDARY, false);
-        oy += 12;
-        String[][] resModes = {{"none", "无"}, {"fixed", "1组"}, {"percent", "10%"}, {"global", "全局"}};
-        int rw = (rightW - 20 - 9) / 4;
-        for (int i = 0; i < resModes.length; i++) {
-            int rx = rightX + 10 + i * (rw + 3);
-            boolean act = resModes[i][0].equals(ClientSettings.plannerReserveMode);
-            boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, rx, oy, rw, 17);
-            LunyiPlannerPalette.drawSoftButton(g, font, rx, oy, rw, 17, resModes[i][1], hov, act, true);
-            String rid = resModes[i][0];
-            String rTip = "global".equals(rid)
-                    ? ("仅保留已标记的全局保护原料（当前 " + ClientSettings.plannerGlobalReserves.size() + " 项）")
-                    : null;
-            clickAreas.add(new ClickArea(rx, oy, rw, 17, () -> {
-                ClientSettings.plannerReserveMode = rid;
+            }, "材料不足时标红提示并支持一键加 JEI 书签"));
+            clickAreas.add(new ClickArea(rightX + 14 + mw, oy, mw, 17, () -> {
+                ClientSettings.plannerMissingStrategy = "craft_less";
                 ClientSettings.save();
-                requestMetadata();
-            }, rTip));
+            }, "材料不足时自动按最大可造数量降额"));
+            oy += 24;
+
+            g.drawString(font, "基础原料安全保留", rightX + 10, oy, LunyiPlannerPalette.textSecondary(), false);
+            oy += 12;
+            String[][] resModes = {{"none", "无"}, {"fixed", "1组"}, {"percent", "10%"}, {"global", "全局"}};
+            int rw = (rightW - 20 - 9) / 4;
+            for (int i = 0; i < resModes.length; i++) {
+                int rx = rightX + 10 + i * (rw + 3);
+                boolean act = resModes[i][0].equals(ClientSettings.plannerReserveMode);
+                boolean hov = LunyiPlannerPalette.inRect(mouseX, mouseY, rx, oy, rw, 17);
+                LunyiPlannerPalette.drawSoftButton(g, font, rx, oy, rw, 17, resModes[i][1], hov, act, true);
+                String rid = resModes[i][0];
+                String rTip = "global".equals(rid)
+                        ? ("仅保留已标记的全局保护原料（当前 " + ClientSettings.plannerGlobalReserves.size() + " 项）")
+                        : null;
+                clickAreas.add(new ClickArea(rx, oy, rw, 17, () -> {
+                    ClientSettings.plannerReserveMode = rid;
+                    ClientSettings.save();
+                    requestMetadata();
+                }, rTip));
+            }
+            oy += 25;
+
+            boolean autoHov = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 10, oy, rightW - 20, 16);
+            LunyiPlannerPalette.drawCheckbox(g, rightX + 10, oy + 1, ClientSettings.plannerAutoStart, autoHov);
+            g.drawString(font, LunyiPlannerPalette.ellipsize(font, "材料齐全时直接下单", rightW - 34),
+                    rightX + 26, oy + 3, LunyiPlannerPalette.textPrimary(), false);
+            clickAreas.add(new ClickArea(rightX + 10, oy, rightW - 20, 16, () -> {
+                ClientSettings.plannerAutoStart = !ClientSettings.plannerAutoStart;
+                ClientSettings.save();
+            }, "勾选后，材料齐全时点击下一步直接开始合成"));
+
+            bottomContentY = Math.max(leftY, rightY + optCardH);
         }
-        oy += 25;
 
-        boolean autoHov = LunyiPlannerPalette.inRect(mouseX, mouseY, rightX + 10, oy, rightW - 20, 16);
-        LunyiPlannerPalette.drawCheckbox(g, rightX + 10, oy + 1, ClientSettings.plannerAutoStart, autoHov);
-        g.drawString(font, LunyiPlannerPalette.ellipsize(font, "材料齐全时直接下单", rightW - 34),
-                rightX + 26, oy + 3, LunyiPlannerPalette.TEXT_PRIMARY, false);
-        clickAreas.add(new ClickArea(rightX + 10, oy, rightW - 20, 16, () -> {
-            ClientSettings.plannerAutoStart = !ClientSettings.plannerAutoStart;
-            ClientSettings.save();
-        }, "勾选后，材料齐全时点击下一步直接开始合成"));
-
-        int bottomY = Math.max(leftY, rightY + optCardH) + pad;
+        int bottomY = bottomContentY + pad;
         contentHeight = (bottomY + scrollY) - y;
         scrollY = Math.clamp(scrollY, 0, Math.max(0, contentHeight - h));
 
@@ -570,11 +612,17 @@ public final class LunyiAmountScreen extends Screen {
     }
 
     private void renderFooter(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
+        boolean glass = LunyiPlannerPalette.isGlass();
         float bw = LunyiPlannerPalette.borderWidth();
-        LunyiPlannerPalette.fillRoundedGradientF(g, x + bw, y, w - bw * 2.0F, FOOTER_H - bw, 7.0F,
-                0xFFFFFCF7, LunyiPlannerPalette.FOOTER_BG);
-        LunyiPlannerPalette.fillRectF(g, x + bw, y, x + w - bw, y + 7.0F, 0xFFFFFCF7);
-        LunyiPlannerPalette.drawHairlineH(g, x + bw, y, x + w - bw, LunyiPlannerPalette.BORDER_MAIN);
+        if (glass) {
+            LunyiPlannerPalette.fillGradientF(g, x + bw, y, x + w - bw, y + FOOTER_H - bw,
+                    LunyiPlannerPalette.footerBg(), LunyiPlannerPalette.lerpColor(LunyiPlannerPalette.footerBg(), 0xFF040A14, 0.22F));
+        } else {
+            LunyiPlannerPalette.fillRoundedGradientF(g, x + bw, y, w - bw * 2.0F, FOOTER_H - bw, 7.0F,
+                    0xFFFFFCF7, LunyiPlannerPalette.FOOTER_BG);
+            LunyiPlannerPalette.fillRectF(g, x + bw, y, x + w - bw, y + 7.0F, 0xFFFFFCF7);
+        }
+        LunyiPlannerPalette.drawHairlineH(g, x + bw, y, x + w - bw, LunyiPlannerPalette.borderMain());
 
         int backW = 64;
         boolean backHov = LunyiPlannerPalette.inRect(mouseX, mouseY, x + 10, y + 6, backW, 22);

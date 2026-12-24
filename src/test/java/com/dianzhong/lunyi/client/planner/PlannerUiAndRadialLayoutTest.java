@@ -226,4 +226,32 @@ class PlannerUiAndRadialLayoutTest {
             }
         }
     }
+
+    @Test
+    void plannerUiStyleSwitchesCleanlyBetweenWarmGlassAndVanilla() {
+        String oldStyle = ClientSettings.plannerUiStyle;
+        boolean oldUse = ClientSettings.useLunyiPlannerUi;
+        try {
+            ClientSettings.plannerUiStyle = ClientSettings.PLANNER_STYLE_WARM;
+            ClientSettings.useLunyiPlannerUi = true;
+            assertTrue(ClientSettings.isLunyiPlannerEnabled());
+            assertFalse(ClientSettings.isLiquidGlassStyle());
+            assertEquals(7.0F, LunyiPlannerPalette.effectiveRadius(7.0F), 0.001F);
+
+            ClientSettings.plannerUiStyle = ClientSettings.PLANNER_STYLE_GLASS;
+            assertTrue(ClientSettings.isLunyiPlannerEnabled());
+            assertTrue(ClientSettings.isLiquidGlassStyle());
+            assertEquals(0.0F, LunyiPlannerPalette.effectiveRadius(7.0F), 0.001F);
+            assertNotEquals(LunyiPlannerPalette.ST_CRAFT.cardBg(),
+                    LunyiPlannerPalette.forStatus(com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus.CRAFT).cardBg());
+
+            ClientSettings.plannerUiStyle = ClientSettings.PLANNER_STYLE_VANILLA;
+            ClientSettings.useLunyiPlannerUi = false;
+            assertFalse(ClientSettings.isLunyiPlannerEnabled());
+            assertFalse(ClientSettings.isLiquidGlassStyle());
+        } finally {
+            ClientSettings.plannerUiStyle = oldStyle;
+            ClientSettings.useLunyiPlannerUi = oldUse;
+        }
+    }
 }

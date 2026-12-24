@@ -144,6 +144,7 @@ public class GoldenScepterItem extends PickaxeItem {
     private static final String TAG_CREATION_ENTITIES = "entities";
     private static final String TAG_CREATION_ENTITY_ENTRIES = "entity_entries";
     private static final String TAG_CREATION_ENTITY_NBT = "nbt";
+    private static final String TAG_CREATION_ENTITY_COUNT = "count";
     private static final String TAG_CREATION_EFFECT = "effect_id";
     private static final String TAG_CREATION_EFFECT_LVL = "effect_lvl";
     private static final String TAG_CREATION_EFFECT_DUR = "effect_dur";
@@ -175,6 +176,13 @@ public class GoldenScepterItem extends PickaxeItem {
     public static final int INFINITE_EFFECT_DURATION_SEC = -1;
     public static final int MAX_MULTI_SELECT = 64;
     public static final int MAX_ENTITY_NBT_LENGTH = 16384;
+    public static final int MIN_SUMMON_COUNT = 1;
+    public static final int MAX_SUMMON_COUNT = 256;
+    public static final int MAX_TOTAL_SUMMON_PER_CAST = 512;
+
+    public static int clampSummonCount(int count) {
+        return Math.max(MIN_SUMMON_COUNT, Math.min(MAX_SUMMON_COUNT, count));
+    }
     /** 破坏权能选区长宽（X / Z）上限，高度（Y）不限。 */
     public static final int MAX_DESTRUCTION_SPAN_XZ = 1024;
     /** 时间权能选区上限：长 16 × 高 5 × 宽 16，默认 2048 倍加速。 */
@@ -196,14 +204,19 @@ public class GoldenScepterItem extends PickaxeItem {
             "SleepingX", "SleepingY", "SleepingZ", "Leash", "leash", "Brain"
     );
 
-    public record SummonEntry(String entityId, String nbtSnbt) {
+    public record SummonEntry(String entityId, String nbtSnbt, int count) {
         public SummonEntry {
             entityId = (entityId == null) ? "" : entityId.trim();
             nbtSnbt = normalizeEntityNbt(nbtSnbt);
+            count = clampSummonCount(count);
+        }
+
+        public SummonEntry(String entityId, String nbtSnbt) {
+            this(entityId, nbtSnbt, MIN_SUMMON_COUNT);
         }
 
         public SummonEntry(String entityId) {
-            this(entityId, "");
+            this(entityId, "", MIN_SUMMON_COUNT);
         }
 
         public boolean hasNbt() {
@@ -215,7 +228,11 @@ public class GoldenScepterItem extends PickaxeItem {
         }
 
         public SummonEntry withNbt(String nextNbt) {
-            return new SummonEntry(entityId, nextNbt);
+            return new SummonEntry(entityId, nextNbt, count);
+        }
+
+        public SummonEntry withCount(int nextCount) {
+            return new SummonEntry(entityId, nbtSnbt, clampSummonCount(nextCount));
         }
 
         public static String normalizeEntityNbt(@Nullable String raw) {
@@ -1269,8 +1286,9 @@ public class GoldenScepterItem extends PickaxeItem {
                 CompoundTag item = list.getCompound(i);
                 String eid = item.getString(TAG_CREATION_ENTITY);
                 String nbt = item.getString(TAG_CREATION_ENTITY_NBT);
+                int cnt = item.contains(TAG_CREATION_ENTITY_COUNT) ? item.getInt(TAG_CREATION_ENTITY_COUNT) : MIN_SUMMON_COUNT;
                 if (!eid.isEmpty()) {
-                    entities.add(new SummonEntry(eid, nbt));
+                    entities.add(new SummonEntry(eid, nbt, cnt));
                 }
             }
         } else if (tag.contains(TAG_CREATION_ENTITIES, Tag.TAG_LIST)) {
@@ -1336,6 +1354,9 @@ public class GoldenScepterItem extends PickaxeItem {
                 et.putString(TAG_CREATION_ENTITY, entry.entityId());
                 if (entry.hasNbt()) {
                     et.putString(TAG_CREATION_ENTITY_NBT, entry.nbtSnbt());
+                }
+                if (entry.count() > MIN_SUMMON_COUNT) {
+                    et.putInt(TAG_CREATION_ENTITY_COUNT, entry.count());
                 }
                 entityEntryList.add(et);
                 entityList.add(StringTag.valueOf(entry.entityId()));
@@ -1862,9 +1883,13 @@ public class GoldenScepterItem extends PickaxeItem {
         Component lastDesc = null;
         String invalidNbtEntity = null;
 
-        int total = targets.size();
-        for (int i = 0; i < total; i++) {
-            SummonEntry entry = targets.get(i);
+        int totalPlanned = 0;
+        for (SummonEntry entry : targets) {
+            totalPlanned = Math.min(MAX_TOTAL_SUMMON_PER_CAST, totalPlanned + entry.count());
+        }
+        int spawnIdx = 0;
+        for (SummonEntry entry : targets) {
+            if (spawnedCount >= MAX_TOTAL_SUMMON_PER_CAST) break;
             ResourceLocation id = ResourceLocation.tryParse(entry.entityId());
             var optType = (id != null) ? BuiltInRegistries.ENTITY_TYPE.getOptional(id) : java.util.Optional.<EntityType<?>>empty();
             if (optType.isEmpty()) continue;
@@ -1880,24 +1905,31 @@ public class GoldenScepterItem extends PickaxeItem {
                 }
             }
 
-            double offsetX = 0.0D;
-            double offsetZ = 0.0D;
-            if (total > 1) {
-                double angle = (Math.PI * 2.0D * i) / total;
-                double spread = Math.min(1.8D, 0.45D + 0.08D * total);
-                offsetX = Math.cos(angle) * spread;
-                offsetZ = Math.sin(angle) * spread;
+            int copies = entry.count();
+            for (int c = 0; c < copies && spawnedCount < MAX_TOTAL_SUMMON_PER_CAST; c++) {
+                double offsetX = 0.0D;
+                double offsetZ = 0.0D;
+                if (totalPlanned > 1) {
+                    // 黄金角费马螺旋排布：无论 2 只还是上百只都能平滑均匀散开，避免重叠卡死
+                    double angle = spawnIdx * 2.399963229728653D;
+                    double spread = totalPlanned <= 8
+                            ? Math.min(1.6D, 0.45D + 0.12D * totalPlanned)
+                            : Math.min(4.8D, 0.42D * Math.sqrt(spawnIdx + 1));
+                    offsetX = Math.cos(angle) * spread;
+                    offsetZ = Math.sin(angle) * spread;
+                }
+                spawnIdx++;
+                double x = spawnPos.getX() + 0.5D + offsetX;
+                double y = spawnPos.getY();
+                double z = spawnPos.getZ() + 0.5D + offsetZ;
+
+                Entity entity = createConfiguredSummonEntity(level, type, id, spawnPos, x, y, z, yRot, customTag);
+                if (entity == null) break;
+
+                level.addFreshEntityWithPassengers(entity);
+                spawnedCount++;
+                lastDesc = entity.getDisplayName();
             }
-            double x = spawnPos.getX() + 0.5D + offsetX;
-            double y = spawnPos.getY();
-            double z = spawnPos.getZ() + 0.5D + offsetZ;
-
-            Entity entity = createConfiguredSummonEntity(level, type, id, spawnPos, x, y, z, yRot, customTag);
-            if (entity == null) continue;
-
-            level.addFreshEntityWithPassengers(entity);
-            spawnedCount++;
-            lastDesc = entity.getDisplayName();
         }
 
         if (spawnedCount == 0) {
@@ -2704,6 +2736,9 @@ public class GoldenScepterItem extends PickaxeItem {
             if (!cs.summonEntries().isEmpty()) {
                 SummonEntry first = cs.summonEntries().get(0);
                 String firstText = first.hasNbt() ? first.entityId() + " [NBT]" : first.entityId();
+                if (first.count() > 1) {
+                    firstText = firstText + " ×" + first.count();
+                }
                 String summary = cs.summonEntries().size() == 1
                         ? firstText
                         : firstText + " +" + (cs.summonEntries().size() - 1);

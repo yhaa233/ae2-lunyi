@@ -258,7 +258,11 @@ public final class ScepterCreationRadialScreen extends Screen {
             case LIFE -> {
                 var list = settings.summonEntries();
                 if (list.isEmpty()) yield Component.translatable("gui.ae2_lunyi.scepter.right_click_cfg");
-                if (list.size() == 1) yield trimText(EntityNbtCatalog.resolveEntryDisplayName(list.get(0)), 8);
+                if (list.size() == 1) {
+                    var only = list.get(0);
+                    String name = EntityNbtCatalog.resolveEntryDisplayName(only);
+                    yield trimText(only.count() > 1 ? (name + "×" + only.count()) : name, 9);
+                }
                 yield Component.translatable("gui.ae2_lunyi.scepter.selected_count_short", list.size());
             }
             case MAGIC -> {
@@ -310,6 +314,7 @@ public final class ScepterCreationRadialScreen extends Screen {
                 if (list.size() == 1) {
                     var only = list.get(0);
                     String label = EntityNbtCatalog.resolveEntryDisplayName(only);
+                    if (only.count() > 1) label = label + " ×" + only.count();
                     String idInfo = only.hasNbt() ? only.entityId() + " · NBT" : only.entityId();
                     yield Component.translatable("gui.ae2_lunyi.scepter.life_summary", label, idInfo);
                 }

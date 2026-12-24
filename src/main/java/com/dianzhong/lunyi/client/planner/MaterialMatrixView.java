@@ -54,10 +54,12 @@ public final class MaterialMatrixView {
         cardAreas.clear();
         inlineBtnAreas.clear();
 
+        boolean glass = LunyiPlannerPalette.isGlass();
         // 顶部筛选栏
-        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + BAR_H, 0xFFF8F1E7, LunyiPlannerPalette.SUBBAR_BG);
+        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + BAR_H,
+                glass ? LunyiPlannerPalette.subbarBg() : 0xFFF8F1E7, LunyiPlannerPalette.subbarBg());
         LunyiPlannerPalette.drawHairlineH(g, x, y + BAR_H - LunyiPlannerPalette.hairlineWidth(),
-                x + w, LunyiPlannerPalette.BORDER_MAIN);
+                x + w, LunyiPlannerPalette.borderMain());
 
         List<TreeNode> items = filteredNodes();
 
@@ -81,7 +83,8 @@ public final class MaterialMatrixView {
             if (bmx > x + 92) {
                 boolean bmHov = LunyiPlannerPalette.inRect(mouseX, mouseY, bmx, y + 4, bmw, 16);
                 LunyiPlannerPalette.drawTintedButton(g, font, bmx, y + 4, bmw, 16, bmLbl, bmHov,
-                        LunyiPlannerPalette.BOOKMARK_GOLD_BG, 0xFFFDE68A, LunyiPlannerPalette.BOOKMARK_GOLD, 0xFF8C3F05);
+                        LunyiPlannerPalette.bookmarkGoldBg(), glass ? 0x887A5610 : 0xFFFDE68A,
+                        LunyiPlannerPalette.bookmarkGold(), glass ? 0xFFFDE047 : 0xFF8C3F05);
                 List<AEKey> filteredKeys = new ArrayList<>(items.size());
                 for (TreeNode n : items) filteredKeys.add(n.key());
                 barAreas.add(new Area(bmx, y + 4, bmw, 16, () -> {
@@ -121,13 +124,13 @@ public final class MaterialMatrixView {
         // 网格视口
         int vpY = y + BAR_H;
         int vpH = Math.max(20, h - BAR_H);
-        g.fill(x, vpY, x + w, vpY + vpH, LunyiPlannerPalette.CANVAS_BG);
+        LunyiPlannerPalette.fillRectF(g, x, vpY, x + w, vpY + vpH, LunyiPlannerPalette.canvasBg());
 
         g.enableScissor(x, vpY, x + w, vpY + vpH);
         if (items.isEmpty()) {
             String empty = "当前筛选条件下没有匹配的物料";
             g.drawString(font, empty, x + (w - font.width(empty)) / 2, vpY + vpH / 2 - 4,
-                    LunyiPlannerPalette.TEXT_MUTED, false);
+                    LunyiPlannerPalette.textMuted(), false);
             contentHeight = 0;
         } else {
             int cols = w >= 540 ? 4 : (w >= 370 ? 3 : (w >= 230 ? 2 : 1));
@@ -152,15 +155,17 @@ public final class MaterialMatrixView {
                 boolean sel = n.nodeId() == selectedNodeId;
                 boolean inVp = mouseY >= vpY && mouseY < vpY + vpH && mouseX >= x && mouseX < x + w;
                 boolean hover = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, cx, cy, cardW, cardH);
-                int bd = (sel || hover) ? LunyiPlannerPalette.BORDER_FOCUS : st.border();
+                int bd = (sel || hover) ? LunyiPlannerPalette.borderFocus() : st.border();
                 if (sel) {
-                    LunyiPlannerPalette.fillRoundedRectF(g, cx - 1.8F, cy - 1.8F, cardW + 3.6F, cardH + 3.6F, 7.6F, 0x36D97706);
+                    LunyiPlannerPalette.fillRoundedRectF(g, cx - 1.8F, cy - 1.8F, cardW + 3.6F, cardH + 3.6F, 7.6F,
+                            glass ? 0x3638BDF8 : 0x36D97706);
                 }
                 LunyiPlannerPalette.drawElevatedCardF(g, cx, cy, cardW, cardH, 6.5F, st.cardBg(), bd);
-                // 左侧平滑圆角状态强调条
+                // 左侧状态强调条
                 LunyiPlannerPalette.drawRoundedAccentBar(g, cx + 2.2F, cy + 4.5F, 2.6F, cardH - 9.0F, st.accent());
 
-                LunyiPlannerPalette.drawRoundedCardF(g, cx + 7.0F, cy + 12.0F, 20.0F, 20.0F, 5.0F, 0xFFFFFCF7, 0xFFD9C3A8);
+                LunyiPlannerPalette.drawRoundedCardF(g, cx + 7.0F, cy + 12.0F, 20.0F, 20.0F, 5.0F,
+                        glass ? 0x48102236 : 0xFFFFFCF7, glass ? 0x667CC0EA : 0xFFD9C3A8);
                 LunyiPlannerPalette.drawKeyIcon(g, n.key(), cx + 9, cy + 14, 16);
 
                 int tx = cx + 29;
@@ -172,10 +177,10 @@ public final class MaterialMatrixView {
                     int starY = cy + 4;
                     boolean starHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, starX, starY, 13, 12);
                     LunyiPlannerPalette.drawRoundedCard(g, starX, starY, 13, 12, 3,
-                            bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : (starHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0),
-                            bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : (starHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN));
+                            bookmarked ? LunyiPlannerPalette.bookmarkGoldBg() : (starHov ? LunyiPlannerPalette.hoverSoftBg() : (glass ? 0x481B314C : 0xFFF5ECE0)),
+                            bookmarked ? LunyiPlannerPalette.bookmarkGold() : (starHov ? LunyiPlannerPalette.borderFocus() : LunyiPlannerPalette.borderMain()));
                     g.drawString(font, bookmarked ? "★" : "☆", starX + 3, starY + 2,
-                            bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_MUTED, false);
+                            bookmarked ? (glass ? 0xFFFDE047 : 0xFFB45309) : LunyiPlannerPalette.textMuted(), false);
                     inlineBtnAreas.add(new Area(starX, starY, 13, 12, () -> toggleBookmark(n.key()), n,
                             bookmarked ? "点击从 JEI 书签移出" : "点击加入 JEI 书签 (A)"));
                     actionRight = starX - 2;
@@ -185,9 +190,9 @@ public final class MaterialMatrixView {
                         int recY = cy + 4;
                         boolean recHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, recX, recY, 13, 12);
                         LunyiPlannerPalette.drawRoundedCard(g, recX, recY, 13, 12, 3,
-                                recHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0,
-                                recHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN);
-                        g.drawString(font, "R", recX + 4, recY + 2, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                                recHov ? LunyiPlannerPalette.hoverSoftBg() : (glass ? 0x481B314C : 0xFFF5ECE0),
+                                recHov ? LunyiPlannerPalette.borderFocus() : LunyiPlannerPalette.borderMain());
+                        g.drawString(font, "R", recX + 4, recY + 2, LunyiPlannerPalette.textPrimary(), false);
                         inlineBtnAreas.add(new Area(recX, recY, 13, 12, () -> showRecipe(n.key()), n,
                                 "查看 JEI 合成配方 (R)"));
                         actionRight = recX - 2;
@@ -196,7 +201,7 @@ public final class MaterialMatrixView {
 
                 int titleW = Math.max(20, actionRight - tx - 2);
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.key().getDisplayName().getString(), titleW),
-                        tx, cy + 5, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                        tx, cy + 5, LunyiPlannerPalette.textPrimary(), false);
 
                 int tw = cardW - 35;
                 String badge = n.status().displayName();
@@ -207,7 +212,7 @@ public final class MaterialMatrixView {
                 String prov = n.providerLabel();
                 if (tw - bw - 6 > 24) {
                     g.drawString(font, LunyiPlannerPalette.ellipsize(font, prov, tw - bw - 6),
-                            tx + bw + 4, cy + 18, LunyiPlannerPalette.TEXT_MUTED, false);
+                            tx + bw + 4, cy + 18, LunyiPlannerPalette.textMuted(), false);
                 }
 
                 String needStr = "需 " + QuantityExprParser.formatCompact(n.totalNeed());
@@ -215,7 +220,7 @@ public final class MaterialMatrixView {
                         : n.status() == NodeStatus.INFINITE ? "∞ 直供"
                         : n.toCraft().signum() > 0 ? ("造 " + QuantityExprParser.formatCompact(n.toCraft()))
                         : ("取 " + QuantityExprParser.formatCompact(n.fromStock()));
-                g.drawString(font, needStr, tx, cy + 31, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                g.drawString(font, needStr, tx, cy + 31, LunyiPlannerPalette.textSecondary(), false);
                 g.drawString(font, actStr, cx + cardW - font.width(actStr) - 5, cy + 31, st.text(), false);
 
                 float stockF = 0.0F;

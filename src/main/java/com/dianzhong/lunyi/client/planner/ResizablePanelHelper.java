@@ -211,7 +211,8 @@ public final class ResizablePanelHelper {
     public void drawCornerGrip(GuiGraphics g, int mouseX, int mouseY) {
         boolean hoverCorner = LunyiPlannerPalette.inRect(mouseX, mouseY,
                 right() - CORNER_SIZE, bottom() - CORNER_SIZE, CORNER_SIZE + 2, CORNER_SIZE + 2);
-        int cCol = (hoverCorner || isResizing()) ? LunyiPlannerPalette.BORDER_FOCUS : 0xFF9F8466;
+        int cCol = (hoverCorner || isResizing()) ? LunyiPlannerPalette.borderFocus()
+                : (LunyiPlannerPalette.isGlass() ? 0x998ECDF8 : 0xFF9F8466);
         LunyiPlannerPalette.drawCornerGrip(g, right() - 3.0F, bottom() - 3.0F, cCol);
     }
 }

@@ -44,8 +44,18 @@ public final class ClientSettings {
     // -----------------------------------------------------------------------
     // 轮椅规划器 UI 尺寸与偏好设置
     // -----------------------------------------------------------------------
-    /** 是否启用轮椅暖白双页面规划器界面。 */
+    public static final String PLANNER_STYLE_WARM = "warm";
+    public static final String PLANNER_STYLE_GLASS = "glass";
+    public static final String PLANNER_STYLE_VANILLA = "vanilla";
+
+    /** 是否启用轮椅规划器界面（兼容旧配置，非原版风格时为 true）。 */
     public static boolean useLunyiPlannerUi = true;
+    /** 规划器界面风格：warm（暖白圆角）/ glass（液态玻璃·直角极简）/ vanilla（原版 AE2）。 */
+    public static String plannerUiStyle = PLANNER_STYLE_WARM;
+    /** 液态玻璃风格透明度：clear（通透）/ balanced（标准）/ frosted（磨砂）。 */
+    public static String plannerGlassOpacity = "balanced";
+    /** 是否在合成树底部显示状态图例栏（暖白默认开启，液态玻璃默认隐藏以保持极简）。 */
+    public static boolean plannerShowTreeLegend = true;
     /** 规划器窗口偏好宽度（逻辑像素；0 表示按屏幕舒适尺寸自动适配）。 */
     public static int plannerWidth = 0;
     /** 规划器窗口偏好高度（逻辑像素；0 表示按屏幕舒适尺寸自动适配）。 */
@@ -159,6 +169,18 @@ public final class ClientSettings {
             if (object.has("veinMineKey")) veinMineKey = object.get("veinMineKey").getAsInt();
             if (object.has("veinMineSize")) veinMineSize = clampVeinMineSize(object.get("veinMineSize").getAsInt());
             if (object.has("useLunyiPlannerUi")) useLunyiPlannerUi = object.get("useLunyiPlannerUi").getAsBoolean();
+            if (object.has("plannerUiStyle")) {
+                plannerUiStyle = sanitizePlannerUiStyle(object.get("plannerUiStyle").getAsString());
+                useLunyiPlannerUi = !PLANNER_STYLE_VANILLA.equals(plannerUiStyle);
+            } else {
+                plannerUiStyle = useLunyiPlannerUi ? PLANNER_STYLE_WARM : PLANNER_STYLE_VANILLA;
+            }
+            if (object.has("plannerGlassOpacity")) {
+                plannerGlassOpacity = sanitizeGlassOpacity(object.get("plannerGlassOpacity").getAsString());
+            }
+            if (object.has("plannerShowTreeLegend")) {
+                plannerShowTreeLegend = object.get("plannerShowTreeLegend").getAsBoolean();
+            }
             if (object.has("plannerWidth")) {
                 int w = object.get("plannerWidth").getAsInt();
                 plannerWidth = w <= 0 ? 0 : Math.max(320, Math.min(1600, w));
@@ -219,7 +241,10 @@ public final class ClientSettings {
             object.addProperty("scepterModeKey", scepterModeKey);
             object.addProperty("veinMineKey", veinMineKey);
             object.addProperty("veinMineSize", clampVeinMineSize(veinMineSize));
-            object.addProperty("useLunyiPlannerUi", useLunyiPlannerUi);
+            object.addProperty("useLunyiPlannerUi", isLunyiPlannerEnabled());
+            object.addProperty("plannerUiStyle", sanitizePlannerUiStyle(plannerUiStyle));
+            object.addProperty("plannerGlassOpacity", sanitizeGlassOpacity(plannerGlassOpacity));
+            object.addProperty("plannerShowTreeLegend", plannerShowTreeLegend);
             object.addProperty("plannerWidth", plannerWidth);
             object.addProperty("plannerHeight", plannerHeight);
             object.addProperty("plannerCompactTree", plannerCompactTree);
@@ -319,6 +344,71 @@ public final class ClientSettings {
         } else {
             plannerGlobalReserves.put(itemId, Math.max(1L, defaultAmount));
         }
+        save();
+    }
+
+    public static String sanitizePlannerUiStyle(String style) {
+        if (PLANNER_STYLE_GLASS.equals(style)) return PLANNER_STYLE_GLASS;
+        if (PLANNER_STYLE_VANILLA.equals(style)) return PLANNER_STYLE_VANILLA;
+        return PLANNER_STYLE_WARM;
+    }
+
+    public static String sanitizeGlassOpacity(String opacity) {
+        if ("clear".equals(opacity) || "frosted".equals(opacity)) return opacity;
+        return "balanced";
+    }
+
+    public static boolean isLunyiPlannerEnabled() {
+        if (!useLunyiPlannerUi) return false;
+        return !PLANNER_STYLE_VANILLA.equals(sanitizePlannerUiStyle(plannerUiStyle));
+    }
+
+    public static boolean isLiquidGlassStyle() {
+        return isLunyiPlannerEnabled() && PLANNER_STYLE_GLASS.equals(sanitizePlannerUiStyle(plannerUiStyle));
+    }
+
+    public static void setPlannerUiStyle(String style) {
+        plannerUiStyle = sanitizePlannerUiStyle(style);
+        useLunyiPlannerUi = !PLANNER_STYLE_VANILLA.equals(plannerUiStyle);
+        save();
+    }
+
+    public static void cyclePlannerUiStyle() {
+        String cur = isLunyiPlannerEnabled() ? sanitizePlannerUiStyle(plannerUiStyle) : PLANNER_STYLE_VANILLA;
+        String next = switch (cur) {
+            case PLANNER_STYLE_WARM -> PLANNER_STYLE_GLASS;
+            case PLANNER_STYLE_GLASS -> PLANNER_STYLE_VANILLA;
+            default -> PLANNER_STYLE_WARM;
+        };
+        setPlannerUiStyle(next);
+    }
+
+    public static String plannerUiStyleLabel() {
+        String cur = isLunyiPlannerEnabled() ? sanitizePlannerUiStyle(plannerUiStyle) : PLANNER_STYLE_VANILLA;
+        return switch (cur) {
+            case PLANNER_STYLE_GLASS -> "液态玻璃 · 直角";
+            case PLANNER_STYLE_VANILLA -> "原版 AE2 界面";
+            default -> "暖白圆角界面";
+        };
+    }
+
+    public static void resetPlannerDefaults() {
+        plannerUiStyle = PLANNER_STYLE_WARM;
+        useLunyiPlannerUi = true;
+        plannerGlassOpacity = "balanced";
+        plannerShowTreeLegend = true;
+        plannerWidth = 0;
+        plannerHeight = 0;
+        plannerCompactTree = false;
+        plannerJeiMargins = true;
+        plannerTreeLayout = "topdown";
+        plannerTreeHideMode = "non_missing_lines";
+        plannerDefaultSubTab = "tree";
+        plannerEnginePref = "auto";
+        plannerMissingStrategy = "report";
+        plannerReserveMode = "none";
+        plannerSolveCycles = true;
+        plannerAutoStart = false;
         save();
     }
 }

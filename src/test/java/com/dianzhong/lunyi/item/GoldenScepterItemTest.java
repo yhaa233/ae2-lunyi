@@ -623,4 +623,33 @@ class GoldenScepterItemTest {
         com.dianzhong.lunyi.network.ScepterTimeStatusPayload.STREAM_CODEC.encode(b5, status);
         assertEquals(status, com.dianzhong.lunyi.network.ScepterTimeStatusPayload.STREAM_CODEC.decode(b5));
     }
+
+    @Test
+    void summonEntryCountClampsPersistsAndRoundTripsThroughPayload() {
+        GoldenScepterItem item = com.dianzhong.lunyi.registry.ModItems.GOLDEN_SCEPTER.get();
+        ItemStack stack = item.getDefaultInstance();
+
+        var e1 = new GoldenScepterItem.SummonEntry("minecraft:zombie", "{NoAI:1b}", 16);
+        var e2 = new GoldenScepterItem.SummonEntry("minecraft:boat", "", 999);
+        var e3 = new GoldenScepterItem.SummonEntry("minecraft:cow", "", 0);
+        assertEquals(16, e1.count());
+        assertEquals(GoldenScepterItem.MAX_SUMMON_COUNT, e2.count());
+        assertEquals(GoldenScepterItem.MIN_SUMMON_COUNT, e3.count());
+        assertEquals(32, e1.withCount(32).count());
+        assertEquals("{NoAI:1b}", e1.withCount(32).nbtSnbt());
+
+        var cs = GoldenScepterItem.CreationSettings.DEFAULT.withSummonEntries(java.util.List.of(e1, e2, e3));
+        GoldenScepterItem.writeCreationSettings(stack, cs);
+        var loaded = GoldenScepterItem.readCreationSettings(stack);
+        assertEquals(cs, loaded);
+        assertEquals(16, loaded.summonEntries().get(0).count());
+        assertEquals(GoldenScepterItem.MAX_SUMMON_COUNT, loaded.summonEntries().get(1).count());
+        assertEquals(1, loaded.summonEntries().get(2).count());
+
+        var buf = Unpooled.buffer();
+        com.dianzhong.lunyi.network.ScepterCreationConfigPayload.STREAM_CODEC.encode(
+                buf, com.dianzhong.lunyi.network.ScepterCreationConfigPayload.of(false, cs));
+        var decoded = com.dianzhong.lunyi.network.ScepterCreationConfigPayload.STREAM_CODEC.decode(buf);
+        assertEquals(cs, decoded.toSettings());
+    }
 }

@@ -20,12 +20,16 @@ public final class LunyiPlannerClientHooks {
 
     private LunyiPlannerClientHooks() {}
 
-    public static void openAmountScreen(AEKey targetKey, @Nullable HugeCount initialAmount, @Nullable Screen returnScreen) {
+    public static LunyiAmountScreen createAmountScreen(AEKey targetKey, @Nullable HugeCount initialAmount, @Nullable Screen returnScreen) {
         lastRawExpr = initialAmount != null && initialAmount.signum() > 0
                 ? QuantityExprParser.formatFull(initialAmount).replace(",", "")
                 : "1";
         lastTerminalScreen = returnScreen;
-        Minecraft.getInstance().setScreen(new LunyiAmountScreen(targetKey, lastRawExpr, returnScreen));
+        return new LunyiAmountScreen(targetKey, lastRawExpr, returnScreen);
+    }
+
+    public static void openAmountScreen(AEKey targetKey, @Nullable HugeCount initialAmount, @Nullable Screen returnScreen) {
+        Minecraft.getInstance().setScreen(createAmountScreen(targetKey, initialAmount, returnScreen));
     }
 
     public static void onMaxCraftableReply(MaxCraftableReplyPayload payload) {

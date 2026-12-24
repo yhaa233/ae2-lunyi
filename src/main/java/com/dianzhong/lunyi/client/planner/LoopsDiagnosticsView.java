@@ -49,7 +49,8 @@ public final class LoopsDiagnosticsView {
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
         rowClicks.clear();
         actionBtns.clear();
-        g.fill(x, y, x + w, y + h, LunyiPlannerPalette.CANVAS_BG);
+        boolean glass = LunyiPlannerPalette.isGlass();
+        LunyiPlannerPalette.fillRectF(g, x, y, x + w, y + h, LunyiPlannerPalette.canvasBg());
 
         List<TreeNode> errors = new ArrayList<>();
         List<TreeNode> missing = new ArrayList<>();
@@ -69,21 +70,26 @@ public final class LoopsDiagnosticsView {
         int issueCount = errors.size() + missing.size();
         int card1H = issueCount == 0 ? 48 : (28 + issueCount * 32 + 6);
         LunyiPlannerPalette.drawElevatedCardF(g, x + pad, curY, innerW, card1H, 6.5F,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F, issueCount > 0 ? 0xFFD92D20 : 0xFF228B57);
-        g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8, issueCount > 0 ? 0xFFA61B1B : 0xFF145E39, false);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
+        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F,
+                issueCount > 0 ? (glass ? 0xFFFB7185 : 0xFFD92D20) : (glass ? 0xFF34D399 : 0xFF228B57));
+        g.drawString(font, "样板校验与缺料排查", x + pad + 17, curY + 8,
+                issueCount > 0 ? LunyiPlannerPalette.negativeText() : LunyiPlannerPalette.positiveText(), false);
         String issueBadge = issueCount > 0 ? (issueCount + " 项") : "全部正常";
         int badgeW = font.width(issueBadge) + 10;
         int badgeX = x + pad + innerW - badgeW - 8;
         LunyiPlannerPalette.drawPill(g, font, badgeX, curY + 6,
-                issueBadge, issueCount > 0 ? 0xFFFCD8D8 : 0xFFD5F5E3,
-                issueCount > 0 ? 0xFFDC3D3D : 0xFF399E6B, issueCount > 0 ? 0xFFA61B1B : 0xFF145E39);
+                issueBadge,
+                issueCount > 0 ? (glass ? 0x666E1A26 : 0xFFFCD8D8) : (glass ? 0x55104B3A : 0xFFD5F5E3),
+                issueCount > 0 ? (glass ? 0xCCF87171 : 0xFFDC3D3D) : (glass ? 0xAA34D399 : 0xFF399E6B),
+                issueCount > 0 ? LunyiPlannerPalette.negativeText() : LunyiPlannerPalette.positiveText());
 
         int ry = curY + 25;
         if (issueCount == 0) {
-            LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 18, 0xFFF4FCF7, 0xFF399E6B);
+            LunyiPlannerPalette.drawCard(g, x + pad + 8, ry, innerW - 16, 18,
+                    glass ? 0x550D2C25 : 0xFFF4FCF7, glass ? 0xAA34D399 : 0xFF399E6B);
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, "所有样板均已通过核验，且所需材料或无限元件全部充足。", innerW - 28),
-                    x + pad + 14, ry + 5, 0xFF145E39, false);
+                    x + pad + 14, ry + 5, LunyiPlannerPalette.positiveText(), false);
         } else {
             for (TreeNode err : errors) {
                 renderIssueRow(g, font, x + pad + 8, ry, innerW - 16, err, true, inVp, jeiOk, mouseX, mouseY);
@@ -100,26 +106,28 @@ public final class LoopsDiagnosticsView {
         List<CycleSummary> cycles = snapshot.cycles();
         int card2H = cycles.isEmpty() ? 44 : (28 + cycles.size() * 36 + 6);
         LunyiPlannerPalette.drawElevatedCardF(g, x + pad, curY, innerW, card2H, 6.5F,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F, 0xFF9E2B6B);
-        g.drawString(font, "自增殖与循环配方求解", x + pad + 17, curY + 8, 0xFF781F50, false);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
+        LunyiPlannerPalette.fillCircle(g, x + pad + 10.5F, curY + 12.0F, 3.0F, glass ? 0xFFE879F9 : 0xFF9E2B6B);
+        int cycTxt = glass ? 0xFFF0ABFC : 0xFF781F50;
+        g.drawString(font, "自增殖与循环配方求解", x + pad + 17, curY + 8, cycTxt, false);
         String cycBadge = cycles.size() + " 组";
         LunyiPlannerPalette.drawPill(g, font, x + pad + innerW - font.width(cycBadge) - 18, curY + 6,
-                cycBadge, 0xFFF9D8EA, 0xFFA83E78, 0xFF781F50);
+                cycBadge, glass ? 0x55581C6E : 0xFFF9D8EA, glass ? 0xAAE879F9 : 0xFFA83E78, cycTxt);
 
         int cy = curY + 24;
         if (cycles.isEmpty()) {
             g.drawString(font, "本次下单没有涉及需要借种子的循环增殖配方。", x + pad + 12, cy + 4,
-                    LunyiPlannerPalette.TEXT_MUTED, false);
+                    LunyiPlannerPalette.textMuted(), false);
         } else {
             for (CycleSummary c : cycles) {
-                LunyiPlannerPalette.drawCard(g, x + pad + 8, cy, innerW - 16, 32, 0xFFFDF3F8, 0xFFA83E78);
+                LunyiPlannerPalette.drawCard(g, x + pad + 8, cy, innerW - 16, 32,
+                        glass ? 0x602D143B : 0xFFFDF3F8, glass ? 0xAAE879F9 : 0xFFA83E78);
                 String rounds = "执行 " + QuantityExprParser.formatCompact(c.totalRounds()) + " 轮";
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, c.formulaText(), innerW - font.width(rounds) - 34),
-                        x + pad + 14, cy + 5, 0xFF781F50, false);
-                g.drawString(font, rounds, x + pad + innerW - 14 - font.width(rounds), cy + 5, 0xFF781F50, false);
+                        x + pad + 14, cy + 5, cycTxt, false);
+                g.drawString(font, rounds, x + pad + innerW - 14 - font.width(rounds), cy + 5, cycTxt, false);
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, c.seedSourceNote(), innerW - 28),
-                        x + pad + 14, cy + 18, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                        x + pad + 14, cy + 18, LunyiPlannerPalette.textSecondary(), false);
                 cy += 36;
             }
         }
@@ -130,17 +138,17 @@ public final class LoopsDiagnosticsView {
         int rowsBp = bps.isEmpty() ? 1 : (bps.size() + 1) / 2;
         int card3H = 28 + rowsBp * 22 + 8;
         LunyiPlannerPalette.drawElevatedCard(g, x + pad, curY, innerW, card3H, 6,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
-        g.drawString(font, "副产物与多余成品回流", x + pad + 10, curY + 8, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
+        g.drawString(font, "副产物与多余成品回流", x + pad + 10, curY + 8, LunyiPlannerPalette.textPrimary(), false);
         String bpHint = "合成后自动返还 ME";
         if (innerW > 200) {
-            g.drawString(font, bpHint, x + pad + innerW - font.width(bpHint) - 10, curY + 8, LunyiPlannerPalette.TEXT_MUTED, false);
+            g.drawString(font, bpHint, x + pad + innerW - font.width(bpHint) - 10, curY + 8, LunyiPlannerPalette.textMuted(), false);
         }
 
         int by = curY + 24;
         if (bps.isEmpty()) {
             g.drawString(font, "本次下单没有额外副产物或批次余量。", x + pad + 12, by + 4,
-                    LunyiPlannerPalette.TEXT_MUTED, false);
+                    LunyiPlannerPalette.textMuted(), false);
         } else {
             int colW = (innerW - 22) / 2;
             for (int i = 0; i < bps.size(); i++) {
@@ -150,13 +158,13 @@ public final class LoopsDiagnosticsView {
                 int bx = x + pad + 8 + col * (colW + 6);
                 int bRowY = by + row * 22;
                 LunyiPlannerPalette.drawCard(g, bx, bRowY, colW, 18,
-                        bp.isBatchRemainder() ? 0xFFFAF4EB : 0xFFFFF7E8,
-                        bp.isBatchRemainder() ? 0xFFD4BEA4 : 0xFFD68D33);
+                        bp.isBatchRemainder() ? (glass ? 0x5512263C : 0xFFFAF4EB) : (glass ? 0x55103452 : 0xFFFFF7E8),
+                        bp.isBatchRemainder() ? LunyiPlannerPalette.borderMain() : (glass ? 0xAA38BDF8 : 0xFFD68D33));
                 String prefix = bp.isBatchRemainder() ? "余量：" : "副产：";
                 String label = prefix + bp.key().getDisplayName().getString()
                         + " +" + QuantityExprParser.formatCompact(bp.amount());
                 g.drawString(font, LunyiPlannerPalette.ellipsize(font, label, colW - 10),
-                        bx + 5, bRowY + 5, bp.isBatchRemainder() ? LunyiPlannerPalette.TEXT_PRIMARY : 0xFF964206, false);
+                        bx + 5, bRowY + 5, bp.isBatchRemainder() ? LunyiPlannerPalette.textPrimary() : LunyiPlannerPalette.accentText(), false);
             }
         }
         curY += card3H + pad;
@@ -168,11 +176,13 @@ public final class LoopsDiagnosticsView {
 
     private void renderIssueRow(GuiGraphics g, Font font, int rx, int ry, int rw, TreeNode node,
                                 boolean isError, boolean inVp, boolean jeiOk, int mouseX, int mouseY) {
+        boolean glass = LunyiPlannerPalette.isGlass();
         boolean hov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, rx, ry, rw, 28);
-        int bg = isError ? 0xFFFFF5EE : 0xFFFFF5F5;
-        int bd = hov ? LunyiPlannerPalette.BORDER_FOCUS : (isError ? 0xFFDC4D12 : 0xFFDC3D3D);
-        int accent = isError ? 0xFFE0480D : 0xFFD92D20;
-        int txtCol = isError ? 0xFF9C2E06 : 0xFFA61B1B;
+        int bg = isError ? (glass ? 0x6E3B1D0F : 0xFFFFF5EE) : (glass ? 0x723B131B : 0xFFFFF5F5);
+        int bd = hov ? LunyiPlannerPalette.borderFocus()
+                : (isError ? (glass ? 0xCCFB923C : 0xFFDC4D12) : (glass ? 0xCCF87171 : 0xFFDC3D3D));
+        int accent = isError ? (glass ? 0xFFFB923C : 0xFFE0480D) : (glass ? 0xFFFB7185 : 0xFFD92D20);
+        int txtCol = isError ? (glass ? 0xFFFDBA74 : 0xFF9C2E06) : LunyiPlannerPalette.negativeText();
 
         LunyiPlannerPalette.drawRoundedCardF(g, rx, ry, rw, 28.0F, 5.5F, bg, bd);
         LunyiPlannerPalette.drawRoundedAccentBar(g, rx + 2.0F, ry + 3.5F, 2.4F, 21.0F, accent);
@@ -206,10 +216,10 @@ public final class LoopsDiagnosticsView {
             int bmX = rightX - bmW;
             boolean bmHov = inVp && LunyiPlannerPalette.inRect(mouseX, mouseY, bmX, ry + 6, bmW, 16);
             LunyiPlannerPalette.drawTintedButton(g, font, bmX, ry + 6, bmW, 16, bookmarked ? "★" : "☆", bmHov,
-                    bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : 0xFFFFFFFF,
-                    0xFFFDE68A,
-                    bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : LunyiPlannerPalette.BORDER_MAIN,
-                    bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_SECONDARY);
+                    bookmarked ? LunyiPlannerPalette.bookmarkGoldBg() : (glass ? 0x481B314C : 0xFFFFFFFF),
+                    glass ? 0x7736547A : 0xFFFDE68A,
+                    bookmarked ? LunyiPlannerPalette.bookmarkGold() : LunyiPlannerPalette.borderMain(),
+                    bookmarked ? (glass ? 0xFFFDE047 : 0xFFB45309) : LunyiPlannerPalette.textSecondary());
             actionBtns.add(new ActionBtn(bmX, ry + 6, bmW, 16, () -> toggleBookmark(node.key()),
                     bookmarked ? "点击从 JEI 书签移出" : "点击加入 JEI 书签 (A)"));
             rightX = bmX - 5;
@@ -230,7 +240,7 @@ public final class LoopsDiagnosticsView {
                 ? (node.diagnosticNote().isBlank() ? PlannerDiagnostics.humanizeReason(node.validationCode()) : node.diagnosticNote())
                 : ("共需 " + QuantityExprParser.formatFull(node.totalNeed()) + "，现有 " + QuantityExprParser.formatFull(node.fromStock()));
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, sub, textMaxW),
-                textX, ry + 16, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                textX, ry + 16, LunyiPlannerPalette.textSecondary(), false);
 
         rowClicks.add(new RowClick(rx, ry, rw, 28, node));
     }

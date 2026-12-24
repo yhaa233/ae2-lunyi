@@ -90,7 +90,7 @@ public final class WheelchairConfigScreen extends Screen {
         rows.add(new Row(() -> Component.literal("连锁挖掘大小"),
                 this::veinMineSizeText, () -> { }, true));
         rows.add(new Row(() -> Component.literal("轮椅规划器界面"),
-                () -> Component.literal(ClientSettings.useLunyiPlannerUi ? "暖白双页界面" : "原版 AE2 界面"),
+                () -> Component.literal(ClientSettings.plannerUiStyleLabel()),
                 this::togglePlannerUi, true));
 
         rows.add(new Row(() -> Component.literal("普通任务并发上限"),
@@ -113,8 +113,7 @@ public final class WheelchairConfigScreen extends Screen {
     }
 
     private void togglePlannerUi() {
-        ClientSettings.useLunyiPlannerUi = !ClientSettings.useLunyiPlannerUi;
-        ClientSettings.save();
+        ClientSettings.cyclePlannerUiStyle();
     }
 
     private void addToggle(String label, ModConfigSpec.BooleanValue option) {

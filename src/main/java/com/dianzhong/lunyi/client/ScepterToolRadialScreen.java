@@ -323,9 +323,6 @@ public final class ScepterToolRadialScreen extends Screen {
         int cx = centerX();
         int cy = centerY();
         hoveredSector = sectorAt(mouseX, mouseY);
-        if (isDetailSector(hoveredSector)) {
-            activeDetailSector = hoveredSector;
-        }
 
         // 全金色皇室暖暗遮罩与标题
         graphics.fill(0, 0, this.width, this.height, 0x55120B03);

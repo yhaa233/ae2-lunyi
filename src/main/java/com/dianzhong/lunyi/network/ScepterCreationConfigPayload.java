@@ -36,7 +36,8 @@ public record ScepterCreationConfigPayload(
             for (int i = 0; i < entityCount; i++) {
                 String id = ByteBufCodecs.STRING_UTF8.decode(buf);
                 String nbt = ByteBufCodecs.STRING_UTF8.decode(buf);
-                entities.add(new GoldenScepterItem.SummonEntry(id, nbt));
+                int count = GoldenScepterItem.clampSummonCount(ByteBufCodecs.VAR_INT.decode(buf));
+                entities.add(new GoldenScepterItem.SummonEntry(id, nbt, count));
             }
             int effectCount = Math.max(0, Math.min(ByteBufCodecs.VAR_INT.decode(buf), GoldenScepterItem.MAX_MULTI_SELECT));
             List<GoldenScepterItem.EffectEntry> effects = new ArrayList<>(effectCount);
@@ -71,6 +72,7 @@ public record ScepterCreationConfigPayload(
                 var e = entities.get(i);
                 ByteBufCodecs.STRING_UTF8.encode(buf, e.entityId());
                 ByteBufCodecs.STRING_UTF8.encode(buf, e.nbtSnbt());
+                ByteBufCodecs.VAR_INT.encode(buf, GoldenScepterItem.clampSummonCount(e.count()));
             }
             List<GoldenScepterItem.EffectEntry> effects = value.effects == null ? List.of() : value.effects;
             int fCount = Math.min(effects.size(), GoldenScepterItem.MAX_MULTI_SELECT);

@@ -2,6 +2,7 @@ package com.dianzhong.lunyi.client.planner;
 
 import appeng.api.client.AEKeyRendering;
 import appeng.api.stacks.AEKey;
+import com.dianzhong.lunyi.client.ClientSettings;
 import com.dianzhong.lunyi.compat.ae2.planner.CraftTreeSnapshot.NodeStatus;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -84,16 +85,74 @@ public final class LunyiPlannerPalette {
     public static final StatusColors ST_CATALYST = new StatusColors(0xFFB88812, 0xFFFFFCEB, 0xFFFDF0B5, 0xFF7D5904, 0xFFA67809, 0xFFB8860B, false);
     public static final StatusColors ST_ERROR    = new StatusColors(0xFFDC4D12, 0xFFFFF5EE, 0xFFFFDFC7, 0xFF9C2E06, 0xFFD9480F, 0xFFE0480D, true);
 
+    // 液态玻璃 · 直角极简 主题语义色（透亮冷蓝玻璃底 + 清晰霓虹冰晶描边 + 高可读冷白/亮色文字）
+    public static final StatusColors GL_CRAFT    = new StatusColors(0xAA38BDF8, 0x6210283B, 0x55124B6E, 0xFF7DD3FC, 0xCC38BDF8, 0xFF38BDF8, false);
+    public static final StatusColors GL_STOCK    = new StatusColors(0xAA34D399, 0x5E0D2C25, 0x55104B3A, 0xFF6EE7B7, 0xCC34D399, 0xFF34D399, false);
+    public static final StatusColors GL_MISSING  = new StatusColors(0xCCF87171, 0x723B131B, 0x666E1A26, 0xFFFCA5A5, 0xE6F87171, 0xFFFB7185, true);
+    public static final StatusColors GL_INFINITE = new StatusColors(0xAA22D3EE, 0x5E0C2D38, 0x550D4F63, 0xFF67E8F9, 0xCC22D3EE, 0xFF22D3EE, false);
+    public static final StatusColors GL_CYCLE    = new StatusColors(0xAAE879F9, 0x642D143B, 0x55581C6E, 0xFFF0ABFC, 0xCCE879F9, 0xFFE879F9, true);
+    public static final StatusColors GL_CATALYST = new StatusColors(0xAAFACC15, 0x622E260D, 0x555A4910, 0xFFFDE047, 0xCCFACC15, 0xFFFACC15, false);
+    public static final StatusColors GL_ERROR    = new StatusColors(0xCCFB923C, 0x703B1D0F, 0x666B2F12, 0xFFFDBA74, 0xE6FB923C, 0xFFFB923C, true);
+
+    public static boolean isGlass() {
+        return ClientSettings.isLiquidGlassStyle();
+    }
+
+    public static float effectiveRadius(float radius) {
+        return isGlass() ? 0.0F : radius;
+    }
+
+    private static int glassAlphaOffset() {
+        String op = ClientSettings.sanitizeGlassOpacity(ClientSettings.plannerGlassOpacity);
+        return switch (op) {
+            case "clear" -> -28;
+            case "frosted" -> 28;
+            default -> 0;
+        };
+    }
+
+    private static int glassTint(int argb) {
+        int a = ((argb >>> 24) & 0xFF) + glassAlphaOffset();
+        return withAlpha(argb, Math.clamp(a, 42, 245));
+    }
+
+    public static int backdropDim()      { return isGlass() ? 0x54060C16 : BACKDROP_DIM; }
+    public static int canvasBg()         { return isGlass() ? glassTint(0x64091220) : CANVAS_BG; }
+    public static int cardBg()           { return isGlass() ? glassTint(0x76122136) : CARD_BG; }
+    public static int cardSoftBg()       { return isGlass() ? glassTint(0x800D1A2B) : CARD_SOFT_BG; }
+    public static int wellBg()           { return isGlass() ? glassTint(0x780B1626) : WELL_BG; }
+    public static int subbarBg()         { return isGlass() ? glassTint(0x900E1B2D) : SUBBAR_BG; }
+    public static int summaryBg()        { return isGlass() ? glassTint(0x980D192B) : SUMMARY_BG; }
+    public static int footerBg()         { return isGlass() ? glassTint(0xAA0A1422) : FOOTER_BG; }
+    public static int borderOuter()      { return isGlass() ? 0x998DD2FA : BORDER_OUTER; }
+    public static int borderMain()       { return isGlass() ? 0x667CC0EA : BORDER_MAIN; }
+    public static int borderSoft()       { return isGlass() ? 0x3D8ECDF8 : BORDER_SOFT; }
+    public static int borderFocus()      { return isGlass() ? 0xFF38BDF8 : BORDER_FOCUS; }
+    public static int ringGuide()        { return isGlass() ? 0x487DD3FC : RING_GUIDE; }
+    public static int textPrimary()      { return isGlass() ? 0xFFF0F7FF : TEXT_PRIMARY; }
+    public static int textSecondary()    { return isGlass() ? 0xFFBED8F0 : TEXT_SECONDARY; }
+    public static int textMuted()        { return isGlass() ? 0xFF7FA2C4 : TEXT_MUTED; }
+    public static int headerText()       { return isGlass() ? 0xFFF5FAFF : HEADER_TEXT; }
+    public static int activeSoftBg()     { return isGlass() ? 0x66114266 : ACTIVE_SOFT_BG; }
+    public static int activeSoftText()   { return isGlass() ? 0xFF7DD3FC : ACTIVE_SOFT_TEXT; }
+    public static int hoverSoftBg()      { return isGlass() ? 0x7A1B3A5C : HOVER_SOFT_BG; }
+    public static int bookmarkGold()     { return isGlass() ? 0xFFFBBF24 : BOOKMARK_GOLD; }
+    public static int bookmarkGoldBg()   { return isGlass() ? 0x66583E0A : BOOKMARK_GOLD_BG; }
+    public static int positiveText()     { return isGlass() ? 0xFF6EE7B7 : 0xFF145E39; }
+    public static int negativeText()     { return isGlass() ? 0xFFFCA5A5 : 0xFFA61B1B; }
+    public static int accentText()       { return isGlass() ? 0xFF7DD3FC : 0xFF964206; }
+
     public static StatusColors forStatus(NodeStatus status) {
-        if (status == null) return ST_CRAFT;
+        boolean glass = isGlass();
+        if (status == null) return glass ? GL_CRAFT : ST_CRAFT;
         return switch (status) {
-            case CRAFT -> ST_CRAFT;
-            case STOCK -> ST_STOCK;
-            case MISSING -> ST_MISSING;
-            case INFINITE -> ST_INFINITE;
-            case CYCLE -> ST_CYCLE;
-            case CATALYST -> ST_CATALYST;
-            case ERROR -> ST_ERROR;
+            case CRAFT -> glass ? GL_CRAFT : ST_CRAFT;
+            case STOCK -> glass ? GL_STOCK : ST_STOCK;
+            case MISSING -> glass ? GL_MISSING : ST_MISSING;
+            case INFINITE -> glass ? GL_INFINITE : ST_INFINITE;
+            case CYCLE -> glass ? GL_CYCLE : ST_CYCLE;
+            case CATALYST -> glass ? GL_CATALYST : ST_CATALYST;
+            case ERROR -> glass ? GL_ERROR : ST_ERROR;
         };
     }
 
@@ -216,7 +275,7 @@ public final class LunyiPlannerPalette {
                                             float radius, int topArgb, int botArgb) {
         if (w <= 0.0F || h <= 0.0F) return;
         if ((topArgb >>> 24) == 0 && (botArgb >>> 24) == 0) return;
-        float r = Math.min(Math.max(0.0F, radius), Math.min(w * 0.5F, h * 0.5F));
+        float r = Math.min(Math.max(0.0F, effectiveRadius(radius)), Math.min(w * 0.5F, h * 0.5F));
         if (r <= 0.15F) {
             fillGradientF(g, x, y, x + w, y + h, topArgb, botArgb);
             return;
@@ -318,9 +377,17 @@ public final class LunyiPlannerPalette {
     public static void strokeRoundedRectF(GuiGraphics g, float x, float y, float w, float h,
                                           float radius, float strokeW, int argb) {
         if (w <= 0.5F || h <= 0.5F || strokeW <= 0.05F || (argb >>> 24) == 0) return;
-        float r = Math.min(Math.max(0.0F, radius), Math.min(w * 0.5F, h * 0.5F));
+        float r = Math.min(Math.max(0.0F, effectiveRadius(radius)), Math.min(w * 0.5F, h * 0.5F));
+        if (r <= 0.15F) {
+            float sw = Math.min(strokeW, Math.min(w * 0.5F, h * 0.5F));
+            fillRectF(g, x, y, x + w, y + sw, argb);
+            fillRectF(g, x, y + h - sw, x + w, y + h, argb);
+            fillRectF(g, x, y + sw, x + sw, y + h - sw, argb);
+            fillRectF(g, x + w - sw, y + sw, x + w, y + h - sw, argb);
+            return;
+        }
         float px = physicalPixel();
-        int segs = r <= 0.15F ? 1 : Math.clamp((int) Math.ceil(r * 2.2F / Math.max(0.25F, px)), 8, 16);
+        int segs = Math.clamp((int) Math.ceil(r * 2.2F / Math.max(0.25F, px)), 8, 16);
         int count = 4 * (segs + 1);
         float[] ox = new float[count];
         float[] oy = new float[count];
@@ -424,6 +491,17 @@ public final class LunyiPlannerPalette {
 
     public static void drawElevatedCardF(GuiGraphics g, float x, float y, float w, float h, float radius, int bg, int border) {
         if (w <= 2.0F || h <= 2.0F) return;
+        if (isGlass()) {
+            // 液态玻璃直角卡片：轻微冷影 + 通透玻璃底 + 顶部折光微高光 + 锐利直角描边
+            fillRectF(g, x + 1.0F, y + 1.5F, x + w + 1.0F, y + h + 1.5F, 0x24020812);
+            int botBg = lerpColor(bg, 0xFF06101E, 0.18F);
+            fillGradientF(g, x, y, x + w, y + h, bg, botBg);
+            float glossH = Math.min(h * 0.42F, 14.0F);
+            fillGradientF(g, x, y, x + w, y + glossH, 0x1EE0F4FF, 0x00E0F4FF);
+            strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), border);
+            drawHairlineH(g, x + borderWidth(), y + borderWidth(), x + w - borderWidth(), 0x4CE4F6FF);
+            return;
+        }
         // 多层柔和羽化投影
         fillRoundedRectF(g, x - 0.5F, y + 2.2F, w + 1.0F, h + 0.8F, radius + 1.0F, 0x104A2B0E);
         fillRoundedRectF(g, x, y + 1.2F, w, h + 0.4F, radius + 0.4F, 0x1A4A2B0E);
@@ -442,38 +520,50 @@ public final class LunyiPlannerPalette {
     /** 绘制卡片左侧平滑圆角状态强调条。 */
     public static void drawRoundedAccentBar(GuiGraphics g, float x, float y, float w, float h, int argb) {
         if (w <= 0.1F || h <= 1.0F || (argb >>> 24) == 0) return;
-        fillRoundedRectF(g, x, y, w, h, Math.min(w * 0.5F, 1.5F), argb);
+        fillRoundedRectF(g, x, y, w, h, isGlass() ? 0.0F : Math.min(w * 0.5F, 1.5F), argb);
     }
 
     /** 绘制卡片底部微缩三段式进度条（库存绿 / 合成琥珀 / 缺料红）。 */
     public static void drawMiniRatioBar(GuiGraphics g, float x, float y, float w, float h,
                                         float stockFrac, float craftFrac, float missingFrac, int alpha) {
         if (w <= 4.0F || h <= 0.5F) return;
-        float r = h * 0.5F;
-        fillRoundedRectF(g, x, y, w, h, r, withAlpha(0xFFE7DAC9, alpha));
+        float r = isGlass() ? 0.0F : h * 0.5F;
+        int trackBg = isGlass() ? withAlpha(0x3888C0E8, alpha) : withAlpha(0xFFE7DAC9, alpha);
+        fillRoundedRectF(g, x, y, w, h, r, trackBg);
         float s = Math.clamp(stockFrac, 0.0F, 1.0F);
         float c = Math.clamp(craftFrac, 0.0F, Math.max(0.0F, 1.0F - s));
         float m = Math.clamp(missingFrac, 0.0F, Math.max(0.0F, 1.0F - s - c));
         float curX = x;
+        StatusColors stStock = forStatus(NodeStatus.STOCK);
+        StatusColors stCraft = forStatus(NodeStatus.CRAFT);
+        StatusColors stMiss = forStatus(NodeStatus.MISSING);
         if (s > 0.01F) {
             float sw = Math.max(h, w * s);
-            fillRoundedRectF(g, curX, y, Math.min(sw, x + w - curX), h, r, withAlpha(ST_STOCK.accent(), alpha));
+            fillRoundedRectF(g, curX, y, Math.min(sw, x + w - curX), h, r, withAlpha(stStock.accent(), alpha));
             curX += sw;
         }
         if (c > 0.01F && curX < x + w) {
             float cw = Math.max(h, w * c);
-            fillRoundedRectF(g, curX, y, Math.min(cw, x + w - curX), h, r, withAlpha(ST_CRAFT.accent(), alpha));
+            fillRoundedRectF(g, curX, y, Math.min(cw, x + w - curX), h, r, withAlpha(stCraft.accent(), alpha));
             curX += cw;
         }
         if (m > 0.01F && curX < x + w) {
             float mw = Math.min(x + w - curX, Math.max(h, w * m));
-            fillRoundedRectF(g, curX, y, mw, h, r, withAlpha(ST_MISSING.accent(), alpha));
+            fillRoundedRectF(g, curX, y, mw, h, r, withAlpha(stMiss.accent(), alpha));
         }
     }
 
-    /** 绘制深胡桃木渐变顶栏背景（含细腻金线装饰与顶缘高光）。 */
+    /** 绘制深色顶栏背景（暖白为深胡桃木渐变，液态玻璃为冷光透亮直角顶栏）。 */
     public static void drawDarkHeader(GuiGraphics g, int x, int y, int w, int h) {
         float bw = borderWidth();
+        if (isGlass()) {
+            fillGradientF(g, x + bw, y + bw, x + w - bw, y + h, glassTint(0xC20B1728), glassTint(0xB4102238));
+            // 顶部液态玻璃折射亮线与微光带
+            fillGradientF(g, x + bw, y + bw, x + w - bw, y + Math.min(h * 0.55F, 14.0F), 0x26D8F3FF, 0x00D8F3FF);
+            drawHairlineH(g, x + bw, y + bw, x + w - bw, 0x77C8EEFF);
+            drawHairlineH(g, x + bw, y + h - hairlineWidth(), x + w - bw, 0x667CC8F8);
+            return;
+        }
         fillRoundedGradientF(g, x + bw, y + bw, w - bw * 2.0F, h - bw, 7.0F, HEADER_TOP, HEADER_BOTTOM);
         fillRectF(g, x + bw, y + h - 7.0F, x + w - bw, y + h, HEADER_BOTTOM);
         // 顶缘柔和琥珀微光
@@ -483,9 +573,29 @@ public final class LunyiPlannerPalette {
         drawHairlineH(g, x + bw, y + h - hairlineWidth(), x + w - bw, 0xFF1A120C);
     }
 
-    /** 绘制主窗口高对比圆角陶瓷外框（柔和多层扩散投影 + 精细描边 + 温润渐变面板）。 */
+    /** 绘制主窗口外框（暖白圆角陶瓷 / 液态玻璃直角折射壳）。 */
     public static void drawWindowShell(GuiGraphics g, int x, int y, int w, int h, boolean resizing) {
         resetRenderState();
+        if (isGlass()) {
+            // 直角深空投影
+            fillRectF(g, x - 4.0F, y - 1.0F, x + w + 4.0F, y + h + 6.0F, 0x1602060D);
+            fillRectF(g, x - 2.0F, y, x + w + 2.0F, y + h + 3.0F, 0x2402060D);
+            // 液态玻璃透亮渐变主体
+            fillGradientF(g, x, y, x + w, y + h, glassTint(0xB60C1829), glassTint(0xC408111F));
+            // 玻璃折射光泽层（顶部冷白反光 + 底部微青回光）
+            fillGradientF(g, x + 1, y + 1, x + w - 1, y + Math.min(h * 0.30F, 72.0F), 0x1CD8F3FF, 0x00D8F3FF);
+            fillGradientF(g, x + 1, y + h - Math.min(h * 0.18F, 40.0F), x + w - 1, y + h - 1, 0x0038BDF8, 0x1638BDF8);
+            int border = resizing ? 0xFF38BDF8 : 0x999AD8FF;
+            float stroke = Math.max(0.75F, borderWidth() * 1.15F);
+            strokeRoundedRectF(g, x, y, w, h, 0.0F, stroke, border);
+            // 内缘 1px 玻璃高光折射框
+            drawHairlineH(g, x + stroke, y + stroke, x + w - stroke, 0x5EE8F7FF);
+            drawHairlineV(g, x + stroke, y + stroke, y + h - stroke, 0x28D4F0FF);
+            if (resizing) {
+                strokeRoundedRectF(g, x - 1.2F, y - 1.2F, w + 2.4F, h + 2.4F, 0.0F, borderWidth(), 0x8838BDF8);
+            }
+            return;
+        }
         fillRoundedRectF(g, x - 6.0F, y - 2.0F, w + 12.0F, h + 10.0F, 13.0F, 0x10140B04);
         fillRoundedRectF(g, x - 4.0F, y - 1.0F, w + 8.0F, h + 7.0F, 11.0F, 0x1B1F1107);
         fillRoundedRectF(g, x - 2.0F, y, w + 4.0F, h + 3.5F, 9.5F, 0x2628160A);
@@ -499,7 +609,7 @@ public final class LunyiPlannerPalette {
         }
     }
 
-    /** 绘制标准圆角卡片（默认 5px 圆角）。 */
+    /** 绘制标准卡片（暖白 5px 圆角 / 液态玻璃直角）。 */
     public static void drawCard(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
         drawRoundedCardF(g, x, y, w, h, 5.0F, bg, border);
     }
@@ -511,6 +621,34 @@ public final class LunyiPlannerPalette {
     /** 绘制深色顶栏专用高对比按钮。 */
     public static void drawHeaderButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                         String label, boolean hover, boolean active) {
+        if (isGlass()) {
+            int topBg;
+            int botBg;
+            int border;
+            int textColor;
+            if (active) {
+                topBg = hover ? 0xE638BDF8 : 0xCC0EA5E9;
+                botBg = hover ? 0xEB0284C7 : 0xD40369A1;
+                border = 0xCCBAE6FD;
+                textColor = TEXT_WHITE;
+            } else if (hover) {
+                topBg = 0x7A2B4C73;
+                botBg = 0x841D3554;
+                border = 0xBB93D5FF;
+                textColor = TEXT_WHITE;
+            } else {
+                topBg = 0x4C1C324E;
+                botBg = 0x5813243B;
+                border = 0x667CC0EA;
+                textColor = 0xFFE5F2FF;
+            }
+            fillGradientF(g, x, y, x + w, y + h, topBg, botBg);
+            strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), border);
+            drawHairlineH(g, x + borderWidth(), y + borderWidth(), x + w - borderWidth(), active ? 0x66FFFFFF : 0x33D8F3FF);
+            String shown = ellipsize(font, label, Math.max(8, w - 6));
+            g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, textColor, false);
+            return;
+        }
         float r = Math.min(5.0F, h / 3.0F);
         int topBg;
         int botBg;
@@ -541,9 +679,46 @@ public final class LunyiPlannerPalette {
         g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, textColor, false);
     }
 
-    /** 绘制高对比暖白圆角按钮（激活态采用饱满琥珀金白字，清晰区分选中状态）。 */
+    /** 绘制高对比按钮（暖白圆角 / 液态玻璃直角）。 */
     public static void drawSoftButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                       String label, boolean hover, boolean active, boolean enabled) {
+        if (isGlass()) {
+            int topBg;
+            int botBg;
+            int border;
+            int textColor;
+            if (!enabled) {
+                topBg = 0x3A162233;
+                botBg = 0x42101A28;
+                border = 0x38587494;
+                textColor = 0xFF607B98;
+            } else if (active) {
+                topBg = hover ? 0xE638BDF8 : 0xD40EA5E9;
+                botBg = hover ? 0xEB0284C7 : 0xDC0369A1;
+                border = 0xDDBAE6FD;
+                textColor = TEXT_WHITE;
+            } else if (hover) {
+                topBg = 0x78284B72;
+                botBg = 0x841B3654;
+                border = 0xCC93D5FF;
+                textColor = 0xFFF5FAFF;
+            } else {
+                topBg = 0x541B314C;
+                botBg = 0x6213243B;
+                border = 0x667CC0EA;
+                textColor = 0xFFD4E8FA;
+            }
+            fillGradientF(g, x, y, x + w, y + h, topBg, botBg);
+            strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), border);
+            if (enabled) {
+                drawHairlineH(g, x + borderWidth(), y + borderWidth(), x + w - borderWidth(), active ? 0x66FFFFFF : 0x38D8F3FF);
+            }
+            String shown = ellipsize(font, label, Math.max(8, w - 6));
+            int tx = x + (w - font.width(shown)) / 2;
+            int ty = y + (h - font.lineHeight) / 2;
+            g.drawString(font, shown, tx, ty, textColor, false);
+            return;
+        }
         int topBg;
         int botBg;
         int border;
@@ -587,12 +762,12 @@ public final class LunyiPlannerPalette {
     /** 绘制带语义底色的高对比微强调按钮（如缺料书签/危险清除操作）。 */
     public static void drawTintedButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                         String label, boolean hover, int bg, int hoverBg, int border, int textColor) {
-        float r = Math.min(5.0F, h / 3.0F);
+        float r = isGlass() ? 0.0F : Math.min(5.0F, h / 3.0F);
         int fill = hover ? hoverBg : bg;
-        fillRoundedGradientF(g, x, y, w, h, r, fill, lerpColor(fill, 0xFF000000, 0.035F));
+        fillRoundedGradientF(g, x, y, w, h, r, fill, lerpColor(fill, 0xFF000000, isGlass() ? 0.10F : 0.035F));
         strokeRoundedRectF(g, x, y, w, h, r, borderWidth(), border);
         if (w > r * 2.0F + 2.0F) {
-            drawHairlineH(g, x + r, y + borderWidth(), x + w - r, 0x55FFFFFF);
+            drawHairlineH(g, x + r + borderWidth(), y + borderWidth(), x + w - r - borderWidth(), isGlass() ? 0x44E0F4FF : 0x55FFFFFF);
         }
         String shown = ellipsize(font, label, Math.max(8, w - 6));
         int tx = x + (w - font.width(shown)) / 2;
@@ -600,9 +775,26 @@ public final class LunyiPlannerPalette {
         g.drawString(font, shown, tx, ty, textColor, false);
     }
 
-    /** 绘制蜂蜜琥珀金圆角主 CTA 按钮。 */
+    /** 绘制主 CTA 按钮（暖白琥珀金 / 液态玻璃冰蓝直角）。 */
     public static void drawPrimaryButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                                          String label, boolean hover, boolean enabled) {
+        if (isGlass()) {
+            if (!enabled) {
+                fillGradientF(g, x, y, x + w, y + h, 0x48162233, 0x52101A28);
+                strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), 0x48587494);
+                String shown = ellipsize(font, label, Math.max(8, w - 8));
+                g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, 0xFF6B85A1, false);
+                return;
+            }
+            int top = hover ? 0xF038BDF8 : 0xE00EA5E9;
+            int bot = hover ? 0xF20284C7 : 0xE80369A1;
+            fillGradientF(g, x, y, x + w, y + h, top, bot);
+            strokeRoundedRectF(g, x, y, w, h, 0.0F, borderWidth(), hover ? 0xFFE0F2FE : 0xCC7DD3FC);
+            drawHairlineH(g, x + borderWidth(), y + borderWidth(), x + w - borderWidth(), 0x88E0F7FF);
+            String shown = ellipsize(font, label, Math.max(8, w - 8));
+            g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, TEXT_WHITE, false);
+            return;
+        }
         float r = Math.min(6.0F, h / 3.0F);
         if (!enabled) {
             fillRoundedGradientF(g, x, y, w, h, r, DISABLED_BG, 0xFFD9CEC0);
@@ -623,19 +815,32 @@ public final class LunyiPlannerPalette {
         g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - font.lineHeight) / 2, TEXT_WHITE, false);
     }
 
-    /** 绘制全圆角胶囊标签。 */
+    /** 绘制状态标签（暖白全圆角胶囊 / 液态玻璃直角铭牌）。 */
     public static int drawPill(GuiGraphics g, Font font, int x, int y, String text, int bg, int border, int textColor) {
         int tw = font.width(text);
         int w = tw + 10;
         int h = 13;
-        drawRoundedCardF(g, x, y, w, h, 6.5F, bg, border);
+        drawRoundedCardF(g, x, y, w, h, isGlass() ? 0.0F : 6.5F, bg, border);
         g.drawString(font, text, x + 5, y + 2, textColor, false);
         return w;
     }
 
-    /** 绘制暖色高精度矢量圆角复选框开关。 */
+    /** 绘制复选框开关（暖白圆角 / 液态玻璃直角）。 */
     public static void drawCheckbox(GuiGraphics g, int x, int y, boolean checked, boolean hover) {
         float size = 12.0F;
+        if (isGlass()) {
+            int bgTop = checked ? 0xE00EA5E9 : (hover ? 0x7025466B : 0x5215263B);
+            int bgBot = checked ? 0xE80369A1 : (hover ? 0x7C1B3554 : 0x600E1B2C);
+            int border = checked ? 0xCC7DD3FC : (hover ? 0xCC93D5FF : 0x777CC0EA);
+            fillGradientF(g, x, y, x + size, y + size, bgTop, bgBot);
+            strokeRoundedRectF(g, x, y, size, size, 0.0F, borderWidth(), border);
+            if (checked) {
+                float t = Math.max(1.15F, physicalPixel() * 3.0F);
+                drawAntiAliasedSegment(g, x + 3.0F, y + 6.3F, x + 5.2F, y + 8.6F, t, TEXT_WHITE);
+                drawAntiAliasedSegment(g, x + 5.0F, y + 8.6F, x + 9.2F, y + 3.7F, t, TEXT_WHITE);
+            }
+            return;
+        }
         int bgTop = checked ? PRIMARY_TOP : (hover ? 0xFFFFF4E6 : CARD_BG);
         int bgBot = checked ? PRIMARY_BOTTOM : (hover ? HOVER_SOFT_BG : 0xFFFAF3E9);
         int border = checked ? 0xFFA4470C : (hover ? BORDER_FOCUS : BORDER_OUTER);
@@ -648,8 +853,22 @@ public final class LunyiPlannerPalette {
         }
     }
 
-    /** 绘制暖金高精度矢量双输入汇流轮椅规划器徽标。 */
+    /** 绘制轮椅规划器徽标（暖白琥珀圆角 / 液态玻璃冰蓝直角）。 */
     public static void drawWarmEmblem(GuiGraphics g, int x, int y, int size) {
+        if (isGlass()) {
+            fillGradientF(g, x, y, x + size, y + size, 0xCC38BDF8, 0xDD0369A1);
+            strokeRoundedRectF(g, x, y, size, size, 0.0F, borderWidth(), 0xCCBAE6FD);
+            float m = size * 0.5F;
+            float stroke = Math.max(1.1F, physicalPixel() * 2.5F);
+            drawAntiAliasedSegment(g, x + 4.0F, y + 5.0F, x + m - 0.5F, y + 5.0F, stroke, 0xF5FFFFFF);
+            drawAntiAliasedSegment(g, x + 4.0F, y + size - 5.0F, x + m - 0.5F, y + size - 5.0F, stroke, 0xF5FFFFFF);
+            drawAntiAliasedSegment(g, x + m - 0.5F, y + 5.0F, x + m - 0.5F, y + size - 5.0F, stroke, 0xF5FFFFFF);
+            drawAntiAliasedSegment(g, x + m - 0.5F, y + m, x + size - 4.0F, y + m, stroke * 1.15F, 0xFFFFFFFF);
+            fillRectF(g, x + 2.5F, y + 3.5F, x + 5.5F, y + 6.5F, 0xFFE0F2FE);
+            fillRectF(g, x + 2.5F, y + size - 6.5F, x + 5.5F, y + size - 3.5F, 0xFFE0F2FE);
+            fillRectF(g, x + size - 5.8F, y + m - 1.8F, x + size - 2.2F, y + m + 1.8F, 0xFFFFFFFF);
+            return;
+        }
         fillRoundedGradientF(g, x, y, size, size, 5.5F, 0xFFF7B55C, 0xFFC55710);
         strokeRoundedRectF(g, x, y, size, size, 5.5F, borderWidth(), 0xFFFFD494);
         float m = size * 0.5F;
@@ -672,9 +891,12 @@ public final class LunyiPlannerPalette {
         drawAntiAliasedSegment(g, rightX - 1.5F, bottomY, rightX, bottomY - 1.5F, w, argb);
     }
 
-    /** 绘制高精度暖石制图网格 + 细密点阵画布背景。 */
+    /** 绘制制图网格 + 细密点阵画布背景（暖白陶石 / 液态玻璃冷光网格）。 */
     public static void drawDotGrid(GuiGraphics g, int x, int y, int w, int h, float offsetX, float offsetY, int spacing) {
-        fillRectF(g, x, y, x + w, y + h, CANVAS_BG);
+        boolean glass = isGlass();
+        fillRectF(g, x, y, x + w, y + h, canvasBg());
+        int gridLineCol = glass ? 0x1A7DD3FC : CANVAS_GRID_LINE;
+        int dotCol = glass ? 0x3A93D5FF : CANVAS_DOT;
         float step = Math.max(12.0F, spacing);
         float majorStep = step * 4.0F;
         float px = physicalPixel();
@@ -688,12 +910,12 @@ public final class LunyiPlannerPalette {
         float mStartX = x + (((offsetX % majorStep) + majorStep) % majorStep);
         float mStartY = y + (((offsetY % majorStep) + majorStep) % majorStep);
         for (float gx = mStartX; gx < x + w; gx += majorStep) {
-            emitQuad(vc, pose, gx, y, CANVAS_GRID_LINE, gx, y + h, CANVAS_GRID_LINE,
-                    gx + lineW, y + h, CANVAS_GRID_LINE, gx + lineW, y, CANVAS_GRID_LINE);
+            emitQuad(vc, pose, gx, y, gridLineCol, gx, y + h, gridLineCol,
+                    gx + lineW, y + h, gridLineCol, gx + lineW, y, gridLineCol);
         }
         for (float gy = mStartY; gy < y + h; gy += majorStep) {
-            emitQuad(vc, pose, x, gy, CANVAS_GRID_LINE, x, gy + lineW, CANVAS_GRID_LINE,
-                    x + w, gy + lineW, CANVAS_GRID_LINE, x + w, gy, CANVAS_GRID_LINE);
+            emitQuad(vc, pose, x, gy, gridLineCol, x, gy + lineW, gridLineCol,
+                    x + w, gy + lineW, gridLineCol, x + w, gy, gridLineCol);
         }
 
         // 精细亚像素点阵
@@ -703,10 +925,10 @@ public final class LunyiPlannerPalette {
         for (float gx = startX; gx < x + w; gx += step) {
             for (float gy = startY; gy < y + h; gy += step) {
                 emitQuad(vc, pose,
-                        gx - half, gy - half, CANVAS_DOT,
-                        gx - half, gy + half, CANVAS_DOT,
-                        gx + half, gy + half, CANVAS_DOT,
-                        gx + half, gy - half, CANVAS_DOT);
+                        gx - half, gy - half, dotCol,
+                        gx - half, gy + half, dotCol,
+                        gx + half, gy + half, dotCol,
+                        gx + half, gy - half, dotCol);
             }
         }
     }
@@ -752,14 +974,17 @@ public final class LunyiPlannerPalette {
         }
     }
 
-    /** 绘制精细圆角细滚动条。 */
+    /** 绘制精细细滚动条（暖白圆角 / 液态玻璃直角）。 */
     public static void drawScrollbar(GuiGraphics g, int x, int y, int h, int contentHeight, int viewHeight, int scrollY) {
         if (contentHeight <= viewHeight || h <= 8) return;
-        fillRoundedRectF(g, x, y, 3.6F, h, 1.8F, 0xFFE3D4C0);
+        float r = isGlass() ? 0.0F : 1.8F;
+        fillRoundedRectF(g, x, y, 3.6F, h, r, isGlass() ? 0x3A6AA8D8 : 0xFFE3D4C0);
         float thumbH = Math.max(18.0F, (float) h * viewHeight / contentHeight);
         int maxScroll = Math.max(1, contentHeight - viewHeight);
         float thumbY = y + (h - thumbH) * Math.clamp(scrollY, 0, maxScroll) / maxScroll;
-        fillRoundedGradientF(g, x, thumbY, 3.6F, thumbH, 1.8F, 0xFFB89978, 0xFF9C7D5E);
+        fillRoundedGradientF(g, x, thumbY, 3.6F, thumbH, r,
+                isGlass() ? 0xAA7DD3FC : 0xFFB89978,
+                isGlass() ? 0xBB38BDF8 : 0xFF9C7D5E);
     }
 
     /** 安全渲染任意 AEKey 图标（支持物品、流体、Mekanism 化学品与 AppliedFlux FE），隔离光照与矩阵。 */

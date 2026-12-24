@@ -70,20 +70,28 @@ public final class NodeInspectorPanel {
         buttons.clear();
         headerBtns.clear();
 
-        // 左侧多层柔和投影 + 高对比纯白抽屉底 + 精细分隔线
-        LunyiPlannerPalette.fillRectF(g, x - 6.0F, y, x, y + h, 0x1026160A);
-        LunyiPlannerPalette.fillRectF(g, x - 3.5F, y, x, y + h, 0x1A26160A);
-        LunyiPlannerPalette.fillRectF(g, x - 1.5F, y, x, y + h, 0x2626160A);
-        LunyiPlannerPalette.fillRectF(g, x, y, x + w, y + h, LunyiPlannerPalette.CARD_BG);
-        LunyiPlannerPalette.drawHairlineV(g, x, y, y + h, LunyiPlannerPalette.BORDER_OUTER);
+        boolean glass = LunyiPlannerPalette.isGlass();
+        // 左侧投影 + 抽屉底 + 精细分隔线
+        LunyiPlannerPalette.fillRectF(g, x - 6.0F, y, x, y + h, glass ? 0x18020814 : 0x1026160A);
+        LunyiPlannerPalette.fillRectF(g, x - 3.5F, y, x, y + h, glass ? 0x28020814 : 0x1A26160A);
+        LunyiPlannerPalette.fillRectF(g, x - 1.5F, y, x, y + h, glass ? 0x38020814 : 0x2626160A);
+        LunyiPlannerPalette.fillRectF(g, x, y, x + w, y + h, glass ? 0xCC0D1B2E : LunyiPlannerPalette.CARD_BG);
+        LunyiPlannerPalette.drawHairlineV(g, x, y, y + h, LunyiPlannerPalette.borderOuter());
 
-        // 深胡桃木抽屉顶栏
+        // 抽屉顶栏
         int topH = 22;
-        LunyiPlannerPalette.fillGradientF(g, x + LunyiPlannerPalette.hairlineWidth(), y, x + w, y + topH,
-                LunyiPlannerPalette.HEADER_TOP, LunyiPlannerPalette.HEADER_BOTTOM);
-        LunyiPlannerPalette.drawHairlineH(g, x + LunyiPlannerPalette.hairlineWidth(),
-                y + topH - LunyiPlannerPalette.hairlineWidth(), x + w, 0xFF1A120C);
-        g.drawString(font, "节点详情", x + 8, y + 7, LunyiPlannerPalette.HEADER_TEXT, false);
+        if (glass) {
+            LunyiPlannerPalette.fillGradientF(g, x + LunyiPlannerPalette.hairlineWidth(), y, x + w, y + topH,
+                    0xCC0C1C32, 0xCC112640);
+            LunyiPlannerPalette.drawHairlineH(g, x + LunyiPlannerPalette.hairlineWidth(),
+                    y + topH - LunyiPlannerPalette.hairlineWidth(), x + w, 0x667CC8F8);
+        } else {
+            LunyiPlannerPalette.fillGradientF(g, x + LunyiPlannerPalette.hairlineWidth(), y, x + w, y + topH,
+                    LunyiPlannerPalette.HEADER_TOP, LunyiPlannerPalette.HEADER_BOTTOM);
+            LunyiPlannerPalette.drawHairlineH(g, x + LunyiPlannerPalette.hairlineWidth(),
+                    y + topH - LunyiPlannerPalette.hairlineWidth(), x + w, 0xFF1A120C);
+        }
+        g.drawString(font, "节点详情", x + 8, y + 7, LunyiPlannerPalette.headerText(), false);
 
         int cx = x + w - 19;
         boolean hoverClose = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, y + 3, 15, 15);
@@ -105,14 +113,14 @@ public final class NodeInspectorPanel {
         this.iconBoxY = curY;
         this.iconBoxW = iw;
         this.iconBoxH = 34;
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, 26, 26, 0xFFFFF8EE, st.border());
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, 26, 26, glass ? 0x5512263C : 0xFFFFF8EE, st.border());
         LunyiPlannerPalette.drawKeyIcon(g, node.key(), x + pad + 5, curY + 5, 16);
         String dispName = node.key().getDisplayName().getString();
         String itemId = String.valueOf(node.key().getId());
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, dispName, iw - 32),
-                x + pad + 32, curY + 1, LunyiPlannerPalette.TEXT_PRIMARY, false);
+                x + pad + 32, curY + 1, LunyiPlannerPalette.textPrimary(), false);
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, itemId, iw - 32),
-                x + pad + 32, curY + 11, LunyiPlannerPalette.TEXT_MUTED, false);
+                x + pad + 32, curY + 11, LunyiPlannerPalette.textMuted(), false);
         LunyiPlannerPalette.drawPill(g, font, x + pad + 32, curY + 21, node.status().displayName(),
                 st.badgeBg(), st.border(), st.text());
         curY += 38;
@@ -120,40 +128,41 @@ public final class NodeInspectorPanel {
         // 精确数量明细表
         int rows = 3 + (node.missingAmount().signum() > 0 ? 1 : 0) + (node.surplusAmount().signum() > 0 ? 1 : 0);
         int tblH = rows * 13 + 10;
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, tblH, 0xFFF7EFE4, LunyiPlannerPalette.BORDER_MAIN);
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, tblH,
+                glass ? 0x62112238 : 0xFFF7EFE4, LunyiPlannerPalette.borderMain());
         int ty = curY + 5;
         drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "精确总需求",
-                QuantityExprParser.formatFull(node.totalNeed()), LunyiPlannerPalette.TEXT_PRIMARY);
+                QuantityExprParser.formatFull(node.totalNeed()), LunyiPlannerPalette.textPrimary());
         ty += 13;
         drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "从库存提取",
                 node.status() == NodeStatus.INFINITE
-                        ? "∞ 无限直供" : QuantityExprParser.formatFull(node.fromStock()), 0xFF145E39);
+                        ? "∞ 无限直供" : QuantityExprParser.formatFull(node.fromStock()), LunyiPlannerPalette.positiveText());
         ty += 13;
         drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "需要新合成",
-                QuantityExprParser.formatFull(node.toCraft()), 0xFF964206);
+                QuantityExprParser.formatFull(node.toCraft()), LunyiPlannerPalette.accentText());
         ty += 13;
         if (node.missingAmount().signum() > 0) {
             drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "缺少数量",
-                    QuantityExprParser.formatFull(node.missingAmount()), 0xFFA61B1B);
+                    QuantityExprParser.formatFull(node.missingAmount()), LunyiPlannerPalette.negativeText());
             ty += 13;
         }
         if (node.surplusAmount().signum() > 0) {
             drawMetricRow(g, font, x + pad + 6, ty, iw - 12, "多余返还",
-                    "+" + QuantityExprParser.formatFull(node.surplusAmount()), 0xFF8C3F05);
+                    "+" + QuantityExprParser.formatFull(node.surplusAmount()), LunyiPlannerPalette.activeSoftText());
         }
         curY += tblH + 8;
 
         // 样板与说明卡片
         List<String> noteLines = wrapLines(font, node.diagnosticNote(), iw - 12);
         int infoH = 44 + (noteLines.isEmpty() ? 0 : noteLines.size() * 10 + 6);
-        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, infoH, LunyiPlannerPalette.CARD_SOFT_BG, LunyiPlannerPalette.BORDER_MAIN);
+        LunyiPlannerPalette.drawCard(g, x + pad, curY, iw, infoH, LunyiPlannerPalette.cardSoftBg(), LunyiPlannerPalette.borderMain());
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, "方式：" + node.patternSummary(), iw - 12),
-                x + pad + 6, curY + 6, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                x + pad + 6, curY + 6, LunyiPlannerPalette.textSecondary(), false);
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, "来源：" + node.providerLabel(), iw - 12),
-                x + pad + 6, curY + 18, LunyiPlannerPalette.TEXT_SECONDARY, false);
+                x + pad + 6, curY + 18, LunyiPlannerPalette.textSecondary(), false);
         boolean ok = "OK".equalsIgnoreCase(node.validationCode());
         g.drawString(font, "校验：" + PlannerDiagnostics.validationBadge(node.validationCode()),
-                x + pad + 6, curY + 30, ok ? 0xFF145E39 : 0xFF9C2E06, false);
+                x + pad + 6, curY + 30, ok ? LunyiPlannerPalette.positiveText() : (glass ? 0xFFFDBA74 : 0xFF9C2E06), false);
         int ny = curY + 43;
         for (String line : noteLines) {
             g.drawString(font, line, x + pad + 6, ny, st.text(), false);
@@ -162,7 +171,7 @@ public final class NodeInspectorPanel {
         curY += infoH + 8;
 
         // 快捷操作按钮
-        g.drawString(font, "快捷操作", x + pad, curY, LunyiPlannerPalette.TEXT_PRIMARY, false);
+        g.drawString(font, "快捷操作", x + pad, curY, LunyiPlannerPalette.textPrimary(), false);
         curY += 12;
 
         boolean inBody = mouseX >= x + 1 && mouseX < x + w && mouseY >= bodyY && mouseY < y + h;
@@ -172,7 +181,8 @@ public final class NodeInspectorPanel {
             String bmLbl = bookmarked ? "★ 已在 JEI 书签（点击移出）" : "☆ 加入 JEI 书签 (A)";
             if (bookmarked) {
                 LunyiPlannerPalette.drawTintedButton(g, font, x + pad, curY, iw, 18, bmLbl, bmHov,
-                        LunyiPlannerPalette.BOOKMARK_GOLD_BG, 0xFFFDE68A, LunyiPlannerPalette.BOOKMARK_GOLD, 0xFF8C3F05);
+                        LunyiPlannerPalette.bookmarkGoldBg(), glass ? 0x887A5610 : 0xFFFDE68A,
+                        LunyiPlannerPalette.bookmarkGold(), glass ? 0xFFFDE047 : 0xFF8C3F05);
             } else {
                 LunyiPlannerPalette.drawPrimaryButton(g, font, x + pad, curY, iw, 18, bmLbl, bmHov, true);
             }
@@ -234,7 +244,7 @@ public final class NodeInspectorPanel {
     }
 
     private void drawMetricRow(GuiGraphics g, Font font, int x, int y, int w, String label, String val, int valColor) {
-        g.drawString(font, label, x, y, LunyiPlannerPalette.TEXT_SECONDARY, false);
+        g.drawString(font, label, x, y, LunyiPlannerPalette.textSecondary(), false);
         String shown = LunyiPlannerPalette.ellipsize(font, val, Math.max(24, w - font.width(label) - 6));
         g.drawString(font, shown, x + w - font.width(shown), y, valColor, false);
     }

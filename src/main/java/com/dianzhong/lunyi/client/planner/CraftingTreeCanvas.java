@@ -29,6 +29,7 @@ import java.util.function.Consumer;
  */
 public final class CraftingTreeCanvas {
     private static final int TOOLBAR_H = 26;
+    private static final int TOOLBAR_H_GLASS = 22;
     static final int RADIAL_AUTO_NODE_THRESHOLD = 9;
     static final int RADIAL_AUTO_BREADTH_THRESHOLD = 5;
     static final float RADIAL_AUTO_WIDTH_THRESHOLD = 620.0F;
@@ -938,15 +939,17 @@ public final class CraftingTreeCanvas {
     }
 
     public int toolbarHeight() {
-        return TOOLBAR_H;
+        return LunyiPlannerPalette.isGlass() ? TOOLBAR_H_GLASS : TOOLBAR_H;
     }
 
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h,
                        int searchBoxRightX, int mouseX, int mouseY) {
         toolbarBtns.clear();
         overlayBtns.clear();
-        int vpY = y + TOOLBAR_H;
-        int vpH = Math.max(20, h - TOOLBAR_H);
+        boolean glass = LunyiPlannerPalette.isGlass();
+        int tbH = toolbarHeight();
+        int vpY = y + tbH;
+        int vpH = Math.max(20, h - tbH);
         this.lastVpX = x;
         this.lastVpY = vpY;
         this.lastVpW = w;
@@ -955,117 +958,142 @@ public final class CraftingTreeCanvas {
             resetView(w, vpH);
         }
 
-        // 1. 精细顶部工具栏（含搜索框右侧的 全部/仅缺料 分段组 + 独立隐藏选项 + 右侧视图控制）
-        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + TOOLBAR_H,
-                0xFFF8F1E7, LunyiPlannerPalette.SUBBAR_BG);
-        LunyiPlannerPalette.drawHairlineH(g, x, y + TOOLBAR_H - LunyiPlannerPalette.hairlineWidth(),
-                x + w, LunyiPlannerPalette.BORDER_MAIN);
+        // 1. 顶部工具栏（液态玻璃模式下进一步精简：仅保留核心筛选、排布与居中，缩放由滚轮直接完成）
+        LunyiPlannerPalette.fillGradientF(g, x, y, x + w, y + tbH,
+                glass ? LunyiPlannerPalette.subbarBg() : 0xFFF8F1E7, LunyiPlannerPalette.subbarBg());
+        LunyiPlannerPalette.drawHairlineH(g, x, y + tbH - LunyiPlannerPalette.hairlineWidth(),
+                x + w, LunyiPlannerPalette.borderMain());
 
-        int btnY = y + 5;
-        int btnH = 16;
+        int btnY = y + (glass ? 3 : 5);
+        int btnH = glass ? 15 : 16;
 
         // 先计算右侧视图控制区，确保左/右控件组永不重叠
         int rx = x + w - 6;
         rx = addRightToolBtn(g, font, rx, btnY, btnH, "居中", false, mouseX, mouseY,
                 () -> resetView(w, vpH), "居中并自动适配缩放");
-        rx = addRightToolBtn(g, font, rx, btnY, btnH, "+", false, mouseX, mouseY,
-                () -> adjustZoom(0.15F, w * 0.5F, vpH * 0.5F), "放大画布");
-        String zoomTxt = Math.round(zoom * 100) + "%";
-        int zw = font.width(zoomTxt) + 4;
-        // 预留给左侧：全部 + 仅缺料 + 独立隐藏选项
-        int leftMinRight = searchBoxRightX + 138;
-        if (rx - zw > leftMinRight + 62) {
-            rx -= zw;
-            g.drawString(font, zoomTxt, rx + 2, btnY + 4, LunyiPlannerPalette.TEXT_SECONDARY, false);
-        }
-        rx = addRightToolBtn(g, font, rx, btnY, btnH, "-", false, mouseX, mouseY,
-                () -> adjustZoom(-0.15F, w * 0.5F, vpH * 0.5F), "缩小画布");
-        if (rx - 36 > leftMinRight + 32) {
-            rx = addRightToolBtn(g, font, rx, btnY, btnH, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false,
-                    mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
+        if (!glass) {
+            rx = addRightToolBtn(g, font, rx, btnY, btnH, "+", false, mouseX, mouseY,
+                    () -> adjustZoom(0.15F, w * 0.5F, vpH * 0.5F), "放大画布");
+            String zoomTxt = Math.round(zoom * 100) + "%";
+            int zw = font.width(zoomTxt) + 4;
+            int leftMinRight = searchBoxRightX + 138;
+            if (rx - zw > leftMinRight + 62) {
+                rx -= zw;
+                g.drawString(font, zoomTxt, rx + 2, btnY + 4, LunyiPlannerPalette.textSecondary(), false);
+            }
+            rx = addRightToolBtn(g, font, rx, btnY, btnH, "-", false, mouseX, mouseY,
+                    () -> adjustZoom(-0.15F, w * 0.5F, vpH * 0.5F), "缩小画布");
+            if (rx - 36 > leftMinRight + 32) {
+                rx = addRightToolBtn(g, font, rx, btnY, btnH, collapsedNodeIds.isEmpty() ? "折叠" : "展开", false,
+                        mouseX, mouseY, this::toggleExpandCollapseAll, "一键展开或折叠所有分支");
+            }
         }
         String layoutPref = sanitizeLayoutPref(ClientSettings.plannerTreeLayout);
-        String layoutLbl = switch (layoutPref) {
-            case LAYOUT_RADIAL -> "✦ 放射";
-            case LAYOUT_AUTO -> effectiveRadial ? "✦ 自动·放射" : "↓ 自动·树状";
-            default -> "↓ 树状";
-        };
+        String layoutLbl = glass
+                ? switch (layoutPref) {
+                    case LAYOUT_RADIAL -> "放射";
+                    case LAYOUT_AUTO -> effectiveRadial ? "自动·放射" : "自动·树";
+                    default -> "树状";
+                }
+                : switch (layoutPref) {
+                    case LAYOUT_RADIAL -> "✦ 放射";
+                    case LAYOUT_AUTO -> effectiveRadial ? "✦ 自动·放射" : "↓ 自动·树状";
+                    default -> "↓ 树状";
+                };
         int layoutBtnW = font.width(layoutLbl) + 8;
-        if (rx - layoutBtnW > leftMinRight - 10) {
+        int minLeftReserve = glass ? (searchBoxRightX + 68) : (searchBoxRightX + 128);
+        if (rx - layoutBtnW > minLeftReserve) {
             rx = addRightToolBtn(g, font, rx, btnY, btnH, layoutLbl, effectiveRadial, mouseX, mouseY,
                     this::cycleLayoutMode,
                     "切换合成树排布：自顶向下树状（默认）/ 中心放射 / 自动");
         }
 
         int leftLimit = rx - 4;
-
-        // 左侧分段筛选组：全部 / 仅缺料
         int fx = searchBoxRightX + 5;
-        String[][] filters = {
-                {"all", "全部"},
-                {"missing", "仅缺料"}
-        };
-        int segW = 4;
-        for (String[] f : filters) segW += font.width(f[1]) + 8;
-        if (fx + segW <= leftLimit) {
-            LunyiPlannerPalette.drawRoundedCardF(g, fx, btnY - 1, segW, btnH + 2, 5.0F,
-                    LunyiPlannerPalette.WELL_BG, LunyiPlannerPalette.BORDER_MAIN);
-            int cx = fx + 2;
-            for (String[] f : filters) {
-                int bw = font.width(f[1]) + 7;
-                boolean active = f[0].equals(filterMode);
-                boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, btnY, bw, btnH);
-                LunyiPlannerPalette.drawSoftButton(g, font, cx, btnY, bw, btnH, f[1], hover, active, true);
-                String fid = f[0];
-                String tip = "missing".equals(fid)
-                        ? "仅缺料：隐藏全部可合成/满足节点，只保留缺少材料"
-                        : "显示合成树（配合右侧独立隐藏选项使用）";
-                toolbarBtns.add(new ToolbarBtn(cx, btnY, bw, btnH, () -> {
-                    if (!fid.equals(filterMode)) {
-                        filterMode = fid;
-                        rebuildLayout();
-                        resetView(lastVpW, lastVpH);
-                    }
-                }, tip));
-                cx += bw + 1;
-            }
-            fx += segW + 5;
-        }
 
-        // 独立「隐藏」选项按钮：隐藏缺材料连线以外的线（默认） / 隐藏全部可合成 / 不隐藏
-        String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
-        boolean hideActive = !HIDE_NONE.equals(hideMode);
-        String hideLbl = switch (hideMode) {
-            case HIDE_ALL_CRAFTABLE -> "隐:全可合成";
-            case HIDE_NONE -> "隐:关";
-            default -> "隐:非缺料线";
-        };
-        int hideW = font.width(hideLbl) + 10;
-        if (fx + hideW > leftLimit && hideW > 36) {
-            // 极窄窗口降级为更短标签，确保该独立选项始终可见
-            hideLbl = switch (hideMode) {
-                case HIDE_ALL_CRAFTABLE -> "隐可合成";
-                case HIDE_NONE -> "隐:关";
-                default -> "隐非缺线";
-            };
-            hideW = font.width(hideLbl) + 8;
-        }
-        if (fx + hideW <= leftLimit + 2) {
-            LunyiPlannerPalette.drawHairlineV(g, fx - 3.0F, btnY + 2.0F, btnY + btnH - 2.0F, LunyiPlannerPalette.BORDER_MAIN);
-            boolean hideHover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, btnY, hideW, btnH);
-            if (hideActive) {
-                LunyiPlannerPalette.drawTintedButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover,
-                        0xFFFFEBD0, 0xFFFDE0B6, 0xFFD97706, 0xFF8C3F05);
-            } else {
-                LunyiPlannerPalette.drawSoftButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover, false, true);
+        if (glass) {
+            // 液态玻璃精简模式：单个「仅缺料」切换按钮
+            boolean missOnly = "missing".equals(filterMode);
+            String mLbl = "仅缺料";
+            int mw = font.width(mLbl) + 10;
+            if (fx + mw <= leftLimit) {
+                boolean mHov = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, btnY, mw, btnH);
+                LunyiPlannerPalette.drawSoftButton(g, font, fx, btnY, mw, btnH, mLbl, mHov, missOnly, true);
+                toolbarBtns.add(new ToolbarBtn(fx, btnY, mw, btnH, () -> {
+                    filterMode = missOnly ? "all" : "missing";
+                    rebuildLayout();
+                    resetView(lastVpW, lastVpH);
+                }, "切换是否仅显示缺失/异常材料节点"));
+                fx += mw + 4;
             }
-            String hideTip = switch (hideMode) {
-                case HIDE_ALL_CRAFTABLE -> "当前隐藏模式：隐藏全部可合成（只留缺料节点）· 点击切换为「不隐藏」";
-                case HIDE_NONE -> "当前隐藏模式：不隐藏（显示全部枝干）· 点击切换为「隐藏缺材料连线以外的线」";
-                default -> "当前隐藏模式：隐藏缺材料连线以外的线上的材料（默认）· 点击切换为「隐藏全部可合成」";
+        } else {
+            // 暖白模式：完整分段筛选组（全部 / 仅缺料）
+            String[][] filters = {
+                    {"all", "全部"},
+                    {"missing", "仅缺料"}
             };
-            toolbarBtns.add(new ToolbarBtn(fx, btnY, hideW, btnH, this::cycleHideMode, hideTip));
+            int segW = 4;
+            for (String[] f : filters) segW += font.width(f[1]) + 8;
+            if (fx + segW <= leftLimit) {
+                LunyiPlannerPalette.drawRoundedCardF(g, fx, btnY - 1, segW, btnH + 2, 5.0F,
+                        LunyiPlannerPalette.wellBg(), LunyiPlannerPalette.borderMain());
+                int cx = fx + 2;
+                for (String[] f : filters) {
+                    int bw = font.width(f[1]) + 7;
+                    boolean active = f[0].equals(filterMode);
+                    boolean hover = LunyiPlannerPalette.inRect(mouseX, mouseY, cx, btnY, bw, btnH);
+                    LunyiPlannerPalette.drawSoftButton(g, font, cx, btnY, bw, btnH, f[1], hover, active, true);
+                    String fid = f[0];
+                    String tip = "missing".equals(fid)
+                            ? "仅缺料：隐藏全部可合成/满足节点，只保留缺少材料"
+                            : "显示合成树（配合右侧独立隐藏选项使用）";
+                    toolbarBtns.add(new ToolbarBtn(cx, btnY, bw, btnH, () -> {
+                        if (!fid.equals(filterMode)) {
+                            filterMode = fid;
+                            rebuildLayout();
+                            resetView(lastVpW, lastVpH);
+                        }
+                    }, tip));
+                    cx += bw + 1;
+                }
+                fx += segW + 5;
+            }
+
+            // 独立「隐藏」选项按钮：暖白模式放在工具栏（液态玻璃模式可在设置中切换）
+            String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
+            boolean hideActive = !HIDE_NONE.equals(hideMode);
+            String hideLbl = switch (hideMode) {
+                case HIDE_ALL_CRAFTABLE -> "隐:全可合成";
+                case HIDE_NONE -> "隐:关";
+                default -> "隐:非缺料线";
+            };
+            int hideW = font.width(hideLbl) + 10;
+            if (fx + hideW > leftLimit && hideW > 36) {
+                hideLbl = switch (hideMode) {
+                    case HIDE_ALL_CRAFTABLE -> "隐可合成";
+                    case HIDE_NONE -> "隐:关";
+                    default -> "隐非缺线";
+                };
+                hideW = font.width(hideLbl) + 8;
+            }
+            if (fx + hideW <= leftLimit + 2) {
+                LunyiPlannerPalette.drawHairlineV(g, fx - 3.0F, btnY + 2.0F, btnY + btnH - 2.0F, LunyiPlannerPalette.borderMain());
+                boolean hideHover = LunyiPlannerPalette.inRect(mouseX, mouseY, fx, btnY, hideW, btnH);
+                if (hideActive) {
+                    LunyiPlannerPalette.drawTintedButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover,
+                            0xFFFFEBD0, 0xFFFDE0B6, 0xFFD97706, 0xFF8C3F05);
+                } else {
+                    LunyiPlannerPalette.drawSoftButton(g, font, fx, btnY, hideW, btnH, hideLbl, hideHover, false, true);
+                }
+                String hideTip = switch (hideMode) {
+                    case HIDE_ALL_CRAFTABLE -> "当前隐藏模式：隐藏全部可合成（只留缺料节点）· 点击切换为「不隐藏」";
+                    case HIDE_NONE -> "当前隐藏模式：不隐藏（显示全部枝干）· 点击切换为「隐藏缺材料连线以外的线」";
+                    default -> "当前隐藏模式：隐藏缺材料连线以外的线上的材料（默认）· 点击切换为「隐藏全部可合成」";
+                };
+                toolbarBtns.add(new ToolbarBtn(fx, btnY, hideW, btnH, this::cycleHideMode, hideTip));
+            }
         }
+        String hideMode = sanitizeHideMode(ClientSettings.plannerTreeHideMode);
 
         // 2. 交互画布区域（严格 enableScissor 裁剪）
         g.enableScissor(x, vpY, x + w, vpY + vpH);
@@ -1083,7 +1111,7 @@ public final class CraftingTreeCanvas {
 
         if (effectiveRadial) {
             for (float ringR : radialRings) {
-                LunyiPlannerPalette.drawRingOutline(g, screenRootX, screenRootY, ringR * zoom, LunyiPlannerPalette.RING_GUIDE);
+                LunyiPlannerPalette.drawRingOutline(g, screenRootX, screenRootY, ringR * zoom, LunyiPlannerPalette.ringGuide());
             }
         }
 
@@ -1102,8 +1130,9 @@ public final class CraftingTreeCanvas {
             boolean emphasized = hoveredId == e.parentNodeId() || hoveredId == e.child().nodeId()
                     || selectedNodeId == e.parentNodeId() || selectedNodeId == e.child().nodeId();
             var st = LunyiPlannerPalette.forStatus(e.child().status());
+            int empAccent = glass ? 0xFF7DD3FC : 0xFFFF9A2E;
             int edgeColor = matched
-                    ? (emphasized ? LunyiPlannerPalette.lerpColor(st.edge(), 0xFFFF9A2E, 0.28F) : st.edge())
+                    ? (emphasized ? LunyiPlannerPalette.lerpColor(st.edge(), empAccent, 0.30F) : st.edge())
                     : LunyiPlannerPalette.withAlpha(st.edge(), 45);
             boolean alert = onMissingPath.contains(e.child().nodeId()) || e.cycleBack();
             float thickness = emphasized ? (alert ? 2.4F : 1.9F) : (alert ? 2.0F : 1.4F);
@@ -1149,7 +1178,7 @@ public final class CraftingTreeCanvas {
         int topBadgeRight = x + w - 6;
         if (hiddenNodeCount > 0) {
             String hNote = "missing".equals(filterMode)
-                    ? ("仅缺料 · 已隐藏 " + hiddenNodeCount + " 项可合成")
+                    ? ("仅缺料 · 已隐藏 " + hiddenNodeCount + " 项")
                     : (HIDE_ALL_CRAFTABLE.equals(hideMode)
                     ? ("已隐藏 " + hiddenNodeCount + " 项可合成 · 点此显示全部")
                     : ("已隐藏 " + hiddenNodeCount + " 项非缺料线 · 点此显示全部"));
@@ -1158,9 +1187,10 @@ public final class CraftingTreeCanvas {
             int ny = vpY + 6;
             boolean hHov = LunyiPlannerPalette.inRect(mouseX, mouseY, nx, ny, nw, 15);
             LunyiPlannerPalette.drawRoundedCardF(g, nx, ny, nw, 15, 7.5F,
-                    hHov ? 0xFFFEEBD2 : 0xF0FFF8EC, hHov ? LunyiPlannerPalette.BORDER_FOCUS : 0xFFD99A4E);
+                    glass ? (hHov ? 0xCC163B59 : 0xB80E273D) : (hHov ? 0xFFFEEBD2 : 0xF0FFF8EC),
+                    hHov ? LunyiPlannerPalette.borderFocus() : (glass ? 0x9938BDF8 : 0xFFD99A4E));
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, hNote, nw - 10),
-                    nx + 7, ny + 4, 0xFF8C4108, false);
+                    nx + 7, ny + 4, glass ? 0xFFBAE6FD : 0xFF8C4108, false);
             overlayBtns.add(new ToolbarBtn(nx, ny, nw, 15, this::revealAllNodes,
                     "点击取消当前过滤/隐藏，显示完整合成树"));
             topBadgeRight = nx - 5;
@@ -1170,11 +1200,14 @@ public final class CraftingTreeCanvas {
             int nw = font.width(note) + 12;
             if (topBadgeRight - nw > x + 8) {
                 LunyiPlannerPalette.drawRoundedCardF(g, topBadgeRight - nw, vpY + 6, nw, 15, 7.5F,
-                        0xF0FFF8EC, 0xFFD99A4E);
-                g.drawString(font, note, topBadgeRight - nw + 6, vpY + 10, 0xFF8C4108, false);
+                        glass ? 0xB80E273D : 0xF0FFF8EC, glass ? 0x8838BDF8 : 0xFFD99A4E);
+                g.drawString(font, note, topBadgeRight - nw + 6, vpY + 10, glass ? 0xFFBAE6FD : 0xFF8C4108, false);
             }
         }
-        renderLegend(g, font, x + 6, vpY + vpH - 19, w - 12);
+        // 液态玻璃极简模式隐藏底部图例栏（暖白模式受设置开关控制）
+        if (!glass && ClientSettings.plannerShowTreeLegend) {
+            renderLegend(g, font, x + 6, vpY + vpH - 19, w - 12);
+        }
         g.pose().popPose();
         g.disableScissor();
     }
@@ -1189,11 +1222,11 @@ public final class CraftingTreeCanvas {
         int cx = x + (w - cardW) / 2;
         int cy = vpY + (vpH - cardH) / 2;
         LunyiPlannerPalette.drawElevatedCardF(g, cx, cy, cardW, cardH, 8.0F,
-                LunyiPlannerPalette.CARD_BG, LunyiPlannerPalette.BORDER_MAIN);
+                LunyiPlannerPalette.cardBg(), LunyiPlannerPalette.borderMain());
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, title, cardW - 16),
-                cx + (cardW - Math.min(cardW - 16, font.width(title))) / 2, cy + 10, 0xFF145E39, false);
+                cx + (cardW - Math.min(cardW - 16, font.width(title))) / 2, cy + 10, LunyiPlannerPalette.positiveText(), false);
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, sub, cardW - 16),
-                cx + (cardW - Math.min(cardW - 16, font.width(sub))) / 2, cy + 23, LunyiPlannerPalette.TEXT_MUTED, false);
+                cx + (cardW - Math.min(cardW - 16, font.width(sub))) / 2, cy + 23, LunyiPlannerPalette.textMuted(), false);
 
         String btnLbl = "显示完整合成树";
         int bw = font.width(btnLbl) + 18;
@@ -1235,42 +1268,46 @@ public final class CraftingTreeCanvas {
         int ny = Math.round(fy);
         int nw = Math.round(fw);
         int nh = Math.round(fh);
+        boolean glass = LunyiPlannerPalette.isGlass();
         boolean isRoot = pn.depth() == 0 && n.nodeId() == 0;
         boolean selected = n.nodeId() == selectedNodeId;
-        boolean compact = ClientSettings.plannerCompactTree || effectiveRadial;
+        boolean compact = ClientSettings.plannerCompactTree || effectiveRadial || glass;
 
         int alpha = matched ? 255 : 72;
-        int cardBg = LunyiPlannerPalette.withAlpha(st.cardBg(), alpha);
-        int borderColor = selected ? LunyiPlannerPalette.BORDER_FOCUS
-                : (hovered ? 0xFFE08524 : (isRoot ? 0xFFC56A12 : st.border()));
-        int border = LunyiPlannerPalette.withAlpha(borderColor, alpha);
+        int cardBg = glass
+                ? LunyiPlannerPalette.withAlpha(st.cardBg(), matched ? ((st.cardBg() >>> 24) & 0xFF) : 45)
+                : LunyiPlannerPalette.withAlpha(st.cardBg(), alpha);
+        int borderColor = selected ? LunyiPlannerPalette.borderFocus()
+                : (hovered ? (glass ? 0xFF7DD3FC : 0xFFE08524) : (isRoot ? (glass ? 0xFF38BDF8 : 0xFFC56A12) : st.border()));
+        int border = LunyiPlannerPalette.withAlpha(borderColor, matched ? ((borderColor >>> 24) & 0xFF) : 65);
 
-        // 选中/悬停/放射中心柔和多层矢量光晕
+        // 选中/悬停/放射中心光晕
+        int glowCol = glass ? 0x38BDF8 : 0xE08524;
         if (isRoot && effectiveRadial && matched) {
-            LunyiPlannerPalette.fillRoundedRectF(g, fx - 4.5F, fy - 4.5F, fw + 9.0F, fh + 9.0F, 10.0F, 0x26E08524);
-            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.2F, fy - 2.2F, fw + 4.4F, fh + 4.4F, 8.2F, 0x4CE08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 4.5F, fy - 4.5F, fw + 9.0F, fh + 9.0F, 10.0F, (0x24 << 24) | glowCol);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.2F, fy - 2.2F, fw + 4.4F, fh + 4.4F, 8.2F, (0x44 << 24) | glowCol);
         } else if (selected) {
-            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.6F, fy - 2.6F, fw + 5.2F, fh + 5.2F, 8.4F, 0x38E08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 2.6F, fy - 2.6F, fw + 5.2F, fh + 5.2F, 8.4F, (0x34 << 24) | glowCol);
             LunyiPlannerPalette.strokeRoundedRectF(g, fx - 1.2F, fy - 1.2F, fw + 2.4F, fh + 2.4F, 7.2F,
-                    LunyiPlannerPalette.borderWidth(), 0xB8E08524);
+                    LunyiPlannerPalette.borderWidth(), (0xB8 << 24) | glowCol);
         } else if (hovered && matched) {
-            LunyiPlannerPalette.fillRoundedRectF(g, fx - 1.8F, fy - 1.8F, fw + 3.6F, fh + 3.6F, 7.8F, 0x26E08524);
+            LunyiPlannerPalette.fillRoundedRectF(g, fx - 1.8F, fy - 1.8F, fw + 3.6F, fh + 3.6F, 7.8F, (0x24 << 24) | glowCol);
         }
 
         LunyiPlannerPalette.drawElevatedCardF(g, fx, fy, fw, fh, 6.5F, cardBg, border);
-        // 左侧平滑圆角状态强调条
+        // 左侧状态强调条
         LunyiPlannerPalette.drawRoundedAccentBar(g, fx + 2.2F, fy + 4.5F, 2.6F, fh - 9.0F,
                 LunyiPlannerPalette.withAlpha(st.accent(), alpha));
 
-        // 左侧高精细图标底座槽
+        // 左侧图标底座槽
         LunyiPlannerPalette.drawRoundedCardF(g, fx + 7.0F, fy + 4.5F, 20.0F, 20.0F, 5.0F,
-                LunyiPlannerPalette.withAlpha(0xFFFFFCF7, alpha),
-                LunyiPlannerPalette.withAlpha(0xFFD9C3A8, alpha));
+                LunyiPlannerPalette.withAlpha(glass ? 0x48102236 : 0xFFFFFCF7, matched ? (glass ? 96 : 255) : 50),
+                LunyiPlannerPalette.withAlpha(glass ? 0x667CC0EA : 0xFFD9C3A8, matched ? (glass ? 120 : 255) : 50));
         if (matched) {
             LunyiPlannerPalette.drawKeyIcon(g, n.key(), nx + 9, ny + 6, 16);
         }
 
-        // 右上角 JEI 书签星标快捷切换按钮（对缺料/异常节点始终显示，其他节点悬停或已加书签时显示）
+        // 右上角 JEI 书签星标快捷切换按钮
         boolean jeiOk = PlannerJeiBridge.isAvailable();
         boolean bookmarked = jeiOk && matched && PlannerJeiBridge.isBookmarked(n.key());
         boolean showStar = jeiOk && matched
@@ -1280,33 +1317,35 @@ public final class CraftingTreeCanvas {
             int starX = nx + nw - 16;
             int starY = ny + 3;
             boolean starHov = logicMx >= starX && logicMx < starX + 13 && logicMy >= starY && logicMy < starY + 11;
-            int sBg = bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD_BG : (starHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFF5ECE0);
-            int sBd = bookmarked ? LunyiPlannerPalette.BOOKMARK_GOLD : (starHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_MAIN);
-            int sCol = bookmarked ? 0xFFB45309 : LunyiPlannerPalette.TEXT_MUTED;
+            int sBg = bookmarked ? LunyiPlannerPalette.bookmarkGoldBg()
+                    : (starHov ? LunyiPlannerPalette.hoverSoftBg() : (glass ? 0x481B314C : 0xFFF5ECE0));
+            int sBd = bookmarked ? LunyiPlannerPalette.bookmarkGold()
+                    : (starHov ? LunyiPlannerPalette.borderFocus() : LunyiPlannerPalette.borderMain());
+            int sCol = bookmarked ? (glass ? 0xFFFDE047 : 0xFFB45309) : LunyiPlannerPalette.textMuted();
             LunyiPlannerPalette.drawRoundedCardF(g, starX, starY, 13.0F, 11.5F, 3.5F, sBg, sBd);
             g.drawString(font, bookmarked ? "★" : "☆", starX + 3, starY + 2, sCol, false);
         }
 
-        // 名称 + 圆角状态胶囊
+        // 名称 + 状态标签
         int textX = nx + 30;
         int textW = nw - 34 - starW;
         String name = n.key().getDisplayName().getString();
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, name, Math.max(20, textW)),
-                textX, ny + 4, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_PRIMARY, alpha), false);
+                textX, ny + 4, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.textPrimary(), alpha), false);
 
         String badge = isRoot && effectiveRadial ? "✦ 最终目标"
                 : (pn.secondaryRef() ? "↗ 已在主支展开" : n.status().displayName());
         int bw = Math.min(nw - 35, font.width(badge) + 8);
-        int badgeBg = isRoot && effectiveRadial ? 0xFFFFE4B8 : st.badgeBg();
-        int badgeTxt = isRoot && effectiveRadial ? 0xFF8C3B05 : st.text();
+        int badgeBg = isRoot && effectiveRadial ? (glass ? 0x66124B6E : 0xFFFFE4B8) : st.badgeBg();
+        int badgeTxt = isRoot && effectiveRadial ? (glass ? 0xFFBAE6FD : 0xFF8C3B05) : st.text();
         LunyiPlannerPalette.fillRoundedRectF(g, textX, ny + 14.0F, bw, 9.5F, 4.5F,
-                LunyiPlannerPalette.withAlpha(badgeBg, alpha));
+                glass ? LunyiPlannerPalette.withAlpha(badgeBg, matched ? 130 : 45) : LunyiPlannerPalette.withAlpha(badgeBg, alpha));
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, badge, Math.max(12, bw - 5)),
                 textX + 4, ny + 15, LunyiPlannerPalette.withAlpha(badgeTxt, alpha), false);
 
         // 精细 1 物理像素分隔线与双列核心数值
         LunyiPlannerPalette.drawHairlineH(g, fx + 7.0F, fy + 26.5F, fx + fw - 5.0F,
-                LunyiPlannerPalette.withAlpha(0xFFE0D0BC, alpha));
+                LunyiPlannerPalette.withAlpha(glass ? 0x558ECDF8 : 0xFFE0D0BC, matched ? (glass ? 90 : 255) : 40));
         String leftMetric;
         String rightMetric;
         int leftColor = st.text();
@@ -1346,17 +1385,17 @@ public final class CraftingTreeCanvas {
         g.drawString(font, LunyiPlannerPalette.ellipsize(font, leftMetric, Math.max(24, nw - rw - 16)),
                 nx + 7, ny + 29, LunyiPlannerPalette.withAlpha(leftColor, alpha), false);
         g.drawString(font, rightMetric, nx + nw - rw - 5, ny + 29,
-                LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_SECONDARY, alpha), false);
+                LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.textSecondary(), alpha), false);
 
         if (!compact && nh >= 50) {
             g.drawString(font, LunyiPlannerPalette.ellipsize(font, n.patternSummary(), nw - 14),
-                    nx + 7, ny + 39, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.TEXT_MUTED, alpha), false);
+                    nx + 7, ny + 39, LunyiPlannerPalette.withAlpha(LunyiPlannerPalette.textMuted(), alpha), false);
         }
 
         // 底部微缩三段式满足度进度条（库存 / 合成 / 缺料）
         drawNodeProgressBar(g, n, fx + 7.0F, fy + fh - 4.2F, fw - 12.0F, alpha);
 
-        // 底边居中折叠/展开平滑圆角胶囊
+        // 底边居中折叠/展开按钮
         if (pn.childCount() > 0) {
             String btnTxt = pn.collapsed() ? ("+" + pn.childCount()) : "−";
             int cbW = Math.max(18, font.width(btnTxt) + 8);
@@ -1364,10 +1403,10 @@ public final class CraftingTreeCanvas {
             int cbY = ny + nh - 5;
             boolean cbHov = logicMx >= cbX - 2 && logicMx <= cbX + cbW + 2 && logicMy >= cbY - 1 && logicMy <= cbY + 11;
             LunyiPlannerPalette.drawRoundedCardF(g, cbX, cbY, cbW, 10.0F, 5.0F,
-                    cbHov ? LunyiPlannerPalette.HOVER_SOFT_BG : 0xFFFFFFFF,
-                    cbHov ? LunyiPlannerPalette.BORDER_FOCUS : LunyiPlannerPalette.BORDER_OUTER);
+                    cbHov ? LunyiPlannerPalette.hoverSoftBg() : (glass ? 0xCC122840 : 0xFFFFFFFF),
+                    cbHov ? LunyiPlannerPalette.borderFocus() : LunyiPlannerPalette.borderOuter());
             g.drawString(font, btnTxt, cbX + (cbW - font.width(btnTxt)) / 2, cbY + 1,
-                    pn.collapsed() ? 0xFF964206 : LunyiPlannerPalette.TEXT_PRIMARY, false);
+                    pn.collapsed() ? LunyiPlannerPalette.accentText() : LunyiPlannerPalette.textPrimary(), false);
         }
     }
 
@@ -1525,8 +1564,8 @@ public final class CraftingTreeCanvas {
                 }
             }
         }
-        int vpY = y + TOOLBAR_H;
-        int vpH = h - TOOLBAR_H;
+        int vpY = y + toolbarHeight();
+        int vpH = h - toolbarHeight();
         if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) {
             return false;
         }
@@ -1628,8 +1667,8 @@ public final class CraftingTreeCanvas {
     }
 
     public boolean mouseScrolled(double mx, double my, double dy, int x, int y, int w, int h) {
-        int vpY = y + TOOLBAR_H;
-        int vpH = h - TOOLBAR_H;
+        int vpY = y + toolbarHeight();
+        int vpH = h - toolbarHeight();
         if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH) || dy == 0) {
             return false;
         }
@@ -1638,8 +1677,8 @@ public final class CraftingTreeCanvas {
     }
 
     public @Nullable TreeNode hoveredNode(int mx, int my, int x, int y, int w, int h) {
-        int vpY = y + TOOLBAR_H;
-        int vpH = h - TOOLBAR_H;
+        int vpY = y + toolbarHeight();
+        int vpH = h - toolbarHeight();
         if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) {
             return null;
         }
@@ -1650,8 +1689,8 @@ public final class CraftingTreeCanvas {
     }
 
     public @Nullable PlannerJeiBridge.HoveredKeyBounds hoveredKeyBounds(int mx, int my, int x, int y, int w, int h) {
-        int vpY = y + TOOLBAR_H;
-        int vpH = h - TOOLBAR_H;
+        int vpY = y + toolbarHeight();
+        int vpH = h - toolbarHeight();
         if (!LunyiPlannerPalette.inRect(mx, my, x, vpY, w, vpH)) {
             return null;
         }
