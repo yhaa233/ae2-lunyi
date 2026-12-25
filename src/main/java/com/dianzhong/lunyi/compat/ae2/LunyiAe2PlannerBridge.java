@@ -72,7 +72,7 @@ public final class LunyiAe2PlannerBridge {
             return null;
         }
 
-        PatternIndex index = PatternIndex.fromGridCoreProviders(grid, service);
+        PatternIndex index = PatternIndex.fromGridAllReachable(grid, service, what);
         if (index == null || !index.containsOutput(what)) {
             return null;
         }
@@ -98,13 +98,12 @@ public final class LunyiAe2PlannerBridge {
                 return new LunyiJob(plan, false);
             }
 
-            // If any missing item can be crafted or emitted by a non-Lunyi external provider
-            // (or by a local substitution pattern excluded from PatternIndex), let vanilla AE2 build the plan.
-            if (hasExternalAlternative(service, index, what, plan)) {
+            // 若缺料项可由发信器（Crafting Emitter）供应，或本地校验报错但存在外部替代样板，才回退给原版 AE2。
+            if (hasEmitterOrErrorFallback(service, index, what, plan)) {
                 return null;
             }
 
-            // Support CRAFT_LESS strategy via binary search when pure-Lunyi order is short on base materials.
+            // Support CRAFT_LESS strategy via binary search when order is short on base materials.
             if (strategy == CalculationStrategy.CRAFT_LESS
                     && plan.errors().isEmpty()
                     && !plan.missing().isEmpty()
@@ -115,9 +114,11 @@ public final class LunyiAe2PlannerBridge {
                 }
             }
 
-            // For recursive/cyclic pure-Lunyi orders that are missing materials, return the exact
-            // simulation preview instead of letting vanilla AE2 report bogus non-recursive deficits.
-            if (plan.hasCycleOrRecursion() && !plan.missing().isEmpty()) {
+            // 递归/循环配方缺料，或网络存在轮椅合成核心/星渊仪（最高优先级接管）时，
+            // 直接返回精确缺料预览，防止回退后被 ECO 等第三方规划器抢占并触发“没有 CPU”报错。
+            if (!plan.missing().isEmpty()
+                    && plan.errors().isEmpty()
+                    && (plan.hasCycleOrRecursion() || LunyiPlannerSessionManager.hasPlannerTakeoverHost(grid))) {
                 return new LunyiJob(plan, true);
             }
 
@@ -132,15 +133,15 @@ public final class LunyiAe2PlannerBridge {
         if (HolographicCoreAeNode.hasActiveAstralCore(grid)) {
             return true;
         }
-        if (!Config.WHEELCHAIR_CPU_ENABLED.get()) {
+        if (!Config.wheelchairCpuEnabled()) {
             return false;
         }
         return !grid.getMachines(WheelchairCpuBlockEntity.class).isEmpty()
                 || !grid.getMachines(WheelchairProvider.class).isEmpty();
     }
 
-    private static boolean hasExternalAlternative(CraftingService service, PatternIndex index,
-                                                  AEKey target, CraftPlan plan) {
+    private static boolean hasEmitterOrErrorFallback(CraftingService service, PatternIndex index,
+                                                     AEKey target, CraftPlan plan) {
         if (!plan.errors().isEmpty()) {
             for (CraftPlan.PlanError err : plan.errors()) {
                 if (hasExternalProviderOrEmitter(service, index, err.item())) {
@@ -152,7 +153,7 @@ public final class LunyiAe2PlannerBridge {
             }
         }
         for (CraftPlan.Missing m : plan.missing()) {
-            if (hasExternalProviderOrEmitter(service, index, m.item())) {
+            if (m.item() != null && service.canEmitFor(m.item())) {
                 return true;
             }
         }

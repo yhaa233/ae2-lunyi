@@ -1,18 +1,25 @@
 package com.dianzhong.lunyi.mixin;
 
+import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.crafting.ICraftingSimulationRequester;
+import appeng.api.networking.security.IActionHost;
 import appeng.api.stacks.AEKey;
+import appeng.helpers.ICraftingGridMenu;
+import appeng.me.service.CraftingService;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.guisync.GuiSync;
+import appeng.menu.locator.MenuHostLocator;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import com.dianzhong.lunyi.compat.ae2.FastCraftJob;
 import com.dianzhong.lunyi.compat.ae2.LongCraftAmountHelper;
 import com.dianzhong.lunyi.compat.ae2.LongCraftConfirmMenu;
 import com.dianzhong.lunyi.compat.ae2.LunyiAe2PlannerBridge;
+import com.dianzhong.lunyi.compat.ae2.LunyiPlannerSessionManager;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,14 +34,21 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
 import java.util.concurrent.Future;
 
 /**
- * 绕过 {@link CraftConfirmMenu#planJob} 的 {@code int}（21 亿）参数上限：
- * 保留完整的 {@code long} 数量，并在调用 {@link ICraftingService#beginCraftingCalculation}
- * 时直接传入真实 {@code long} 值。
+ * 以最高优先级接管 {@link CraftConfirmMenu} 的规划与补全下单入口：
+ * <ul>
+ *   <li>当网络存在轮椅合成核心或已成型星渊仪时，最高优先级拦截 {@link CraftConfirmMenu#openWithCraftingList}
+ *       （JEI / AE2 / AE2Utility / WCWT 填充物品补全下单），直接交给轮椅规划器走与玩家正常下单一致的流程，
+ *       避免被 ECO 等第三方规划器抢占并触发“没有 CPU”报错；</li>
+ *   <li>在 {@link CraftConfirmMenu#planJob} 调用 {@link ICraftingService#beginCraftingCalculation} 处
+ *       以最高优先级优先进入 {@link LunyiAe2PlannerBridge#tryPlan}，高于 ECO 的调用点拦截；</li>
+ *   <li>绕过 {@link CraftConfirmMenu#planJob} 的 {@code int}（21 亿）参数上限，保留完整 {@code long} 数量。</li>
+ * </ul>
  */
-@Mixin(value = CraftConfirmMenu.class, priority = 2000, remap = false)
+@Mixin(value = CraftConfirmMenu.class, priority = 10000, remap = false)
 public abstract class CraftConfirmLongAmountMixin extends AEBaseMenu implements LongCraftConfirmMenu {
 
     @Shadow
@@ -123,6 +137,19 @@ public abstract class CraftConfirmLongAmountMixin extends AEBaseMenu implements 
         }
     }
 
+    @WrapMethod(method = "openWithCraftingList")
+    private static void ae2lunyi$takeOverAutoCraftList(
+            IActionHost host,
+            ServerPlayer player,
+            MenuHostLocator locator,
+            List<ICraftingGridMenu.AutoCraftEntry> toAutoCraft,
+            Operation<Void> original) {
+        if (LunyiPlannerSessionManager.tryHandleAutoCraftList(host, player, locator, toAutoCraft)) {
+            return;
+        }
+        original.call(host, player, locator, toAutoCraft);
+    }
+
     @WrapOperation(
             method = "planJob",
             at = @At(
@@ -146,6 +173,16 @@ public abstract class CraftConfirmLongAmountMixin extends AEBaseMenu implements 
             CalculationStrategy strategy,
             Operation<Future<ICraftingPlan>> original) {
         long effective = this.ae2lunyi$longAmount > 0L ? this.ae2lunyi$longAmount : amount;
+        if (service instanceof CraftingService craftingService) {
+            IGrid grid = LunyiPlannerSessionManager.resolveGrid(this);
+            if (grid != null) {
+                Future<ICraftingPlan> fast = LunyiAe2PlannerBridge.tryPlan(
+                        grid, craftingService, level, simRequester, what, effective, strategy);
+                if (fast != null) {
+                    return fast;
+                }
+            }
+        }
         return original.call(service, level, simRequester, what, effective, strategy);
     }
 

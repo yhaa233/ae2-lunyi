@@ -41,16 +41,21 @@ public final class LunyiPlannerClientHooks {
 
     public static void onPlanSnapshot(LunyiPlanSnapshotPayload payload) {
         Minecraft mc = Minecraft.getInstance();
+        String expr = QuantityExprParser.formatFull(payload.snapshot().requestedAmount()).replace(",", "");
         if (mc.screen instanceof LunyiPlannerScreen plannerScreen) {
-            plannerScreen.acceptSnapshot(payload.snapshot());
+            lastRawExpr = expr;
+            plannerScreen.acceptSnapshot(payload.snapshot(), expr);
             return;
         }
         Screen returnScreen = lastTerminalScreen;
-        String expr = lastRawExpr;
         if (mc.screen instanceof LunyiAmountScreen amountScreen) {
             returnScreen = amountScreen.getReturnScreen();
             expr = amountScreen.getCurrentExpr();
+        } else if (mc.player != null && mc.player.containerMenu instanceof appeng.menu.ISubMenu) {
+            returnScreen = null;
+            lastTerminalScreen = null;
         }
+        lastRawExpr = expr;
         mc.setScreen(new LunyiPlannerScreen(payload.snapshot(), expr, returnScreen));
     }
 

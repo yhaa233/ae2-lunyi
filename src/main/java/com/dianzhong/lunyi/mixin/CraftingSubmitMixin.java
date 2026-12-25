@@ -34,7 +34,7 @@ import org.spongepowered.asm.mixin.Unique;
  * Routes jobs targeting the wheelchair crafting core to CraftExecutor,
  * which returns a SubmitOutcome this mixin switches on.
  */
-@Mixin(value = CraftingService.class, priority = 2100)
+@Mixin(value = CraftingService.class, priority = 10100)
 public class CraftingSubmitMixin {
     @Shadow
     @Final

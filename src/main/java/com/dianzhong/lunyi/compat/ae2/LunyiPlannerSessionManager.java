@@ -11,9 +11,11 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.storage.MEStorage;
+import appeng.helpers.ICraftingGridMenu;
 import appeng.me.service.CraftingService;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.locator.MenuHostLocator;
+import appeng.menu.me.crafting.CraftAmountMenu;
 import com.dianzhong.lunyi.Config;
 import com.dianzhong.lunyi.ae2lunyi;
 import com.dianzhong.lunyi.block.WheelchairCpuBlockEntity;
@@ -48,8 +50,14 @@ public final class LunyiPlannerSessionManager {
     private static final Map<UUID, PlanSession> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, Future<?>> ACTIVE_TASKS = new ConcurrentHashMap<>();
     private static final Map<UUID, TerminalContext> CONTEXTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingAutoCraftQueue> PENDING_AUTO_CRAFT_QUEUES = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> OPENING_DIRECT_AUTO_CRAFT = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private LunyiPlannerSessionManager() {}
+
+    public record AutoCraftRequest(AEKey what, long amount) {}
+
+    private record PendingAutoCraftQueue(int containerId, List<AutoCraftRequest> remaining) {}
 
     public record TerminalContext(
             IGrid grid,
@@ -71,6 +79,7 @@ public final class LunyiPlannerSessionManager {
             StockReservePolicy reservePolicy,
             boolean pureLunyiExecutable,
             Map<String, ICraftingCPU> cpuLookup,
+            List<AutoCraftRequest> remainingAutoCraft,
             long createdAtMs
     ) {}
 
@@ -79,6 +88,7 @@ public final class LunyiPlannerSessionManager {
         ACTIVE_TASKS.clear();
         SESSIONS.clear();
         CONTEXTS.clear();
+        PENDING_AUTO_CRAFT_QUEUES.clear();
     }
 
     public static void clearPlayer(UUID playerId) {
@@ -87,6 +97,118 @@ public final class LunyiPlannerSessionManager {
         if (f != null) f.cancel(true);
         SESSIONS.remove(playerId);
         CONTEXTS.remove(playerId);
+        PENDING_AUTO_CRAFT_QUEUES.remove(playerId);
+    }
+
+    public static void clearAutoCraftQueue(@Nullable UUID playerId) {
+        if (playerId != null) {
+            PENDING_AUTO_CRAFT_QUEUES.remove(playerId);
+        }
+    }
+
+    public static boolean isOpeningDirectAutoCraft() {
+        return Boolean.TRUE.equals(OPENING_DIRECT_AUTO_CRAFT.get());
+    }
+
+    public static List<AutoCraftRequest> normalizeAutoCraftList(
+            @Nullable List<ICraftingGridMenu.AutoCraftEntry> toAutoCraft
+    ) {
+        if (toAutoCraft == null || toAutoCraft.isEmpty()) {
+            return List.of();
+        }
+        List<AutoCraftRequest> normalized = new ArrayList<>(toAutoCraft.size());
+        for (ICraftingGridMenu.AutoCraftEntry entry : toAutoCraft) {
+            if (entry == null || entry.what() == null || entry.slots() == null || entry.slots().isEmpty()) {
+                continue;
+            }
+            normalized.add(new AutoCraftRequest(entry.what(), Math.max(1L, entry.slots().size())));
+        }
+        return List.copyOf(normalized);
+    }
+
+    /**
+     * 最高优先级接管 AE2 / JEI / AE2Utility / WCWT 的「填充物品补全下单」（{@code openWithCraftingList}）：
+     * 当当前 ME 网络存在轮椅合成核心或已成型星渊仪时，不打开原版/ECO 的 {@code CraftConfirmMenu}，
+     * 而是复用 {@code CraftAmountMenu} 作为安全返回原终端的子菜单宿主，并直接拉起轮椅规划器规划首项缺失材料，
+     * 玩家确认下单后按顺序无缝推进后续补全项，全部完成后自动返回原合成终端。
+     */
+    public static boolean tryHandleAutoCraftList(
+            @Nullable IActionHost host,
+            @Nullable ServerPlayer player,
+            @Nullable MenuHostLocator locator,
+            @Nullable List<ICraftingGridMenu.AutoCraftEntry> toAutoCraft
+    ) {
+        if (host == null || player == null || locator == null) {
+            return false;
+        }
+        IGridNode node = host.getActionableNode();
+        IGrid grid = node != null && node.isActive() ? node.getGrid() : null;
+        if (!hasPlannerTakeoverHost(grid)) {
+            return false;
+        }
+        List<AutoCraftRequest> requests = normalizeAutoCraftList(toAutoCraft);
+        if (requests.isEmpty()) {
+            return false;
+        }
+
+        AutoCraftRequest first = requests.get(0);
+        List<AutoCraftRequest> remaining = requests.size() > 1
+                ? List.copyOf(requests.subList(1, requests.size()))
+                : List.of();
+
+        OPENING_DIRECT_AUTO_CRAFT.set(Boolean.TRUE);
+        try {
+            CraftAmountMenu.open(
+                    player,
+                    locator,
+                    first.what(),
+                    (int) Math.min(Math.max(1L, first.amount()), Integer.MAX_VALUE)
+            );
+        } finally {
+            OPENING_DIRECT_AUTO_CRAFT.remove();
+        }
+
+        if (!(player.containerMenu instanceof CraftAmountMenu amountMenu)) {
+            return false;
+        }
+        if (amountMenu instanceof LunyiCraftAmountMenu lunyiAmountMenu && !lunyiAmountMenu.ae2lunyi$isDirectAutoCraft()) {
+            lunyiAmountMenu.ae2lunyi$setDirectAutoCraft(true);
+            amountMenu.broadcastChanges();
+        }
+
+        CONTEXTS.put(player.getUUID(), new TerminalContext(
+                grid, locator, amountMenu.containerId, System.currentTimeMillis()));
+        updatePendingAutoCraftQueue(player.getUUID(), amountMenu.containerId, remaining);
+        planAutoCraftEntry(player, grid, first, remaining);
+        return true;
+    }
+
+    private static void updatePendingAutoCraftQueue(UUID playerId, int containerId, List<AutoCraftRequest> remaining) {
+        if (remaining == null || remaining.isEmpty()) {
+            PENDING_AUTO_CRAFT_QUEUES.remove(playerId);
+        } else {
+            PENDING_AUTO_CRAFT_QUEUES.put(playerId, new PendingAutoCraftQueue(containerId, List.copyOf(remaining)));
+        }
+    }
+
+    private static void planAutoCraftEntry(
+            ServerPlayer player,
+            IGrid grid,
+            AutoCraftRequest entry,
+            List<AutoCraftRequest> remaining
+    ) {
+        handleRequestPlanInternal(
+                player,
+                grid,
+                entry.what(),
+                HugeCount.of(Math.max(1L, entry.amount())),
+                false,
+                true,
+                StockReservePolicy.NONE,
+                "auto",
+                false,
+                remaining
+        );
     }
 
     public static @Nullable TerminalContext resolveContext(ServerPlayer player) {
@@ -244,9 +366,35 @@ public final class LunyiPlannerSessionManager {
             return;
         }
         IGrid grid = ctx.grid();
+        List<AutoCraftRequest> remaining = List.of();
+        PendingAutoCraftQueue pending = PENDING_AUTO_CRAFT_QUEUES.get(player.getUUID());
+        if (pending != null && pending.containerId() == ctx.sourceContainerId()) {
+            remaining = pending.remaining();
+        } else if (pending != null) {
+            PENDING_AUTO_CRAFT_QUEUES.remove(player.getUUID());
+        }
+        handleRequestPlanInternal(
+                player, grid, targetKey, requestedAmount, restockMode,
+                craftLessOnMissing, reservePolicy, enginePref, autoStartIfReady, remaining);
+    }
+
+    private static void handleRequestPlanInternal(
+            ServerPlayer player,
+            IGrid grid,
+            AEKey targetKey,
+            HugeCount requestedAmount,
+            boolean restockMode,
+            boolean craftLessOnMissing,
+            StockReservePolicy reservePolicy,
+            String enginePref,
+            boolean autoStartIfReady,
+            List<AutoCraftRequest> remainingAutoCraft
+    ) {
         if (!(grid.getCraftingService() instanceof CraftingService service)) {
             return;
         }
+        final List<AutoCraftRequest> safeRemaining = remainingAutoCraft == null
+                ? List.of() : List.copyOf(remainingAutoCraft);
         Level level = player.serverLevel();
         MEStorage storage = grid.getStorageService().getInventory();
         IActionSource source = IActionSource.ofPlayer(player);
@@ -319,7 +467,7 @@ public final class LunyiPlannerSessionManager {
             PlanSession session = new PlanSession(
                     planId, player.getUUID(), grid, targetKey, requestedAmount,
                     finalRes.snapshot().netCraftAmount(), finalRes.plan(), finalRes.snapshot(),
-                    effectiveIndex, reservePolicy, pureLunyi, cpuMap, System.currentTimeMillis());
+                    effectiveIndex, reservePolicy, pureLunyi, cpuMap, safeRemaining, System.currentTimeMillis());
             SESSIONS.put(player.getUUID(), session);
 
             if (server != null) {
@@ -386,12 +534,8 @@ public final class LunyiPlannerSessionManager {
                     grid, outputStack, session.netCraftAmount(), planBytes, useAstral,
                     session.plan(), freshSession, null);
             if (outcome instanceof SubmitOutcome.Success) {
-                SESSIONS.remove(player.getUUID());
                 String coreName = useAstral ? "星渊仪无限核" : "轮椅合成核心";
-                PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(
-                        true, true, "已提交至「" + coreName + "」："
-                        + session.targetKey().getDisplayName().getString()
-                        + " × " + QuantityExprParser.formatCompact(session.netCraftAmount())));
+                finishSuccessfulSubmit(player, session, coreName);
                 return;
             }
             if (outcome instanceof SubmitOutcome.MissingMaterials m) {
@@ -432,13 +576,9 @@ public final class LunyiPlannerSessionManager {
             ICraftingSubmitResult result = service.submitJob(
                     ae2Plan, null, targetCpu, true, source);
             if (result.successful()) {
-                SESSIONS.remove(player.getUUID());
                 String cpuName = targetCpu != null && targetCpu.getName() != null
                         ? targetCpu.getName().getString() : "AE2 合成核心";
-                PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(
-                        true, true, "已提交至「" + cpuName + "」："
-                        + session.targetKey().getDisplayName().getString()
-                        + " × " + QuantityExprParser.formatCompact(session.netCraftAmount())));
+                finishSuccessfulSubmit(player, session, cpuName);
             } else {
                 String reason = switch (result.errorCode()) {
                     case CPU_BUSY -> "选中的合成核心正在忙碌，请换一个空闲核心。";
@@ -456,6 +596,28 @@ public final class LunyiPlannerSessionManager {
             PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(
                     false, false, "提交合成任务时发生异常，请尝试重新规划。"));
         }
+    }
+
+    private static void finishSuccessfulSubmit(ServerPlayer player, PlanSession session, String coreName) {
+        SESSIONS.remove(player.getUUID());
+        List<AutoCraftRequest> remaining = session.remainingAutoCraft();
+        String summary = "已提交至「" + coreName + "」："
+                + session.targetKey().getDisplayName().getString()
+                + " × " + QuantityExprParser.formatCompact(session.netCraftAmount());
+        if (remaining != null && !remaining.isEmpty()) {
+            AutoCraftRequest next = remaining.get(0);
+            List<AutoCraftRequest> rest = remaining.size() > 1
+                    ? List.copyOf(remaining.subList(1, remaining.size()))
+                    : List.of();
+            int containerId = player.containerMenu != null ? player.containerMenu.containerId : -1;
+            updatePendingAutoCraftQueue(player.getUUID(), containerId, rest);
+            PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(
+                    true, false, summary + "（继续补全剩余 " + remaining.size() + " 项）"));
+            planAutoCraftEntry(player, session.grid(), next, rest);
+            return;
+        }
+        PENDING_AUTO_CRAFT_QUEUES.remove(player.getUUID());
+        PacketDistributor.sendToPlayer(player, new LunyiOrderResultPayload(true, true, summary));
     }
 
     private static List<CraftTreeSnapshot.CpuOption> collectCpuOptions(
@@ -559,7 +721,8 @@ public final class LunyiPlannerSessionManager {
         return hasPlannerTakeoverHost(resolveGrid(menu));
     }
 
-    private static @Nullable IGrid resolveGrid(AEBaseMenu menu) {
+    public static @Nullable IGrid resolveGrid(@Nullable AEBaseMenu menu) {
+        if (menu == null) return null;
         if (menu instanceof appeng.menu.ISubMenu sub && sub.getHost() instanceof IActionHost host) {
             IGridNode node = host.getActionableNode();
             if (node != null && node.isActive()) {

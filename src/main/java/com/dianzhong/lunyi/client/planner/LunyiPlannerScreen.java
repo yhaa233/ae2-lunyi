@@ -41,7 +41,7 @@ public final class LunyiPlannerScreen extends Screen {
     private static final int FOOTER_H_GLASS = 30;
 
     private CraftTreeSnapshot snapshot;
-    private final String originExpr;
+    private String originExpr;
     private final @Nullable Screen returnScreen;
     private final ResizablePanelHelper resizer = new ResizablePanelHelper();
 
@@ -156,7 +156,14 @@ public final class LunyiPlannerScreen extends Screen {
     }
 
     public void acceptSnapshot(CraftTreeSnapshot next) {
+        acceptSnapshot(next, null);
+    }
+
+    public void acceptSnapshot(CraftTreeSnapshot next, @Nullable String nextOriginExpr) {
         this.snapshot = next;
+        if (nextOriginExpr != null && !nextOriginExpr.isBlank()) {
+            this.originExpr = nextOriginExpr;
+        }
         this.submitting = false;
         this.selectedCpuId = pickInitialCpu(next);
         this.treeCanvas.setSnapshot(next);

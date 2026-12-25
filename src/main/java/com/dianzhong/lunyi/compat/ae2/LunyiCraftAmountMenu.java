@@ -13,4 +13,11 @@ public interface LunyiCraftAmountMenu {
     int TAKEOVER_ALLOWED = 2;
 
     int ae2lunyi$plannerTakeoverState();
+
+    /** 是否由补全下单（{@code openWithCraftingList}）直接拉起，客户端只需等待规划快照无需展示数量输入页。 */
+    default boolean ae2lunyi$isDirectAutoCraft() {
+        return false;
+    }
+
+    default void ae2lunyi$setDirectAutoCraft(boolean direct) {}
 }

@@ -355,5 +355,73 @@ class PlannerUiAndRadialLayoutTest {
                 LunyiPlannerOverlayHooks.decideRoute(false, false, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true));
         assertEquals(LunyiPlannerOverlayHooks.RouteDecision.PASS_THROUGH,
                 LunyiPlannerOverlayHooks.decideRoute(true, true, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true));
+        // 补全下单（directAutoCraft = true）期间保持 WAIT，由服务端直接推送 LunyiPlanSnapshotPayload 打开规划确认页
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.WAIT,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_ALLOWED, true, true));
+        assertEquals(LunyiPlannerOverlayHooks.RouteDecision.PASS_THROUGH,
+                LunyiPlannerOverlayHooks.decideRoute(true, false, LunyiCraftAmountMenu.TAKEOVER_DENIED, true, true));
+    }
+
+    @Test
+    void autoCraftListNormalizesSlotsAndRefusesNetworksWithoutTakeoverHost() {
+        var glass = appeng.api.stacks.AEItemKey.of(net.minecraft.world.item.Items.GLASS);
+        var iron = appeng.api.stacks.AEItemKey.of(net.minecraft.world.item.Items.IRON_INGOT);
+        var entries = List.of(
+                new appeng.helpers.ICraftingGridMenu.AutoCraftEntry(glass, List.of(0, 2)),
+                new appeng.helpers.ICraftingGridMenu.AutoCraftEntry(iron, List.of()),
+                new appeng.helpers.ICraftingGridMenu.AutoCraftEntry(iron, List.of(1, 3, 5))
+        );
+        var normalized = LunyiPlannerSessionManager.normalizeAutoCraftList(entries);
+        assertEquals(2, normalized.size());
+        assertEquals(glass, normalized.get(0).what());
+        assertEquals(2L, normalized.get(0).amount());
+        assertEquals(iron, normalized.get(1).what());
+        assertEquals(3L, normalized.get(1).amount());
+
+        // 无轮椅合成核心且无已成型星渊仪的网络不接管补全下单
+        IGrid plainGrid = mock(IGrid.class);
+        when(plainGrid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of());
+        when(plainGrid.getMachines(WheelchairCpuBlockEntity.class)).thenReturn(Set.of());
+        var node = mock(appeng.api.networking.IGridNode.class);
+        when(node.isActive()).thenReturn(true);
+        when(node.getGrid()).thenReturn(plainGrid);
+        var host = mock(appeng.api.networking.security.IActionHost.class);
+        when(host.getActionableNode()).thenReturn(node);
+        var player = mock(net.minecraft.server.level.ServerPlayer.class);
+        var locator = mock(appeng.menu.locator.MenuHostLocator.class);
+
+        assertFalse(LunyiPlannerSessionManager.tryHandleAutoCraftList(host, player, locator, entries));
+    }
+
+    @Test
+    void wheelchairPlannerMixinsHoldHighestPriorityOverThirdPartyPlanners() throws Exception {
+        int ecoPriority = 1100;
+        String[] mixinResources = {
+                "com/dianzhong/lunyi/mixin/CraftConfirmLongAmountMixin.class",
+                "com/dianzhong/lunyi/mixin/CraftAmountPlannerTakeoverMixin.class",
+                "com/dianzhong/lunyi/mixin/CraftingServiceMixin.class",
+                "com/dianzhong/lunyi/mixin/CraftingSubmitMixin.class"
+        };
+        for (String res : mixinResources) {
+            try (var in = getClass().getClassLoader().getResourceAsStream(res)) {
+                assertNotNull(in, "Missing compiled mixin class: " + res);
+                var node = new org.objectweb.asm.tree.ClassNode();
+                new org.objectweb.asm.ClassReader(in).accept(node, org.objectweb.asm.ClassReader.SKIP_CODE);
+                Integer priority = null;
+                if (node.invisibleAnnotations != null) {
+                    for (var ann : node.invisibleAnnotations) {
+                        if ("Lorg/spongepowered/asm/mixin/Mixin;".equals(ann.desc) && ann.values != null) {
+                            for (int i = 0; i + 1 < ann.values.size(); i += 2) {
+                                if ("priority".equals(ann.values.get(i)) && ann.values.get(i + 1) instanceof Integer p) {
+                                    priority = p;
+                                }
+                            }
+                        }
+                    }
+                }
+                assertNotNull(priority, res + " must declare explicit @Mixin(priority = ...)");
+                assertTrue(priority > ecoPriority, res + " priority (" + priority + ") must beat ECO (" + ecoPriority + ")");
+            }
+        }
     }
 }

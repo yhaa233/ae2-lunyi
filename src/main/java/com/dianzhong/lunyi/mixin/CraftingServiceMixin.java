@@ -35,7 +35,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <p>
  * 只有在配置开启、且这张网络上真的有核心方块或停稳的轮椅时才会添加。
  */
-@Mixin(value = CraftingService.class, priority = 2000)
+@Mixin(value = CraftingService.class, priority = 10000)
 public abstract class CraftingServiceMixin {
     @Shadow public abstract void addLink(CraftingLink link);
     @Shadow

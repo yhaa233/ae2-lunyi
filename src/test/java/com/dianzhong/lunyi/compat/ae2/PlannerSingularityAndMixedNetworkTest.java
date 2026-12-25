@@ -210,4 +210,58 @@ class PlannerSingularityAndMixedNetworkTest {
         IPatternDetails patIron = mockPattern(ironSing, 1L, cobble, 1L);
         assertNotEquals(AstralPatternMigrator.signatureOf(patGold), AstralPatternMigrator.signatureOf(patIron));
     }
+
+    @Test
+    void plannerBridgeHandlesExternalProviderPatternsWithHighestPriority() throws Exception {
+        AEItemKey output = AEItemKey.of(Items.DIAMOND_BLOCK);
+        AEItemKey diamond = AEItemKey.of(Items.DIAMOND);
+        IPatternDetails extPat = mockPattern(output, 1L, diamond, 9L);
+
+        IGrid grid = mock(IGrid.class);
+        CraftingService service = mock(CraftingService.class);
+        ICraftingProvider externalProvider = mock(ICraftingProvider.class);
+        var storageService = mock(appeng.api.networking.storage.IStorageService.class);
+        var storage = mock(appeng.api.storage.MEStorage.class);
+        var core = mock(com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.class);
+        var level = mock(net.minecraft.world.level.Level.class);
+
+        when(grid.getMachines(HolographicCoreAeNode.class)).thenReturn(Set.of());
+        when(grid.getMachines(com.dianzhong.lunyi.block.WheelchairCpuBlockEntity.class)).thenReturn(Set.of(core));
+        when(grid.getMachines(WheelchairProvider.class)).thenReturn(Set.of());
+        when(grid.getStorageService()).thenReturn(storageService);
+        when(storageService.getInventory()).thenReturn(storage);
+        when(storage.extract(eq(diamond), anyLong(), eq(appeng.api.config.Actionable.SIMULATE), any())).thenReturn(27L);
+
+        when(service.getCraftingFor(output)).thenReturn(Set.of(extPat));
+        when(service.getCraftingFor(diamond)).thenReturn(Set.of());
+        when(service.getProviders(extPat)).thenReturn(List.of(externalProvider));
+        when(service.canEmitFor(any())).thenReturn(false);
+
+        var future = LunyiAe2PlannerBridge.tryPlan(
+                grid, service, level, null, output, 2L,
+                appeng.api.networking.crafting.CalculationStrategy.CRAFT_LESS);
+        assertNotNull(future, "Bridge must plan external-provider orders directly instead of falling back to ECO");
+        assertTrue(LunyiAe2PlannerBridge.isLunyiJob(future));
+        var plan = future.get();
+        assertFalse(plan.simulation());
+        assertEquals(2L, plan.finalOutput().amount());
+        assertEquals(2L, plan.patternTimes().get(extPat));
+
+        // 缺料时（无发信器）也应由轮椅规划器直接返回精确缺料预览，防止被 ECO 抢走
+        var missingFuture = LunyiAe2PlannerBridge.tryPlan(
+                grid, service, level, null, output, 5L,
+                appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+        assertNotNull(missingFuture);
+        assertTrue(LunyiAe2PlannerBridge.isLunyiJob(missingFuture));
+        var missingPlan = missingFuture.get();
+        assertTrue(missingPlan.simulation());
+        assertEquals(18L, missingPlan.missingItems().get(diamond));
+
+        // 缺料且存在发信器（Crafting Emitter）时平滑回退给原版 AE2
+        when(service.canEmitFor(diamond)).thenReturn(true);
+        var emitterFallback = LunyiAe2PlannerBridge.tryPlan(
+                grid, service, level, null, output, 5L,
+                appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+        assertNull(emitterFallback);
+    }
 }

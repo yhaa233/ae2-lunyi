@@ -49,6 +49,16 @@ public final class LunyiPlannerOverlayHooks {
             int takeoverState,
             boolean hasTarget
     ) {
+        return decideRoute(lunyiPlannerEnabled, alreadyAutoRouted, takeoverState, hasTarget, false);
+    }
+
+    static RouteDecision decideRoute(
+            boolean lunyiPlannerEnabled,
+            boolean alreadyAutoRouted,
+            int takeoverState,
+            boolean hasTarget,
+            boolean directAutoCraft
+    ) {
         if (!lunyiPlannerEnabled || alreadyAutoRouted) {
             return RouteDecision.PASS_THROUGH;
         }
@@ -57,6 +67,11 @@ public final class LunyiPlannerOverlayHooks {
         }
         if (takeoverState != LunyiCraftAmountMenu.TAKEOVER_ALLOWED) {
             return RouteDecision.PASS_THROUGH;
+        }
+        if (directAutoCraft) {
+            // 补全下单由服务端直接推送 LunyiPlanSnapshotPayload 打开规划确认页，
+            // 等待快照期间保持遮罩而不切到数量输入页，避免界面闪现。
+            return RouteDecision.WAIT;
         }
         return hasTarget ? RouteDecision.OPEN_LUNYI : RouteDecision.WAIT;
     }
@@ -79,13 +94,13 @@ public final class LunyiPlannerOverlayHooks {
         Ae2Bridge.onClosing(event);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     static void onClientTickPre(ClientTickEvent.Pre event) {
         if (!Ae2Compat.isAvailable()) return;
         Ae2Bridge.onClientTick();
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     static void onClientTickPost(ClientTickEvent.Post event) {
         if (!Ae2Compat.isAvailable()) return;
         Ae2Bridge.onClientTick();
@@ -118,6 +133,11 @@ public final class LunyiPlannerOverlayHooks {
                     : LunyiCraftAmountMenu.TAKEOVER_DENIED;
         }
 
+        private static boolean directAutoCraftOf(appeng.client.gui.me.crafting.CraftAmountScreen amountScreen) {
+            return amountScreen.getMenu() instanceof LunyiCraftAmountMenu lunyiMenu
+                    && lunyiMenu.ae2lunyi$isDirectAutoCraft();
+        }
+
         private static void onOpening(ScreenEvent.Opening event) {
             Screen next = event.getNewScreen();
             observeScreen(next);
@@ -129,7 +149,8 @@ public final class LunyiPlannerOverlayHooks {
                     ClientSettings.isLunyiPlannerEnabled(),
                     alreadyAutoRoutedForScreen,
                     takeoverStateOf(amountScreen),
-                    what != null && what.what() != null
+                    what != null && what.what() != null,
+                    directAutoCraftOf(amountScreen)
             );
             if (decision == RouteDecision.PASS_THROUGH) {
                 alreadyAutoRoutedForScreen = true;
@@ -150,7 +171,8 @@ public final class LunyiPlannerOverlayHooks {
                         ClientSettings.isLunyiPlannerEnabled(),
                         alreadyAutoRoutedForScreen,
                         takeoverStateOf(amountScreen),
-                        what != null && what.what() != null
+                        what != null && what.what() != null,
+                        directAutoCraftOf(amountScreen)
                 );
                 if (decision == RouteDecision.PASS_THROUGH) {
                     alreadyAutoRoutedForScreen = true;
@@ -184,11 +206,13 @@ public final class LunyiPlannerOverlayHooks {
             }
             observeScreen(screen);
             appeng.api.stacks.GenericStack what = amountScreen.getMenu().getWhatToCraft();
+            boolean directAutoCraft = directAutoCraftOf(amountScreen);
             RouteDecision decision = decideRoute(
                     ClientSettings.isLunyiPlannerEnabled(),
                     alreadyAutoRoutedForScreen,
                     takeoverStateOf(amountScreen),
-                    what != null && what.what() != null
+                    what != null && what.what() != null,
+                    directAutoCraft
             );
             if (decision == RouteDecision.PASS_THROUGH) {
                 alreadyAutoRoutedForScreen = true;
@@ -202,8 +226,9 @@ public final class LunyiPlannerOverlayHooks {
                 scheduleRoute(amountScreen);
                 return;
             }
-            // 等待服务端同步网络宿主状态与 whatToCraft 期间，阻止原版 CraftAmountScreen 闪现
-            if (!alreadyAutoRoutedForScreen && Util.getMillis() - observedAtMs < SYNC_SUPPRESS_TIMEOUT_MS) {
+            // 等待服务端同步网络宿主状态与 whatToCraft，或等待补全下单规划快照期间，阻止原版 CraftAmountScreen 闪现
+            if (!alreadyAutoRoutedForScreen
+                    && (directAutoCraft || Util.getMillis() - observedAtMs < SYNC_SUPPRESS_TIMEOUT_MS)) {
                 event.setCanceled(true);
                 event.getGuiGraphics().fill(0, 0, screen.width, screen.height, LunyiPlannerPalette.backdropDim());
             }
@@ -229,7 +254,8 @@ public final class LunyiPlannerOverlayHooks {
                     ClientSettings.isLunyiPlannerEnabled(),
                     alreadyAutoRoutedForScreen,
                     takeoverStateOf(amountScreen),
-                    what != null && what.what() != null
+                    what != null && what.what() != null,
+                    directAutoCraftOf(amountScreen)
             );
             if (decision == RouteDecision.PASS_THROUGH) {
                 alreadyAutoRoutedForScreen = true;
