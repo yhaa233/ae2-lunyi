@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class CreatIdCompat {
     public static final String MOD_ID = "creat_id";
-    public static final String MISSING_MESSAGE = "杂鱼，去下载前置creat-id";
+    public static final String MISSING_MESSAGE = "杂鱼，去下载creat-id";
 
     private static boolean checked;
     private static boolean available;

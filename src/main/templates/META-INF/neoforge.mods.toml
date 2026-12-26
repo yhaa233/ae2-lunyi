@@ -88,10 +88,11 @@ file="META-INF/accesstransformer.cfg"
 
 [[dependencies.${mod_id}]]
     modId="creat_id"
-    # Enforced by Ae2LunyiMixinPlugin. A missing "required" dependency
-    # removes our Mixin config before it can show the startup error.
-    type="optional"
-    reason="杂鱼，去下载前置creat-id"
+    type="required"
+    # PCL 只截取缺失依赖的摘要行，其中包含 Expected range，不包含 reason。
+    # Maven 无括号的推荐值不限制已安装版本，保留原有的任意版本兼容性。
+    versionRange="杂鱼，去下载creat-id"
+    reason="杂鱼，去下载creat-id"
     ordering="AFTER"
     side="BOTH"
 
